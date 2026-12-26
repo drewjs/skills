@@ -3,8 +3,7 @@ set -euo pipefail
 
 # DEV ONLY. Symlinks skills/experimental/* into ~/.claude/skills and
 # ~/.agents/skills so you can test a draft skill locally before promoting it.
-# Promoted skills (skills/engineering/*) reach you via the installed plugin —
-# do not link those here, or they would double-load.
+# Public skills install through npx skills add. Do not link those here.
 #
 # SAFETY: on this machine ~/.claude/skills is a directory of symlinks into
 # ~/.agents/skills tracked by ~/.claude/skills/.skill-lock.json. Never

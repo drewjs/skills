@@ -4,9 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# The promoted set. Add a bucket here (and create skills/<bucket>/README.md)
-# to promote a new category.
-PROMOTED_BUCKETS=(engineering misc)
+PUBLIC_BUCKETS=(engineering misc)
 
 fail() {
   echo "error: $1" >&2
@@ -14,127 +12,117 @@ fail() {
 }
 
 command -v jq >/dev/null 2>&1 || fail "jq is required but not found on PATH"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
-PLUGIN_JSON="$ROOT/.claude-plugin/plugin.json"
-MARKETPLACE_JSON="$ROOT/.claude-plugin/marketplace.json"
-
-[ -f "$PLUGIN_JSON" ] || fail "missing $PLUGIN_JSON"
-[ -f "$MARKETPLACE_JSON" ] || fail "missing $MARKETPLACE_JSON"
-
-# 1. Both manifests are valid JSON.
-jq empty "$PLUGIN_JSON" 2>/dev/null || fail "$PLUGIN_JSON is not valid JSON"
-jq empty "$MARKETPLACE_JSON" 2>/dev/null || fail "$MARKETPLACE_JSON is not valid JSON"
-
-# 2. plugin.json .skills and the drewjs-skills marketplace entry .skills are identical arrays (sorted).
-PLUGIN_SKILLS_SORTED="$(jq -c '.skills // [] | sort' "$PLUGIN_JSON")"
-MARKETPLACE_ENTRY="$(jq -c '.plugins[]? | select(.name == "drewjs-skills")' "$MARKETPLACE_JSON")"
-[ -n "$MARKETPLACE_ENTRY" ] || fail "no plugin entry named drewjs-skills in $MARKETPLACE_JSON"
-MARKETPLACE_SKILLS_SORTED="$(echo "$MARKETPLACE_ENTRY" | jq -c '.skills // [] | sort')"
-[ "$PLUGIN_SKILLS_SORTED" = "$MARKETPLACE_SKILLS_SORTED" ] || fail "plugin.json .skills and marketplace.json drewjs-skills .skills differ: $PLUGIN_SKILLS_SORTED vs $MARKETPLACE_SKILLS_SORTED"
-
-# 3. plugin.json .skills must be non-empty: the marketplace entry lists this
-#    array as the plugin's complete shipped set (source: "./"). An empty
-#    array forfeits that guarantee and falls back to scanning all of skills/,
-#    which would ship skills/experimental/ by accident.
-jq -e '(.skills // []) | length > 0' "$PLUGIN_JSON" >/dev/null \
-  || fail "plugin.json .skills is empty; this would forfeit the marketplace-root guarantee and let skills/experimental/ ship"
-
-# 4. Every path in plugin.json .skills resolves to an existing <path>/SKILL.md.
-while IFS= read -r p; do
-  [ -n "$p" ] || continue
-  [ -f "$ROOT/$p/SKILL.md" ] || fail "listed skill path has no SKILL.md: $p"
-done < <(jq -r '.skills // [] | .[]' "$PLUGIN_JSON")
-
-# 5. Every skill in a promoted bucket has its directory present in plugin.json .skills.
-for bucket in "${PROMOTED_BUCKETS[@]}"; do
-  bucket_dir="$ROOT/skills/$bucket"
-  [ -d "$bucket_dir" ] || continue
-  while IFS= read -r skill_md; do
-    [ -n "$skill_md" ] || continue
-    dir="$(dirname "$skill_md")"
-    name="$(basename "$dir")"
-    rel="./skills/$bucket/$name"
-    jq -e --arg rel "$rel" '.skills // [] | index($rel) != null' "$PLUGIN_JSON" >/dev/null \
-      || fail "promoted skill $rel is missing from plugin.json .skills"
-  done < <(find "$bucket_dir" -mindepth 2 -maxdepth 2 -name SKILL.md)
-done
-
-# 6. No manifest skills entry points at a non-promoted bucket (any skills/<x>
-#    not in PROMOTED_BUCKETS — currently skills/experimental/).
-for bucket_dir in "$ROOT"/skills/*/; do
-  [ -d "$bucket_dir" ] || continue
-  bucket="$(basename "$bucket_dir")"
-  is_promoted=false
-  for p in "${PROMOTED_BUCKETS[@]}"; do
-    [ "$p" = "$bucket" ] && is_promoted=true && break
-  done
-  $is_promoted && continue
-
-  needle="/skills/$bucket/"
-  if jq -e --arg n "$needle" '.skills // [] | any(contains($n))' "$PLUGIN_JSON" >/dev/null; then
-    fail "plugin.json .skills references non-promoted bucket skills/$bucket/"
-  fi
-  if echo "$MARKETPLACE_ENTRY" | jq -e --arg n "$needle" '.skills // [] | any(contains($n))' >/dev/null; then
-    fail "marketplace.json drewjs-skills .skills references non-promoted bucket skills/$bucket/"
-  fi
-done
-
-# 7. Every promoted skill name appears in root README.md and its bucket's README.md.
 ROOT_README="$ROOT/README.md"
 [ -f "$ROOT_README" ] || fail "missing $ROOT_README"
-for bucket in "${PROMOTED_BUCKETS[@]}"; do
-  bucket_dir="$ROOT/skills/$bucket"
-  [ -d "$bucket_dir" ] || continue
-  bucket_readme="$bucket_dir/README.md"
-  [ -f "$bucket_readme" ] || fail "missing $bucket_readme"
-  while IFS= read -r skill_md; do
-    [ -n "$skill_md" ] || continue
-    name="$(basename "$(dirname "$skill_md")")"
-    grep -q "$name" "$ROOT_README" || fail "promoted skill '$name' not mentioned in README.md"
-    grep -q "$name" "$bucket_readme" || fail "promoted skill '$name' not mentioned in $bucket_readme"
-  done < <(find "$bucket_dir" -mindepth 2 -maxdepth 2 -name SKILL.md)
-done
 
-# 8. No skills/experimental/* skill name appears in either manifest.
-if [ -d "$ROOT/skills/experimental" ]; then
-  while IFS= read -r skill_md; do
-    [ -n "$skill_md" ] || continue
-    name="$(basename "$(dirname "$skill_md")")"
-    jq -e --arg name "$name" '.skills // [] | any(test($name))' "$PLUGIN_JSON" >/dev/null \
-      && fail "experimental skill '$name' referenced in plugin.json"
-    echo "$MARKETPLACE_ENTRY" | jq -e --arg name "$name" '.skills // [] | any(test($name))' >/dev/null \
-      && fail "experimental skill '$name' referenced in marketplace.json"
-    true
-  done < <(find "$ROOT/skills/experimental" -mindepth 2 -maxdepth 2 -name SKILL.md)
-fi
-
-# 9. Every SKILL.md under skills/ and .agents/skills/ has frontmatter name:
-#    equal to its parent directory name.
-check_name_matches_dir() {
-  local skill_md="$1"
-  local dir_name fm_name
-  dir_name="$(basename "$(dirname "$skill_md")")"
-  fm_name="$(awk '/^---$/{c++; next} c==1 && /^name:/{print; exit}' "$skill_md" | sed -E 's/^name:[[:space:]]*//' | tr -d '"'"'"'\r')"
-  [ "$fm_name" = "$dir_name" ] || fail "$skill_md frontmatter name '$fm_name' != directory name '$dir_name'"
+frontmatter_field() {
+  local skill_md="$1" field="$2"
+  python3 - "$skill_md" "$field" <<'PY'
+import sys, yaml
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+field = sys.argv[2]
+if not text.startswith("---"):
+    sys.exit(1)
+parts = text.split("---", 2)
+if len(parts) < 3:
+    sys.exit(1)
+data = yaml.safe_load(parts[1]) or {}
+if field == "internal":
+    meta = data.get("metadata") or {}
+    value = meta.get("internal") if isinstance(meta, dict) else None
+    if value is True or value == "true" or value == "1":
+        print("true")
+    else:
+        print("false")
+    sys.exit(0)
+value = data.get(field)
+if not isinstance(value, str) or not value.strip():
+    sys.exit(1)
+print(value)
+PY
 }
+
+is_public_realpath() {
+  local real="$1"
+  local bucket
+  for bucket in "${PUBLIC_BUCKETS[@]}"; do
+    case "$real" in
+      "$ROOT/skills/$bucket"/*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+collect_skill_mds() {
+  find "$ROOT/skills" -name SKILL.md
+  if [ -d "$ROOT/.agents/skills" ]; then
+    find -L "$ROOT/.agents/skills" -name SKILL.md
+  fi
+}
+
+declare -A NAME_REALPATH=()
 
 while IFS= read -r skill_md; do
   [ -n "$skill_md" ] || continue
-  check_name_matches_dir "$skill_md"
-done < <(find "$ROOT/skills" -mindepth 2 -name SKILL.md)
+  [ -f "$skill_md" ] || fail "missing $skill_md"
 
-if [ -d "$ROOT/.agents/skills" ]; then
-  while IFS= read -r skill_md; do
-    [ -n "$skill_md" ] || continue
-    check_name_matches_dir "$skill_md"
-  done < <(find "$ROOT/.agents/skills" -mindepth 2 -maxdepth 2 -name SKILL.md)
+  dir_name="$(basename "$(dirname "$skill_md")")"
+  fm_name="$(frontmatter_field "$skill_md" name)" || fail "$skill_md missing required string frontmatter name"
+  fm_desc="$(frontmatter_field "$skill_md" description)" || fail "$skill_md missing required string frontmatter description"
+  [ "$fm_name" = "$dir_name" ] || fail "$skill_md frontmatter name '$fm_name' != directory name '$dir_name'"
+
+  real="$(realpath "$skill_md")"
+  if [ -n "${NAME_REALPATH[$fm_name]:-}" ] && [ "${NAME_REALPATH[$fm_name]}" != "$real" ]; then
+    fail "duplicate skill name '$fm_name': ${NAME_REALPATH[$fm_name]} and $real"
+  fi
+  NAME_REALPATH[$fm_name]="$real"
+
+  skill_real_dir="$(realpath "$(dirname "$skill_md")")"
+  internal="$(frontmatter_field "$skill_md" internal)"
+  if is_public_realpath "$skill_real_dir"; then
+    [ "$internal" = "false" ] || fail "public skill $skill_md must not set metadata.internal"
+    grep -q "$fm_name" "$ROOT_README" || fail "public skill '$fm_name' not mentioned in README.md"
+    bucket="$(basename "$(dirname "$skill_real_dir")")"
+    bucket_readme="$ROOT/skills/$bucket/README.md"
+    [ -f "$bucket_readme" ] || fail "missing $bucket_readme"
+    grep -q "$fm_name" "$bucket_readme" || fail "public skill '$fm_name' not mentioned in $bucket_readme"
+  else
+    case "$skill_real_dir" in
+      "$ROOT/.agents/skills"/*|"$ROOT/skills/experimental"/*)
+        [ "$internal" = "true" ] || fail "$skill_md must set metadata.internal: true"
+        ;;
+    esac
+  fi
+done < <(collect_skill_mds | awk 'NF && !seen[$0]++')
+
+SOURCES="$ROOT/sources.json"
+if [ -f "$SOURCES" ]; then
+  jq empty "$SOURCES" 2>/dev/null || fail "$SOURCES is not valid JSON"
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    name="$(jq -r '.name' <<<"$entry")"
+    repo="$(jq -r '.repo' <<<"$entry")"
+    path="$(jq -r '.path' <<<"$entry")"
+    commit="$(jq -r '.commit' <<<"$entry")"
+    license="$(jq -r '.license' <<<"$entry")"
+    dest="$(jq -r '.dest' <<<"$entry")"
+    dest_dir="$ROOT/$dest"
+    [ -f "$dest_dir/SKILL.md" ] || fail "sources.json entry '$name' missing $dest/SKILL.md"
+    [ -f "$dest_dir/SOURCE.json" ] || fail "sources.json entry '$name' missing $dest/SOURCE.json"
+    [ -f "$dest_dir/LICENSE" ] || fail "sources.json entry '$name' missing $dest/LICENSE"
+    jq -e --arg repo "$repo" --arg path "$path" --arg commit "$commit" --arg license "$license" \
+      '.repo == $repo and .path == $path and .commit == $commit and .license == $license' \
+      "$dest_dir/SOURCE.json" >/dev/null \
+      || fail "$dest/SOURCE.json does not match sources.json for '$name'"
+    grep -q "Copyright" "$dest_dir/LICENSE" || fail "$dest/LICENSE missing upstream copyright notice"
+  done < <(jq -c '.skills[]' "$SOURCES")
 fi
 
-# 10. If claude CLI is on PATH, run claude plugin validate --strict.
-if command -v claude >/dev/null 2>&1; then
-  claude plugin validate "$ROOT" --strict || fail "claude plugin validate --strict failed"
-else
-  echo "skip: claude CLI not found on PATH, skipping plugin validate"
+if [ -x "$ROOT/scripts/smoke-install.sh" ]; then
+  "$ROOT/scripts/smoke-install.sh"
 fi
 
 echo "ok: all skill checks passed"
