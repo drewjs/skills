@@ -20,8 +20,9 @@ ROOT_README="$ROOT/README.md"
 frontmatter_field() {
   local skill_md="$1" field="$2"
   python3 - "$skill_md" "$field" <<'PY'
-import sys, yaml
+import sys
 from pathlib import Path
+
 text = Path(sys.argv[1]).read_text()
 field = sys.argv[2]
 if not text.startswith("---"):
@@ -29,16 +30,37 @@ if not text.startswith("---"):
 parts = text.split("---", 2)
 if len(parts) < 3:
     sys.exit(1)
-data = yaml.safe_load(parts[1]) or {}
+
+def unquote(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+name = None
+description = None
+internal = False
+in_metadata = False
+for raw in parts[1].splitlines():
+    if not raw.strip() or raw.lstrip().startswith("#"):
+        continue
+    indent = len(raw) - len(raw.lstrip(" "))
+    line = raw.strip()
+    if indent == 0:
+        in_metadata = line == "metadata:"
+        if line.startswith("name:"):
+            name = unquote(line.split(":", 1)[1])
+        elif line.startswith("description:"):
+            description = unquote(line.split(":", 1)[1])
+        continue
+    if in_metadata and indent > 0 and line.startswith("internal:"):
+        value = unquote(line.split(":", 1)[1]).lower()
+        internal = value in {"true", "1", "yes"}
+
 if field == "internal":
-    meta = data.get("metadata") or {}
-    value = meta.get("internal") if isinstance(meta, dict) else None
-    if value is True or value == "true" or value == "1":
-        print("true")
-    else:
-        print("false")
+    print("true" if internal else "false")
     sys.exit(0)
-value = data.get(field)
+value = name if field == "name" else description if field == "description" else None
 if not isinstance(value, str) or not value.strip():
     sys.exit(1)
 print(value)
@@ -121,8 +143,7 @@ if [ -f "$SOURCES" ]; then
   done < <(jq -c '.skills[]' "$SOURCES")
 fi
 
-if [ -x "$ROOT/scripts/smoke-install.sh" ]; then
-  "$ROOT/scripts/smoke-install.sh"
-fi
+[ -x "$ROOT/scripts/smoke-install.sh" ] || fail "missing executable scripts/smoke-install.sh"
+"$ROOT/scripts/smoke-install.sh"
 
 echo "ok: all skill checks passed"

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+cd "$ROOT"
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing or invalid"
+[ -f "$ROOT/skills/engineering/pr/SKILL.md" ] || fail "missing skills/engineering/pr/SKILL.md"
+[ -f "$ROOT/.agents/skills/pr/SKILL.md" ] || fail "missing .agents/skills/pr/SKILL.md"
+
+public_pr="$(realpath "$ROOT/skills/engineering/pr/SKILL.md")"
+local_pr="$(realpath "$ROOT/.agents/skills/pr/SKILL.md")"
+[ "$public_pr" = "$local_pr" ] || fail ".agents/skills/pr/SKILL.md does not resolve to the public pr skill"
+
+for script in scripts/check-skills.sh scripts/sync-skills.sh scripts/smoke-install.sh; do
+  [ -x "$ROOT/$script" ] || fail "missing executable $script"
+done
+
+echo "ok: doctor"
