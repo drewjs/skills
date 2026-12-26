@@ -1,0 +1,12 @@
+{
+  "skills": [
+    {
+      "name": "pr",
+      "repo": "mattpocock/skills",
+      "path": "skills/engineering/pr",
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "license": "MIT",
+      "dest": "skills/engineering/pr"
+    }
+  ]
+}

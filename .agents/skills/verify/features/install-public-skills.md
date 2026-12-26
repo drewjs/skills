@@ -1,0 +1,30 @@
+# Install public skills
+
+Install public skills lets a user run a bare `npx skills add` in a fresh project and receive only public skills.
+
+## Sub-features
+
+- `install-public` installs `pr` into `.agents/skills/`.
+- `install-no-leak` leaves `new-skill`, `verify`, `hello`, and experimental skills uninstalled.
+
+## How to get to it (user POV)
+
+- Run `npx skills add drewjs/skills` in a project.
+- Run `npx skills add drewjs/skills -y --agent cursor` to skip prompts.
+
+## Driving it with verify helpers
+
+Preconditions:
+
+- Launch printed `ready`.
+- Doctor exited 0.
+- The install target is a temp directory, not this checkout.
+
+- **Install into a temp project.** Run `.agents/skills/verify/helpers/drive.sh install-public-skills`. The helper runs `scripts/smoke-install.sh`, which creates a temp directory and runs `npx skills add <repo> -y --no-telemetry --agent cursor`.
+- **Confirm installed set.** The temp project's `.agents/skills/` contains exactly `pr`.
+- **Proof.** Read `.scratch/verify-evidence/<run-id>/install-public-skills.txt`. The transcript shows the smoke command and `ok: smoke install passed`.
+
+## Gotchas
+
+- Installing into this checkout would write `.agents/skills/` beside repo-local skills. Always use the temp directory.
+- Cursor project installs land in `.agents/skills/`.

@@ -1,52 +1,40 @@
 # drewjs/skills
 
-A library of agent skills, shipped as a plugin for Claude Code and Codex,
-and installable in any other agent via `npx skills`.
+Personal skills aggregator. Install with the [skills](https://github.com/vercel-labs/skills) CLI.
 
 ## Install
 
 ```bash
-claude plugin marketplace add drewjs/skills && claude plugin install drewjs-skills@drewjs   # Claude Code
-codex plugin marketplace add drewjs/skills && codex plugin add drewjs-skills@drewjs         # Codex
-npx skills add drewjs/skills --list                                                         # everyone else
+npx skills add drewjs/skills
 ```
 
-Full instructions, verify/update/uninstall, and per-tool notes: [`INSTALL.md`](INSTALL.md).
+List skills first with `npx skills add drewjs/skills --list`. A bare install takes only the public skills below. Repo-local and experimental skills stay hidden.
 
 ## Skills
 
 ### User-invoked
 
-- [`hello`](skills/misc/hello/SKILL.md) — confirm the drewjs-skills plugin is installed and report what it ships. Invoked as `/drewjs-skills:hello` (Claude Code) or `$hello` (Codex).
+- [`pr`](skills/engineering/pr/SKILL.md): write a PR body.
 
 ### Model-invoked
 
-_None yet._
+None yet.
 
 ## Layout
 
-Skills live under `skills/<bucket>/<skill-name>/SKILL.md`. Three buckets:
-
-- `skills/engineering/` — promoted, coding-related. Every skill here is
-  listed in `.claude-plugin/plugin.json` and the marketplace plugin entry
-  (Codex reads the same files — no separate manifest), and this README. It
-  ships to anyone who installs the plugin.
-- `skills/misc/` — promoted, everything else. Same guarantees as
-  `engineering/`.
-- `skills/experimental/` — drafts. Never listed anywhere, never shipped. Test
-  locally, then promote when ready.
+- `skills/engineering/`: public, coding-related.
+- `skills/misc/`: public, everything else.
+- `skills/experimental/`: drafts. Marked internal. Never listed here.
+- `sources.json`: pinned upstream copies for vendored skills.
 
 ## Development
 
-- `.agents/skills/new-skill/` — repo-local skill that scaffolds a new
-  experimental skill in this repo. Surfaced to Claude Code via the
-  `.claude/skills` symlink; invoke as `/new-skill` (not namespaced — it's not
-  plugin-provided, so it only loads when working in this repo).
-- `scripts/link-skills.sh` — symlink experimental skills into your local
-  Claude/Agents skill directories for testing.
-- `scripts/check-skills.sh` — validate manifests, buckets, and READMEs stay
-  consistent.
+- `.agents/skills/new-skill/`: scaffold a new experimental skill.
+- `.agents/skills/verify/`: drive the repo checks and install smoke test.
+- `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
+- `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
+- `scripts/check-skills.sh`: validate skills, provenance, and the install smoke test.
 
 ## License
 
-MIT
+MIT. Vendored skills keep their upstream license in each skill directory.

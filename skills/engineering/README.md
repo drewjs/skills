@@ -1,13 +1,11 @@
 # engineering
 
-Promoted skills, coding-related only. Every skill here ships to plugin
-installers and is listed in both `.claude-plugin` manifests and the root
-`README.md`.
+Public skills, coding-related. Every skill here ships through `npx skills add drewjs/skills` and is listed in the root `README.md`.
 
 ## User-invoked
 
-_None yet._
+- [`pr`](pr/SKILL.md): write a PR body.
 
 ## Model-invoked
 
-_None yet._
+None yet.

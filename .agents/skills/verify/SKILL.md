@@ -1,0 +1,73 @@
+---
+name: verify
+description: Drive this repo's skill checks, public skill list, and temp-directory install.
+disable-model-invocation: true
+metadata:
+  internal: true
+---
+
+# verify
+
+This repo is a skills aggregator. Users run `npx skills add`. There is no long-running server.
+
+Work from the repository root. Helpers live in `.agents/skills/verify/helpers/` and are executable.
+
+## Launch
+
+1. Confirm you are at the repository root (`sources.json` and `scripts/check-skills.sh` exist).
+2. Run `.agents/skills/verify/helpers/launch.sh`.
+3. Ready means the helper prints `ready` and exits 0. That helper checks `git`, `jq`, `python3`, `node`, and `npx`, then runs `npx --yes skills --help`.
+
+There is no process to keep alive. Each drive is a short CLI command.
+
+## Doctor
+
+Run `.agents/skills/verify/helpers/doctor.sh`.
+
+It is read-only. It fails unless:
+
+- `sources.json` is valid JSON
+- `skills/engineering/pr/SKILL.md` exists
+- `.agents/skills/pr/SKILL.md` resolves to that public skill
+- `scripts/check-skills.sh`, `scripts/sync-skills.sh`, and `scripts/smoke-install.sh` are executable
+
+If doctor fails, fix the checkout before driving.
+
+## Drive
+
+Read `features/README.md`, then drive one mapped feature.
+
+- Repo checks: `scripts/check-skills.sh`
+- Public list: `npx skills add . --list --no-telemetry`
+- Temp install: `scripts/smoke-install.sh`
+
+`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`.
+
+One drive at a time. Do not install into this checkout. The install smoke test uses a temp directory.
+
+## Evidence
+
+Helpers write transcripts under `.scratch/verify-evidence/<run-id>/`.
+
+Each proof keeps the command, stdout, stderr, and exit code. Install proof also lists the skill directories created in the temp project.
+
+Pass means the real CLI or script succeeded and the observable result matches the feature file.
+
+## Cleanup
+
+Run `.agents/skills/verify/helpers/cleanup.sh`.
+
+Cleanup removes temp install directories created by the run. It does not delete `.scratch/verify-evidence/`. After cleanup, the evidence files from the drive must still exist.
+
+Never kill processes by name. This skill starts no background server.
+
+## Helpers
+
+```bash
+.agents/skills/verify/helpers/launch.sh
+.agents/skills/verify/helpers/doctor.sh
+.agents/skills/verify/helpers/drive.sh check-skills
+.agents/skills/verify/helpers/drive.sh list-public-skills
+.agents/skills/verify/helpers/drive.sh install-public-skills
+.agents/skills/verify/helpers/cleanup.sh
+```
