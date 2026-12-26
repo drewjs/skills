@@ -14,6 +14,10 @@ fail() {
 command -v jq >/dev/null 2>&1 || fail "jq is required but not found on PATH"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
+realpath_py() {
+  python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
+}
+
 ROOT_README="$ROOT/README.md"
 [ -f "$ROOT_README" ] || fail "missing $ROOT_README"
 
@@ -85,7 +89,11 @@ collect_skill_mds() {
   fi
 }
 
-declare -A NAME_REALPATH=()
+SEEN_NAMES="$(mktemp "${TMPDIR:-/tmp}/skills-names.XXXXXX")"
+cleanup_seen() {
+  rm -f "$SEEN_NAMES"
+}
+trap cleanup_seen EXIT
 
 while IFS= read -r skill_md; do
   [ -n "$skill_md" ] || continue
@@ -96,13 +104,16 @@ while IFS= read -r skill_md; do
   fm_desc="$(frontmatter_field "$skill_md" description)" || fail "$skill_md missing required string frontmatter description"
   [ "$fm_name" = "$dir_name" ] || fail "$skill_md frontmatter name '$fm_name' != directory name '$dir_name'"
 
-  real="$(realpath "$skill_md")"
-  if [ -n "${NAME_REALPATH[$fm_name]:-}" ] && [ "${NAME_REALPATH[$fm_name]}" != "$real" ]; then
-    fail "duplicate skill name '$fm_name': ${NAME_REALPATH[$fm_name]} and $real"
+  real="$(realpath_py "$skill_md")"
+  prev="$(awk -F '\t' -v n="$fm_name" '$1 == n { print $2; exit }' "$SEEN_NAMES")"
+  if [ -n "$prev" ] && [ "$prev" != "$real" ]; then
+    fail "duplicate skill name '$fm_name': $prev and $real"
   fi
-  NAME_REALPATH[$fm_name]="$real"
+  if [ -z "$prev" ]; then
+    printf '%s\t%s\n' "$fm_name" "$real" >> "$SEEN_NAMES"
+  fi
 
-  skill_real_dir="$(realpath "$(dirname "$skill_md")")"
+  skill_real_dir="$(realpath_py "$(dirname "$skill_md")")"
   internal="$(frontmatter_field "$skill_md" internal)"
   if is_public_realpath "$skill_real_dir"; then
     [ "$internal" = "false" ] || fail "public skill $skill_md must not set metadata.internal"

@@ -9,6 +9,20 @@ fail() {
   exit 1
 }
 
+command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
+
+realpath_py() {
+  python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
+}
+
+is_public_realpath() {
+  local real="$1"
+  case "$real" in
+    "$ROOT/skills/engineering"|"$ROOT/skills/engineering"/*|"$ROOT/skills/misc"|"$ROOT/skills/misc"/*) return 0 ;;
+  esac
+  return 1
+}
+
 strip_ansi() {
   sed -E 's/\x1B\[[0-9;?]*[A-Za-z]//g; s/\x1B\][^\x07]*\x07//g'
 }
@@ -23,15 +37,59 @@ listed_names() {
   '
 }
 
+sorted_names() {
+  printf '%s\n' "$1" | awk 'NF' | sort -u
+}
+
+expected_public_names() {
+  local skill_md
+  for skill_md in "$ROOT"/skills/engineering/*/SKILL.md "$ROOT"/skills/misc/*/SKILL.md; do
+    [ -f "$skill_md" ] || continue
+    basename "$(dirname "$skill_md")"
+  done | sort -u
+}
+
+expected_internal_names() {
+  local skill_md entry real
+  {
+    if [ -d "$ROOT/.agents/skills" ]; then
+      for entry in "$ROOT/.agents/skills"/*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        if [ -L "$entry" ]; then
+          real="$(realpath_py "$entry")"
+          if is_public_realpath "$real"; then
+            continue
+          fi
+        fi
+        [ -f "$entry/SKILL.md" ] || continue
+        basename "$entry"
+      done
+    fi
+    for skill_md in "$ROOT"/skills/experimental/*/SKILL.md; do
+      [ -f "$skill_md" ] || continue
+      basename "$(dirname "$skill_md")"
+    done
+  } | sort -u
+}
+
+EXPECTED_PUBLIC="$(expected_public_names)"
+[ -n "$EXPECTED_PUBLIC" ] || fail "no public skills found under skills/engineering or skills/misc"
+EXPECTED_INTERNAL="$(expected_internal_names)"
+EXPECTED_ALL="$(printf '%s\n%s\n' "$EXPECTED_PUBLIC" "$EXPECTED_INTERNAL" | awk 'NF' | sort -u)"
+
 PUBLIC_LIST="$(npx --yes skills add . --list --no-telemetry 2>&1)" || fail "npx skills add . --list --no-telemetry failed"
-PUBLIC_NAMES="$(printf '%s\n' "$PUBLIC_LIST" | listed_names | sort -u)"
-[ "$PUBLIC_NAMES" = "pr" ] || fail "public --list expected only pr, got: ${PUBLIC_NAMES:-<none>}"
+PUBLIC_NAMES="$(sorted_names "$(printf '%s\n' "$PUBLIC_LIST" | listed_names)")"
+[ "$PUBLIC_NAMES" = "$EXPECTED_PUBLIC" ] || fail "public --list expected:
+$EXPECTED_PUBLIC
+got:
+${PUBLIC_NAMES:-<none>}"
 
 INTERNAL_LIST="$(INSTALL_INTERNAL_SKILLS=1 npx --yes skills add . --list --no-telemetry 2>&1)" || fail "INSTALL_INTERNAL_SKILLS=1 --list failed"
-INTERNAL_NAMES="$(printf '%s\n' "$INTERNAL_LIST" | listed_names | sort -u)"
-printf '%s\n' "$INTERNAL_NAMES" | grep -qx pr || fail "internal --list missing pr"
-printf '%s\n' "$INTERNAL_NAMES" | grep -qx new-skill || fail "internal --list missing new-skill"
-printf '%s\n' "$INTERNAL_NAMES" | grep -qx verify || fail "internal --list missing verify"
+INTERNAL_NAMES="$(sorted_names "$(printf '%s\n' "$INTERNAL_LIST" | listed_names)")"
+[ "$INTERNAL_NAMES" = "$EXPECTED_ALL" ] || fail "internal --list expected:
+$EXPECTED_ALL
+got:
+${INTERNAL_NAMES:-<none>}"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/skills-smoke.XXXXXX")"
 cleanup() {
@@ -46,25 +104,17 @@ trap cleanup EXIT
 
 [ -d "$TMP/.agents/skills" ] || fail "install did not create .agents/skills"
 
-INSTALLED="$(find "$TMP/.agents/skills" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)"
-[ "$INSTALLED" = "pr" ] || fail "bare -y install expected only pr, got: ${INSTALLED:-<none>}"
+INSTALLED="$(find "$TMP/.agents/skills" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort -u)"
+[ "$INSTALLED" = "$EXPECTED_PUBLIC" ] || fail "bare -y install expected:
+$EXPECTED_PUBLIC
+got:
+${INSTALLED:-<none>}"
 
-for leaked in new-skill verify hello; do
-  if [ -e "$TMP/.agents/skills/$leaked" ]; then
-    fail "internal skill leaked into install: $leaked"
-  fi
-done
-
-if [ -d "$ROOT/skills/experimental" ]; then
-  while IFS= read -r skill_md; do
-    [ -n "$skill_md" ] || continue
-    name="$(basename "$(dirname "$skill_md")")"
-    if [ -e "$TMP/.agents/skills/$name" ]; then
-      fail "experimental skill leaked into install: $name"
-    fi
-  done < <(find "$ROOT/skills/experimental" -mindepth 2 -maxdepth 2 -name SKILL.md)
-fi
-
-[ -f "$TMP/.agents/skills/pr/SKILL.md" ] || fail "installed pr is missing SKILL.md"
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  [ -f "$TMP/.agents/skills/$name/SKILL.md" ] || fail "installed $name is missing SKILL.md"
+done <<EOF
+$EXPECTED_PUBLIC
+EOF
 
 echo "ok: smoke install passed"
