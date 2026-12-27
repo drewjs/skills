@@ -8,7 +8,13 @@ Personal skills aggregator. Install with the [skills](https://github.com/vercel-
 npx skills add drewjs/skills
 ```
 
-List skills first with `npx skills add drewjs/skills --list`. A bare install takes only the public skills below. Repo-local and experimental skills stay hidden.
+List skills first with `npx skills add drewjs/skills --list`. A bare install takes only the public skills below. Personal, repo-local, and experimental skills stay hidden.
+
+Install one personal skill globally:
+
+```bash
+npx skills add drewjs/skills --skill <name> -g
+```
 
 ## Skills
 
@@ -24,8 +30,12 @@ None yet.
 
 - `skills/engineering/`: public, coding-related.
 - `skills/misc/`: public, everything else.
+- `skills/personal/`: machine-global personal skills. Marked internal. Hidden from bare install and `--list`.
 - `skills/experimental/`: drafts. Marked internal. Never listed here.
+- `evals/`: Tier 1 fixtures and the eval design notes.
 - `sources.json`: pinned upstream copies for vendored skills.
+- `PRINCIPLES.md`: the three pillars and the check that enforces each rule.
+- `pstack-reserved.txt`: pstack skill names this repo must not reuse.
 
 ## Development
 
@@ -33,7 +43,8 @@ None yet.
 - `.agents/skills/verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
-- `scripts/check-skills.sh`: validate skills, provenance, and the install smoke test.
+- `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, and the install smoke test.
+- `scripts/run-evals.sh`: run Tier 1 evals, or scaffold a Tier 2 Grok run.
 
 ## License
 
