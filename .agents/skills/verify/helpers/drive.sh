@@ -10,7 +10,7 @@ fail() {
 }
 
 feature="${1:-}"
-[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills>"
+[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills|agents-line-cap|pstack-collision|personal-track|run-evals-tier1>"
 
 run_id="${VERIFY_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 evidence_dir="$ROOT/.scratch/verify-evidence/$run_id"
@@ -29,6 +29,14 @@ run_logged() {
     echo "exit: $status"
     return "$status"
   } >"$out" 2>&1
+}
+
+personal_skill_names() {
+  local skill_md
+  for skill_md in "$ROOT"/skills/personal/*/SKILL.md; do
+    [ -f "$skill_md" ] || continue
+    basename "$(dirname "$skill_md")"
+  done
 }
 
 case "$feature" in
@@ -52,6 +60,14 @@ case "$feature" in
           fail "public list leaked $leaked"
         fi
       done
+      while IFS= read -r leaked; do
+        [ -n "$leaked" ] || continue
+        if printf '%s\n' "$public_out" | grep -q "$leaked"; then
+          fail "public list leaked personal skill $leaked"
+        fi
+      done <<EOF
+$(personal_skill_names)
+EOF
 
       echo "\$ INSTALL_INTERNAL_SKILLS=1 npx --yes skills add . --list --no-telemetry"
       set +e
@@ -69,6 +85,87 @@ case "$feature" in
   install-public-skills)
     run_logged install-public-skills "$ROOT/scripts/smoke-install.sh"
     grep -q "ok: smoke install passed" "$out" || fail "install proof missing success line"
+    ;;
+  agents-line-cap)
+    {
+      echo "\$ wc -l AGENTS.md"
+      set +e
+      wc_out="$(wc -l "$ROOT/AGENTS.md" 2>&1)"
+      wc_status=$?
+      set -e
+      printf '%s\n' "$wc_out"
+      echo "exit: $wc_status"
+      [ "$wc_status" -eq 0 ] || exit "$wc_status"
+      agents_lines="$(wc -l < "$ROOT/AGENTS.md" | tr -d ' ')"
+      echo "lines: $agents_lines"
+      [ "$agents_lines" -le 32 ] || fail "AGENTS.md has $agents_lines lines; cap is 32"
+      echo "ok: AGENTS.md line cap"
+    } >"$out" 2>&1
+    ;;
+  pstack-collision)
+    collide_dir="$ROOT/skills/personal/poteto-mode"
+    cleanup_collision() {
+      rm -rf "$collide_dir"
+    }
+    trap cleanup_collision EXIT
+    [ ! -e "$collide_dir" ] || fail "skills/personal/poteto-mode already exists"
+    {
+      mkdir -p "$collide_dir"
+      cat > "$collide_dir/SKILL.md" <<'SKILL'
+---
+name: poteto-mode
+description: Temporary colliding skill for the pstack gate.
+disable-model-invocation: true
+metadata:
+  internal: true
+---
+
+# poteto-mode
+
+Temporary collision probe.
+SKILL
+      echo "\$ scripts/check-skills.sh"
+      set +e
+      "$ROOT/scripts/check-skills.sh"
+      status=$?
+      set -e
+      echo "exit: $status"
+      [ "$status" -ne 0 ] || fail "check-skills accepted colliding skill name poteto-mode"
+      echo "ok: pstack collision rejected"
+      cleanup_collision
+      trap - EXIT
+      [ ! -e "$collide_dir" ] || fail "temporary colliding skill was not removed"
+      echo "ok: collision probe cleaned up"
+    } >"$out" 2>&1
+    ;;
+  personal-track)
+    {
+      echo "\$ ls -la skills/personal"
+      ls -la "$ROOT/skills/personal"
+      [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
+      echo "\$ npx --yes skills add . --list --no-telemetry"
+      set +e
+      public_out="$(npx --yes skills add . --list --no-telemetry 2>&1)"
+      public_status=$?
+      set -e
+      printf '%s\n' "$public_out"
+      echo "exit: $public_status"
+      [ "$public_status" -eq 0 ] || exit "$public_status"
+      printf '%s\n' "$public_out" | grep -q "pr" || fail "public list missing pr"
+      while IFS= read -r leaked; do
+        [ -n "$leaked" ] || continue
+        if printf '%s\n' "$public_out" | grep -q "$leaked"; then
+          fail "public list leaked personal skill $leaked"
+        fi
+      done <<EOF
+$(personal_skill_names)
+EOF
+      echo "ok: personal track"
+    } >"$out" 2>&1
+    ;;
+  run-evals-tier1)
+    run_logged run-evals-tier1 "$ROOT/scripts/run-evals.sh"
+    grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
     ;;
   *)
     fail "unknown feature: $feature"
