@@ -28,10 +28,11 @@ It is read-only. It fails unless:
 
 - `sources.json` is valid JSON
 - `skills/engineering/pr/SKILL.md` exists
+- `skills/engineering/shift-left/SKILL.md` exists
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
-- `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, and `evals/setup-repo/run-tier1.sh` are executable
+- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, and `evals/setup-repo/run-tier1.sh` are executable
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.

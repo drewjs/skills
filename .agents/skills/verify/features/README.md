@@ -37,10 +37,10 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 ## Features
 
 - [Repo checks](./check-skills.md) covers `scripts/check-skills.sh`.
-- [List public skills](./list-public-skills.md) covers `npx skills add . --list --no-telemetry`.
-- [Install public skills](./install-public-skills.md) covers a temp-directory bare `-y` install.
+- [List public skills](./list-public-skills.md) covers `npx skills add . --list --no-telemetry` for `pr` and `shift-left`.
+- [Install public skills](./install-public-skills.md) covers a temp-directory bare `-y` install of `pr` and `shift-left`.
 - [Install personal skill](./install-personal-skill.md) covers a temp-HOME global install of `repo-doctor` and `setup-repo`.
 - [AGENTS.md line cap](./agents-line-cap.md) covers the 32-line `AGENTS.md` cap.
 - [pstack collision gate](./pstack-collision.md) covers reserved-name rejection.
-- [Personal track](./personal-track.md) covers `skills/personal/repo-doctor`, `skills/personal/setup-repo`, and CLI hiding.
-- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`, `evals/repo-doctor/run-tier1.sh`, and `evals/setup-repo/run-tier1.sh`.
+- [Personal track](./personal-track.md) covers `skills/personal/repo-doctor`, `skills/personal/setup-repo`, and CLI hiding while public `--list` still names `pr` and `shift-left`.
+- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`, `evals/repo-doctor/run-tier1.sh`, `evals/setup-repo/run-tier1.sh`, and `evals/shift-left/run-tier1.sh`.

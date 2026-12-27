@@ -139,6 +139,13 @@ done <<EOF
 $EXPECTED_PUBLIC
 EOF
 
+[ -f "$TMP/.agents/skills/pr/SKILL.md" ] || fail "bare install did not place pr SKILL.md"
+[ -f "$TMP/.agents/skills/shift-left/SKILL.md" ] || fail "bare install did not place shift-left SKILL.md"
+[ -x "$TMP/.agents/skills/shift-left/scripts/scan-shift-left.sh" ] \
+  || fail "bare install did not place executable shift-left scan script"
+[ ! -e "$TMP/.agents/skills/repo-doctor" ] || fail "bare install leaked repo-doctor"
+[ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
+
 if [ -n "$EXPECTED_PERSONAL" ]; then
   PERSONAL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/skills-smoke-personal.XXXXXX")"
   PERSONAL_HOME="$(mktemp -d "${TMPDIR:-/tmp}/skills-smoke-home.XXXXXX")"
