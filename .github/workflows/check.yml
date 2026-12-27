@@ -15,3 +15,4 @@ jobs:
         with:
           node-version: "22"
       - run: scripts/check-skills.sh
+      - run: scripts/run-evals.sh

@@ -1,6 +1,6 @@
 # Repo checks
 
-Repo checks let a maintainer run `scripts/check-skills.sh` and see whether skills, provenance, and the install smoke test still hold.
+Repo checks let a maintainer run `scripts/check-skills.sh` and see whether skills, provenance, tracks, the pstack gate, the `AGENTS.md` line cap, and the install smoke test still hold.
 
 ## Sub-features
 

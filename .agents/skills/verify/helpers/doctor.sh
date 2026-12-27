@@ -12,6 +12,10 @@ fail() {
 jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing or invalid"
 [ -f "$ROOT/skills/engineering/pr/SKILL.md" ] || fail "missing skills/engineering/pr/SKILL.md"
 [ -f "$ROOT/.agents/skills/pr/SKILL.md" ] || fail "missing .agents/skills/pr/SKILL.md"
+[ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
+[ -f "$ROOT/PRINCIPLES.md" ] || fail "missing PRINCIPLES.md"
+[ -f "$ROOT/pstack-reserved.txt" ] || fail "missing pstack-reserved.txt"
+[ -f "$ROOT/evals/README.md" ] || fail "missing evals/README.md"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -21,7 +25,7 @@ public_pr="$(realpath_py "$ROOT/skills/engineering/pr/SKILL.md")"
 local_pr="$(realpath_py "$ROOT/.agents/skills/pr/SKILL.md")"
 [ "$public_pr" = "$local_pr" ] || fail ".agents/skills/pr/SKILL.md does not resolve to the public pr skill"
 
-for script in scripts/check-skills.sh scripts/sync-skills.sh scripts/smoke-install.sh; do
+for script in scripts/check-skills.sh scripts/sync-skills.sh scripts/smoke-install.sh scripts/run-evals.sh; do
   [ -x "$ROOT/$script" ] || fail "missing executable $script"
 done
 

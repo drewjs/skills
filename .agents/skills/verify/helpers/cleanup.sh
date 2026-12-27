@@ -4,10 +4,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 
 shopt -s nullglob
-for dir in "${TMPDIR:-/tmp}"/skills-smoke.*; do
+for dir in "${TMPDIR:-/tmp}"/skills-smoke.* "${TMPDIR:-/tmp}"/skills-smoke-personal.* "${TMPDIR:-/tmp}"/skills-smoke-home.*; do
   rm -rf "$dir"
 done
 shopt -u nullglob
+
+if [ -d "$ROOT/skills/personal/poteto-mode" ]; then
+  rm -rf "$ROOT/skills/personal/poteto-mode"
+fi
 
 if [ -d "$ROOT/.scratch/verify-evidence" ]; then
   echo "kept evidence: $ROOT/.scratch/verify-evidence"

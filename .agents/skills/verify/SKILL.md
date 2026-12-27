@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Drive this repo's skill checks, public skill list, and temp-directory install.
+description: Drive this repo's skill checks, public skill list, temp-directory install, line cap, pstack gate, personal track, and Tier 1 evals.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -29,7 +29,9 @@ It is read-only. It fails unless:
 - `sources.json` is valid JSON
 - `skills/engineering/pr/SKILL.md` exists
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
-- `scripts/check-skills.sh`, `scripts/sync-skills.sh`, and `scripts/smoke-install.sh` are executable
+- `skills/personal/` exists
+- `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
+- `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.
 
@@ -40,8 +42,12 @@ Read `features/README.md`, then drive one mapped feature.
 - Repo checks: `scripts/check-skills.sh`
 - Public list: `npx skills add . --list --no-telemetry`
 - Temp install: `scripts/smoke-install.sh`
+- AGENTS.md line cap
+- pstack collision gate
+- Personal track empty-dir handling
+- Tier 1 evals: `scripts/run-evals.sh`
 
-`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`.
+`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `agents-line-cap`, `pstack-collision`, `personal-track`, `run-evals-tier1`.
 
 One drive at a time. Do not install into this checkout. The install smoke test uses a temp directory.
 
@@ -69,5 +75,9 @@ Never kill processes by name. This skill starts no background server.
 .agents/skills/verify/helpers/drive.sh check-skills
 .agents/skills/verify/helpers/drive.sh list-public-skills
 .agents/skills/verify/helpers/drive.sh install-public-skills
+.agents/skills/verify/helpers/drive.sh agents-line-cap
+.agents/skills/verify/helpers/drive.sh pstack-collision
+.agents/skills/verify/helpers/drive.sh personal-track
+.agents/skills/verify/helpers/drive.sh run-evals-tier1
 .agents/skills/verify/helpers/cleanup.sh
 ```
