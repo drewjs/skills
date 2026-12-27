@@ -9,6 +9,7 @@ Every PR. Free. Deterministic.
 - Repo-wide structural checks live in `scripts/check-skills.sh` and the baseline inside `scripts/run-evals.sh`.
 - Per-skill checks live in `evals/<skill>/run-tier1.sh` when a skill has fixtures.
 - `evals/repo-doctor/run-tier1.sh` builds healthy and drifting fixture repos in temp dirs and checks `skills/personal/repo-doctor/scripts/audit-repo.sh`.
+- `evals/setup-repo/run-tier1.sh` builds blank and healthy fixture repos in temp dirs and checks `skills/personal/setup-repo/scripts/plan-setup.sh`.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.
 
