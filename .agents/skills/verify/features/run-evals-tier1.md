@@ -1,6 +1,6 @@
 # Tier 1 evals
 
-Tier 1 evals let a maintainer run `scripts/run-evals.sh` and see the deterministic baseline pass, then see `evals/repo-doctor/run-tier1.sh`, `evals/setup-repo/run-tier1.sh`, and `evals/shift-left/run-tier1.sh` pass.
+Tier 1 evals let a maintainer run `scripts/run-evals.sh` and see the deterministic baseline pass, then see `evals/repo-doctor/run-tier1.sh`, `evals/setup-repo/run-tier1.sh`, `evals/shift-left/run-tier1.sh`, and `evals/tier2-harness/run-tier1.sh` pass.
 
 ## Sub-features
 
@@ -8,6 +8,7 @@ Tier 1 evals let a maintainer run `scripts/run-evals.sh` and see the determinist
 - `tier1-repo-doctor` runs `evals/repo-doctor/run-tier1.sh` and requires `ok: repo-doctor tier 1`.
 - `tier1-setup-repo` runs `evals/setup-repo/run-tier1.sh` and requires `ok: setup-repo tier 1`.
 - `tier1-shift-left` runs `evals/shift-left/run-tier1.sh` and requires `ok: shift-left tier 1`.
+- `tier1-tier2-harness` runs `evals/tier2-harness/run-tier1.sh` and requires `ok: tier2-harness tier 1`.
 
 ## How to get to it (user POV)
 
@@ -21,9 +22,10 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Run Tier 1.** Run `.agents/skills/verify/helpers/drive.sh run-evals-tier1`. The helper runs `scripts/run-evals.sh`. Exit code `0` and stdout contain `ok: repo-doctor tier 1`, `ok: setup-repo tier 1`, `ok: shift-left tier 1`, and `ok: tier 1 evals passed`.
-- **Proof.** Read `.scratch/verify-evidence/<run-id>/run-evals-tier1.txt`. The transcript shows the command, `ok: tier 1 baseline`, `ok: repo-doctor tier 1`, `ok: setup-repo tier 1`, `ok: shift-left tier 1`, and the final ok line.
+- **Run Tier 1.** Run `.agents/skills/verify/helpers/drive.sh run-evals-tier1`. The helper runs `scripts/run-evals.sh`. Exit code `0` and stdout contain `ok: repo-doctor tier 1`, `ok: setup-repo tier 1`, `ok: shift-left tier 1`, `ok: tier2-harness tier 1`, and `ok: tier 1 evals passed`.
+- **Proof.** Read `.scratch/verify-evidence/<run-id>/run-evals-tier1.txt`. The transcript shows the command, `ok: tier 1 baseline`, `ok: repo-doctor tier 1`, `ok: setup-repo tier 1`, `ok: shift-left tier 1`, `ok: tier2-harness tier 1`, and the final ok line.
 
 ## Gotchas
 
-- Tier 2 needs `--tier 2 --skill <name>` and a configured Grok CLI. Do not run Tier 2 as part of this feature.
+- Live Tier 2 needs `--tier 2 --skill <name>` or `--all` and a configured Grok CLI. Do not run a live Tier 2 model call as part of this feature.
+- The Tier 1 harness already runs `--tier 2 --all --dry-run` and the mock runner cases.

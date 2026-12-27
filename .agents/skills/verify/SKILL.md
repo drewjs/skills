@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Drive this repo's skill checks, public skill list, temp-directory install, personal skill install, line cap, pstack gate, personal track, and Tier 1 evals.
+description: Drive this repo's skill checks, public skill list, temp-directory install, personal skill install, line cap, pstack gate, personal track, and Tier 1 evals including the Tier 2 harness.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -32,7 +32,8 @@ It is read-only. It fails unless:
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
-- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, and `evals/setup-repo/run-tier1.sh` are executable
+- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
+- `evals/repo-doctor/tier2.json`, `evals/setup-repo/tier2.json`, and `evals/shift-left/tier2.json` exist
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.
@@ -49,6 +50,7 @@ Read `features/README.md`, then drive one mapped feature.
 - pstack collision gate
 - Personal track hiding
 - Tier 1 evals: `scripts/run-evals.sh`
+- Tier 2 dry-run: `scripts/run-evals.sh --tier 2 --all --dry-run`
 
 `.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `pstack-collision`, `personal-track`, `run-evals-tier1`.
 

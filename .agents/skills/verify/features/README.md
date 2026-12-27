@@ -43,4 +43,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [AGENTS.md line cap](./agents-line-cap.md) covers the 32-line `AGENTS.md` cap.
 - [pstack collision gate](./pstack-collision.md) covers reserved-name rejection.
 - [Personal track](./personal-track.md) covers `skills/personal/repo-doctor`, `skills/personal/setup-repo`, and CLI hiding while public `--list` still names `pr` and `shift-left`.
-- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`, `evals/repo-doctor/run-tier1.sh`, `evals/setup-repo/run-tier1.sh`, and `evals/shift-left/run-tier1.sh`.
+- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`, `evals/repo-doctor/run-tier1.sh`, `evals/setup-repo/run-tier1.sh`, `evals/shift-left/run-tier1.sh`, and `evals/tier2-harness/run-tier1.sh`.

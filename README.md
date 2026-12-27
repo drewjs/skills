@@ -33,7 +33,7 @@ None yet.
 - `skills/misc/`: public, everything else.
 - `skills/personal/`: machine-global personal skills. Marked internal. Hidden from bare install and `--list`.
 - `skills/experimental/`: drafts. Marked internal. Never listed here.
-- `evals/`: Tier 1 fixtures and the eval design notes.
+- `evals/`: Tier 1 fixtures, Tier 2 specs, and the eval design notes.
 - `sources.json`: pinned upstream copies for vendored skills.
 - `PRINCIPLES.md`: the three pillars and the check that enforces each rule.
 - `pstack-reserved.txt`: pstack skill names this repo must not reuse.
@@ -45,7 +45,7 @@ None yet.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
 - `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, and the install smoke test.
-- `scripts/run-evals.sh`: run Tier 1 evals, or scaffold a Tier 2 Grok run.
+- `scripts/run-evals.sh`: run Tier 1 evals, or an on-demand Tier 2 Grok run.
 
 ## License
 
