@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 PUBLIC_BUCKETS=(engineering misc)
+INTERNAL_BUCKETS=(personal experimental)
 
 fail() {
   echo "error: $1" >&2
@@ -14,12 +15,21 @@ fail() {
 command -v jq >/dev/null 2>&1 || fail "jq is required but not found on PATH"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
+. "$ROOT/scripts/pstack-gate.sh"
+
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
 }
 
 ROOT_README="$ROOT/README.md"
 [ -f "$ROOT_README" ] || fail "missing $ROOT_README"
+[ -f "$ROOT/AGENTS.md" ] || fail "missing $ROOT/AGENTS.md"
+[ -f "$ROOT/PRINCIPLES.md" ] || fail "missing $ROOT/PRINCIPLES.md"
+[ -d "$ROOT/skills/personal" ] || fail "missing $ROOT/skills/personal"
+[ -f "$(pstack_reserved_file)" ] || fail "missing $(pstack_reserved_file)"
+
+agents_lines="$(wc -l < "$ROOT/AGENTS.md" | tr -d ' ')"
+[ "$agents_lines" -le 32 ] || fail "AGENTS.md has $agents_lines lines; cap is 32"
 
 frontmatter_field() {
   local skill_md="$1" field="$2"
@@ -82,6 +92,17 @@ is_public_realpath() {
   return 1
 }
 
+is_internal_bucket_realpath() {
+  local real="$1"
+  local bucket
+  for bucket in "${INTERNAL_BUCKETS[@]}"; do
+    case "$real" in
+      "$ROOT/skills/$bucket"/*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 collect_skill_mds() {
   find "$ROOT/skills" -name SKILL.md
   if [ -d "$ROOT/.agents/skills" ]; then
@@ -104,6 +125,11 @@ while IFS= read -r skill_md; do
   fm_desc="$(frontmatter_field "$skill_md" description)" || fail "$skill_md missing required string frontmatter description"
   [ "$fm_name" = "$dir_name" ] || fail "$skill_md frontmatter name '$fm_name' != directory name '$dir_name'"
 
+  reserved_status=0
+  is_pstack_reserved_name "$fm_name" || reserved_status=$?
+  [ "$reserved_status" -ne 2 ] || fail "missing $(pstack_reserved_file)"
+  [ "$reserved_status" -ne 0 ] || fail "skill name '$fm_name' collides with a reserved pstack name"
+
   real="$(realpath_py "$skill_md")"
   prev="$(awk -F '\t' -v n="$fm_name" '$1 == n { print $2; exit }' "$SEEN_NAMES")"
   if [ -n "$prev" ] && [ "$prev" != "$real" ]; then
@@ -122,10 +148,18 @@ while IFS= read -r skill_md; do
     bucket_readme="$ROOT/skills/$bucket/README.md"
     [ -f "$bucket_readme" ] || fail "missing $bucket_readme"
     grep -q "$fm_name" "$bucket_readme" || fail "public skill '$fm_name' not mentioned in $bucket_readme"
+  elif is_internal_bucket_realpath "$skill_real_dir"; then
+    [ "$internal" = "true" ] || fail "$skill_md must set metadata.internal: true"
+    if grep -q "$fm_name" "$ROOT_README"; then
+      fail "internal skill '$fm_name' must not appear in README.md"
+    fi
   else
     case "$skill_real_dir" in
-      "$ROOT/.agents/skills"/*|"$ROOT/skills/experimental"/*)
+      "$ROOT/.agents/skills"/*)
         [ "$internal" = "true" ] || fail "$skill_md must set metadata.internal: true"
+        ;;
+      *)
+        fail "$skill_md is not in a known skill bucket"
         ;;
     esac
   fi

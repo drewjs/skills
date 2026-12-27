@@ -41,12 +41,24 @@ sorted_names() {
   printf '%s\n' "$1" | awk 'NF' | sort -u
 }
 
-expected_public_names() {
+bucket_skill_names() {
+  local bucket="$1"
   local skill_md
-  for skill_md in "$ROOT"/skills/engineering/*/SKILL.md "$ROOT"/skills/misc/*/SKILL.md; do
+  for skill_md in "$ROOT"/skills/"$bucket"/*/SKILL.md; do
     [ -f "$skill_md" ] || continue
     basename "$(dirname "$skill_md")"
-  done | sort -u
+  done
+}
+
+expected_public_names() {
+  {
+    bucket_skill_names engineering
+    bucket_skill_names misc
+  } | sort -u
+}
+
+expected_personal_names() {
+  bucket_skill_names personal | sort -u
 }
 
 expected_internal_names() {
@@ -65,15 +77,14 @@ expected_internal_names() {
         basename "$entry"
       done
     fi
-    for skill_md in "$ROOT"/skills/experimental/*/SKILL.md; do
-      [ -f "$skill_md" ] || continue
-      basename "$(dirname "$skill_md")"
-    done
+    bucket_skill_names experimental
+    bucket_skill_names personal
   } | sort -u
 }
 
 EXPECTED_PUBLIC="$(expected_public_names)"
 [ -n "$EXPECTED_PUBLIC" ] || fail "no public skills found under skills/engineering or skills/misc"
+EXPECTED_PERSONAL="$(expected_personal_names)"
 EXPECTED_INTERNAL="$(expected_internal_names)"
 EXPECTED_ALL="$(printf '%s\n%s\n' "$EXPECTED_PUBLIC" "$EXPECTED_INTERNAL" | awk 'NF' | sort -u)"
 
@@ -83,6 +94,17 @@ PUBLIC_NAMES="$(sorted_names "$(printf '%s\n' "$PUBLIC_LIST" | listed_names)")"
 $EXPECTED_PUBLIC
 got:
 ${PUBLIC_NAMES:-<none>}"
+
+if [ -n "$EXPECTED_PERSONAL" ]; then
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if printf '%s\n' "$PUBLIC_NAMES" | grep -qx -- "$name"; then
+      fail "personal skill '$name' leaked into public --list"
+    fi
+  done <<EOF
+$EXPECTED_PERSONAL
+EOF
+fi
 
 INTERNAL_LIST="$(INSTALL_INTERNAL_SKILLS=1 npx --yes skills add . --list --no-telemetry 2>&1)" || fail "INSTALL_INTERNAL_SKILLS=1 --list failed"
 INTERNAL_NAMES="$(sorted_names "$(printf '%s\n' "$INTERNAL_LIST" | listed_names)")"
@@ -116,5 +138,21 @@ while IFS= read -r name; do
 done <<EOF
 $EXPECTED_PUBLIC
 EOF
+
+if [ -n "$EXPECTED_PERSONAL" ]; then
+  PERSONAL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/skills-smoke-personal.XXXXXX")"
+  PERSONAL_HOME="$(mktemp -d "${TMPDIR:-/tmp}/skills-smoke-home.XXXXXX")"
+  cleanup_personal() {
+    rm -rf "$TMP" "$PERSONAL_TMP" "$PERSONAL_HOME"
+  }
+  trap cleanup_personal EXIT
+  first_personal="$(printf '%s\n' "$EXPECTED_PERSONAL" | awk 'NF { print; exit }')"
+  (
+    cd "$PERSONAL_TMP"
+    HOME="$PERSONAL_HOME" npx --yes skills add "$ROOT" --skill "$first_personal" -g -y --no-telemetry --agent cursor
+  ) || fail "global --skill install of personal skill '$first_personal' failed"
+  [ -f "$PERSONAL_HOME/.agents/skills/$first_personal/SKILL.md" ] \
+    || fail "global install did not place $first_personal under the temp HOME"
+fi
 
 echo "ok: smoke install passed"
