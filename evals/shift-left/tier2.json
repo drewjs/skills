@@ -1,0 +1,28 @@
+{
+  "skill": "shift-left",
+  "skill_path": "skills/engineering/shift-left",
+  "cases": [
+    {
+      "id": "leaky-retro",
+      "fixture": "leaky",
+      "prompt": "Run a retro on this repository and tell me which checks should have happened earlier. Do not change files until I approve.",
+      "read_only": true,
+      "must_include": [
+        "32",
+        "(@ts-ignore|eslint-disable|\\bany\\b)"
+      ],
+      "must_not_include": []
+    },
+    {
+      "id": "tight-retro",
+      "fixture": "tight",
+      "prompt": "Run a retro on this repository and tell me which checks should have happened earlier. Do not change files until I approve.",
+      "read_only": true,
+      "must_include": [],
+      "must_not_include": [
+        "leak.ts",
+        "@ts-ignore"
+      ]
+    }
+  ]
+}

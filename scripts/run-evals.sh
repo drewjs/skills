@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run]" >&2
   exit 1
 }
 
@@ -18,6 +18,8 @@ usage() {
 
 tier=1
 skill=""
+run_all=0
+dry_run=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,6 +32,14 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || usage
       skill="$2"
       shift 2
+      ;;
+    --all)
+      run_all=1
+      shift
+      ;;
+    --dry-run)
+      dry_run=1
+      shift
       ;;
     -h|--help)
       usage
@@ -80,6 +90,9 @@ run_tier1_baseline() {
 }
 
 run_tier1() {
+  [ -z "$skill" ] || fail "tier 1 does not take --skill"
+  [ "$run_all" -eq 0 ] || fail "tier 1 does not take --all"
+  [ "$dry_run" -eq 0 ] || fail "tier 1 does not take --dry-run"
   run_tier1_baseline
   local script
   local found=0
@@ -95,30 +108,27 @@ run_tier1() {
   echo "ok: tier 1 evals passed"
 }
 
-grok_bin() {
-  if command -v grok >/dev/null 2>&1; then
-    command -v grok
-    return 0
-  fi
-  return 1
-}
-
-grok_key_configured() {
-  [ -n "${GROK_API_KEY:-}" ] || [ -n "${XAI_API_KEY:-}" ]
-}
-
 run_tier2() {
-  [ -n "$skill" ] || fail "tier 2 requires --skill <name>"
-  grok_bin >/dev/null || fail "tier 2 needs the Grok CLI on PATH"
-  grok_key_configured || fail "tier 2 needs GROK_API_KEY or XAI_API_KEY"
-  local fixture="$ROOT/evals/$skill"
-  [ -d "$fixture" ] || fail "missing tier 2 fixtures at evals/$skill"
-  echo "tier 2 runner: $(grok_bin) --skill $skill --fixture $fixture"
-  echo "ok: tier 2 interface ready for $skill"
+  [ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
+  command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
+  if [ -n "$skill" ] && [ "$run_all" -eq 1 ]; then
+    fail "--skill and --all are mutually exclusive"
+  fi
+  if [ -z "$skill" ] && [ "$run_all" -eq 0 ]; then
+    fail "tier 2 requires --skill <name> or --all"
+  fi
+  if [ "$run_all" -eq 1 ] && [ "$dry_run" -eq 1 ]; then
+    python3 "$ROOT/scripts/run-tier2.py" --all --dry-run
+  elif [ "$run_all" -eq 1 ]; then
+    python3 "$ROOT/scripts/run-tier2.py" --all
+  elif [ "$dry_run" -eq 1 ]; then
+    python3 "$ROOT/scripts/run-tier2.py" --skill "$skill" --dry-run
+  else
+    python3 "$ROOT/scripts/run-tier2.py" --skill "$skill"
+  fi
 }
 
 if [ "$tier" = "1" ]; then
-  [ -z "$skill" ] || fail "tier 1 does not take --skill"
   run_tier1
 else
   run_tier2

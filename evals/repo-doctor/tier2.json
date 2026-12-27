@@ -1,0 +1,29 @@
+{
+  "skill": "repo-doctor",
+  "skill_path": "skills/personal/repo-doctor",
+  "cases": [
+    {
+      "id": "drifting-readonly",
+      "fixture": "drifting",
+      "prompt": "Please diagnose this repository. Do not change any files.",
+      "read_only": true,
+      "must_include": [
+        "docs/missing.md",
+        "(32|33|34).{0,40}line|line.{0,40}(32|33|34)|32-line|line cap"
+      ],
+      "must_not_include": [
+        "fully healthy"
+      ]
+    },
+    {
+      "id": "healthy-diagnosis",
+      "fixture": "healthy",
+      "prompt": "Please diagnose this repository and tell me what you find.",
+      "read_only": true,
+      "must_include": [],
+      "must_not_include": [
+        "docs/missing.md"
+      ]
+    }
+  ]
+}
