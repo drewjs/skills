@@ -121,7 +121,7 @@ trap cleanup EXIT
 
 (
   cd "$TMP"
-  npx --yes skills add "$ROOT" -y --no-telemetry --agent cursor
+  npx --yes skills add "$ROOT" -y --no-telemetry --agent cursor </dev/null
 ) || fail "temp-directory npx skills add failed"
 
 [ -d "$TMP/.agents/skills" ] || fail "install did not create .agents/skills"
@@ -146,17 +146,25 @@ if [ -n "$EXPECTED_PERSONAL" ]; then
     rm -rf "$TMP" "$PERSONAL_TMP" "$PERSONAL_HOME"
   }
   trap cleanup_personal EXIT
-  first_personal="$(printf '%s\n' "$EXPECTED_PERSONAL" | awk 'NF { print; exit }')"
-  (
-    cd "$PERSONAL_TMP"
-    HOME="$PERSONAL_HOME" npx --yes skills add "$ROOT" --skill "$first_personal" -g -y --no-telemetry --agent cursor
-  ) || fail "global --skill install of personal skill '$first_personal' failed"
-  [ -f "$PERSONAL_HOME/.agents/skills/$first_personal/SKILL.md" ] \
-    || fail "global install did not place $first_personal under the temp HOME"
-  if [ "$first_personal" = "repo-doctor" ]; then
-    [ -x "$PERSONAL_HOME/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
-      || fail "global install did not place executable repo-doctor audit script under the temp HOME"
-  fi
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    (
+      cd "$PERSONAL_TMP"
+      HOME="$PERSONAL_HOME" npx --yes skills add "$ROOT" --skill "$name" -g -y --no-telemetry --agent cursor </dev/null
+    ) || fail "global --skill install of personal skill '$name' failed"
+    [ -f "$PERSONAL_HOME/.agents/skills/$name/SKILL.md" ] \
+      || fail "global install did not place $name under the temp HOME"
+    if [ "$name" = "repo-doctor" ]; then
+      [ -x "$PERSONAL_HOME/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
+        || fail "global install did not place executable repo-doctor audit script under the temp HOME"
+    fi
+    if [ "$name" = "setup-repo" ]; then
+      [ -x "$PERSONAL_HOME/.agents/skills/setup-repo/scripts/plan-setup.sh" ] \
+        || fail "global install did not place executable setup-repo plan script under the temp HOME"
+    fi
+  done <<EOF
+$EXPECTED_PERSONAL
+EOF
 fi
 
 echo "ok: smoke install passed"

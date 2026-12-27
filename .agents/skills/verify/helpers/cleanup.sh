@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 
 shopt -s nullglob
-for dir in "${TMPDIR:-/tmp}"/skills-smoke.* "${TMPDIR:-/tmp}"/skills-smoke-personal.* "${TMPDIR:-/tmp}"/skills-smoke-home.* "${TMPDIR:-/tmp}"/skills-verify-personal.* "${TMPDIR:-/tmp}"/skills-verify-home.* "${TMPDIR:-/tmp}"/repo-doctor-eval.*; do
+for dir in "${TMPDIR:-/tmp}"/skills-smoke.* "${TMPDIR:-/tmp}"/skills-smoke-personal.* "${TMPDIR:-/tmp}"/skills-smoke-home.* "${TMPDIR:-/tmp}"/skills-verify-personal.* "${TMPDIR:-/tmp}"/skills-verify-home.* "${TMPDIR:-/tmp}"/repo-doctor-eval.* "${TMPDIR:-/tmp}"/setup-repo-eval.*; do
   rm -rf "$dir"
 done
 shopt -u nullglob
