@@ -153,6 +153,10 @@ if [ -n "$EXPECTED_PERSONAL" ]; then
   ) || fail "global --skill install of personal skill '$first_personal' failed"
   [ -f "$PERSONAL_HOME/.agents/skills/$first_personal/SKILL.md" ] \
     || fail "global install did not place $first_personal under the temp HOME"
+  if [ "$first_personal" = "repo-doctor" ]; then
+    [ -f "$PERSONAL_HOME/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
+      || fail "global install did not place repo-doctor audit script under the temp HOME"
+  fi
 fi
 
 echo "ok: smoke install passed"

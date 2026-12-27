@@ -10,7 +10,7 @@ fail() {
 }
 
 feature="${1:-}"
-[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills|agents-line-cap|pstack-collision|personal-track|run-evals-tier1>"
+[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills|install-personal-skill|agents-line-cap|pstack-collision|personal-track|run-evals-tier1>"
 
 run_id="${VERIFY_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 evidence_dir="$ROOT/.scratch/verify-evidence/$run_id"
@@ -143,6 +143,7 @@ SKILL
       echo "\$ ls -la skills/personal"
       ls -la "$ROOT/skills/personal"
       [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
+      [ -f "$ROOT/skills/personal/repo-doctor/SKILL.md" ] || fail "missing skills/personal/repo-doctor/SKILL.md"
       echo "\$ npx --yes skills add . --list --no-telemetry"
       set +e
       public_out="$(npx --yes skills add . --list --no-telemetry 2>&1)"
@@ -163,8 +164,53 @@ EOF
       echo "ok: personal track"
     } >"$out" 2>&1
     ;;
+  install-personal-skill)
+    personal_tmp="$(mktemp -d "${TMPDIR:-/tmp}/skills-verify-personal.XXXXXX")"
+    personal_home="$(mktemp -d "${TMPDIR:-/tmp}/skills-verify-home.XXXXXX")"
+    cleanup_personal_install() {
+      rm -rf "$personal_tmp" "$personal_home"
+    }
+    trap cleanup_personal_install EXIT
+    {
+      echo "\$ npx --yes skills add . --list --no-telemetry"
+      set +e
+      public_out="$(npx --yes skills add . --list --no-telemetry 2>&1)"
+      public_status=$?
+      set -e
+      printf '%s\n' "$public_out"
+      echo "exit: $public_status"
+      [ "$public_status" -eq 0 ] || exit "$public_status"
+      if printf '%s\n' "$public_out" | grep -q "repo-doctor"; then
+        fail "public list leaked repo-doctor"
+      fi
+
+      echo "\$ HOME=$personal_home npx --yes skills add $ROOT --skill repo-doctor -g -y --no-telemetry --agent cursor"
+      set +e
+      install_out="$(
+        cd "$personal_tmp"
+        HOME="$personal_home" npx --yes skills add "$ROOT" --skill repo-doctor -g -y --no-telemetry --agent cursor 2>&1
+      )"
+      install_status=$?
+      set -e
+      printf '%s\n' "$install_out"
+      echo "exit: $install_status"
+      [ "$install_status" -eq 0 ] || fail "global --skill install of repo-doctor failed"
+      echo "\$ ls -la $personal_home/.agents/skills/repo-doctor"
+      ls -la "$personal_home/.agents/skills/repo-doctor"
+      echo "\$ ls -la $personal_home/.agents/skills/repo-doctor/scripts"
+      ls -la "$personal_home/.agents/skills/repo-doctor/scripts"
+      [ -f "$personal_home/.agents/skills/repo-doctor/SKILL.md" ] \
+        || fail "global install did not place repo-doctor SKILL.md under the temp HOME"
+      [ -f "$personal_home/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
+        || fail "global install did not place repo-doctor audit script under the temp HOME"
+      echo "ok: install personal skill"
+      cleanup_personal_install
+      trap - EXIT
+    } >"$out" 2>&1
+    ;;
   run-evals-tier1)
     run_logged run-evals-tier1 "$ROOT/scripts/run-evals.sh"
+    grep -q "ok: repo-doctor tier 1" "$out" || fail "tier 1 proof missing repo-doctor success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
     ;;
   *)

@@ -1,11 +1,11 @@
 # Tier 1 evals
 
-Tier 1 evals let a maintainer run `scripts/run-evals.sh` and see the deterministic baseline pass, including when no per-skill eval scripts exist yet.
+Tier 1 evals let a maintainer run `scripts/run-evals.sh` and see the deterministic baseline pass, then see `evals/repo-doctor/run-tier1.sh` pass.
 
 ## Sub-features
 
 - `tier1-baseline` checks the `AGENTS.md` cap, the reserved-name file, and current skill names.
-- `tier1-empty-ok` exits 0 when `evals/*/run-tier1.sh` matches nothing.
+- `tier1-repo-doctor` runs `evals/repo-doctor/run-tier1.sh` and requires `ok: repo-doctor tier 1`.
 
 ## How to get to it (user POV)
 
@@ -19,8 +19,8 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Run Tier 1.** Run `.agents/skills/verify/helpers/drive.sh run-evals-tier1`. The helper runs `scripts/run-evals.sh`. Exit code `0` and stdout contain `ok: tier 1 evals passed`.
-- **Proof.** Read `.scratch/verify-evidence/<run-id>/run-evals-tier1.txt`. The transcript shows the command, `ok: tier 1 baseline`, and the final ok line.
+- **Run Tier 1.** Run `.agents/skills/verify/helpers/drive.sh run-evals-tier1`. The helper runs `scripts/run-evals.sh`. Exit code `0` and stdout contain `ok: repo-doctor tier 1` and `ok: tier 1 evals passed`.
+- **Proof.** Read `.scratch/verify-evidence/<run-id>/run-evals-tier1.txt`. The transcript shows the command, `ok: tier 1 baseline`, `ok: repo-doctor tier 1`, and the final ok line.
 
 ## Gotchas
 

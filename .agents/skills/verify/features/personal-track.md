@@ -1,12 +1,12 @@
 # Personal track
 
-The personal track lets a maintainer keep `skills/personal/` in the tree while it is empty, and keeps any later personal skill hidden from a bare `npx skills add`.
+The personal track keeps `skills/personal/repo-doctor` in the tree and hides that skill from a bare `npx skills add`.
 
 ## Sub-features
 
 - `personal-dir` requires `skills/personal/` to exist.
-- `personal-empty-ok` lets `scripts/check-skills.sh` pass while that directory has no skills.
-- `personal-hidden` keeps personal skill names off public `--list` when any exist.
+- `personal-skill` requires `skills/personal/repo-doctor/SKILL.md`.
+- `personal-hidden` keeps personal skill names off public `--list`.
 
 ## How to get to it (user POV)
 
@@ -21,8 +21,7 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Confirm the track directory.** Run `.agents/skills/verify/helpers/drive.sh personal-track`. The helper requires `skills/personal/` and runs public `--list`. Public `--list` names `pr` and does not name a personal skill.
-- **Empty directory.** If `skills/personal/` has no `SKILL.md`, the drive still exits 0.
+- **Confirm the track directory.** Run `.agents/skills/verify/helpers/drive.sh personal-track`. The helper requires `skills/personal/` and `skills/personal/repo-doctor/SKILL.md`, then runs public `--list`. Public `--list` names `pr` and does not name a personal skill.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/personal-track.txt`. The transcript shows the directory listing and the public list.
 
 ## Gotchas

@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Drive this repo's skill checks, public skill list, temp-directory install, line cap, pstack gate, personal track, and Tier 1 evals.
+description: Drive this repo's skill checks, public skill list, temp-directory install, personal skill install, line cap, pstack gate, personal track, and Tier 1 evals.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -31,6 +31,7 @@ It is read-only. It fails unless:
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
+- `skills/personal/repo-doctor/scripts/audit-repo.sh` and `evals/repo-doctor/run-tier1.sh` are executable
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.
@@ -42,14 +43,15 @@ Read `features/README.md`, then drive one mapped feature.
 - Repo checks: `scripts/check-skills.sh`
 - Public list: `npx skills add . --list --no-telemetry`
 - Temp install: `scripts/smoke-install.sh`
+- Personal install: `npx skills add . --skill repo-doctor -g` into a temp HOME
 - AGENTS.md line cap
 - pstack collision gate
-- Personal track empty-dir handling
+- Personal track hiding
 - Tier 1 evals: `scripts/run-evals.sh`
 
-`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `agents-line-cap`, `pstack-collision`, `personal-track`, `run-evals-tier1`.
+`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `pstack-collision`, `personal-track`, `run-evals-tier1`.
 
-One drive at a time. Do not install into this checkout. The install smoke test uses a temp directory.
+One drive at a time. Do not install into this checkout. The install smoke test uses a temp directory. The personal install uses a temp HOME.
 
 ## Evidence
 
@@ -75,6 +77,7 @@ Never kill processes by name. This skill starts no background server.
 .agents/skills/verify/helpers/drive.sh check-skills
 .agents/skills/verify/helpers/drive.sh list-public-skills
 .agents/skills/verify/helpers/drive.sh install-public-skills
+.agents/skills/verify/helpers/drive.sh install-personal-skill
 .agents/skills/verify/helpers/drive.sh agents-line-cap
 .agents/skills/verify/helpers/drive.sh pstack-collision
 .agents/skills/verify/helpers/drive.sh personal-track
