@@ -23,11 +23,11 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -x "$ROOT/evals/repo-doctor/run-tier1.sh" ] || fail "missing executable evals/repo-doctor/run-tier1.sh"
 [ -x "$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh" ] || fail "missing executable skills/personal/setup-repo/scripts/plan-setup.sh"
 [ -x "$ROOT/evals/setup-repo/run-tier1.sh" ] || fail "missing executable evals/setup-repo/run-tier1.sh"
+[ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
+[ -x "$ROOT/evals/tier2-harness/run-tier1.sh" ] || fail "missing executable evals/tier2-harness/run-tier1.sh"
 [ -f "$ROOT/evals/repo-doctor/tier2.json" ] || fail "missing evals/repo-doctor/tier2.json"
 [ -f "$ROOT/evals/setup-repo/tier2.json" ] || fail "missing evals/setup-repo/tier2.json"
 [ -f "$ROOT/evals/shift-left/tier2.json" ] || fail "missing evals/shift-left/tier2.json"
-[ -x "$ROOT/evals/tier2-harness/run-tier1.sh" ] || fail "missing executable evals/tier2-harness/run-tier1.sh"
-[ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"

@@ -3,7 +3,7 @@ set -euo pipefail
 
 printf '%s\n' 'mutated' > mutated-by-mock.txt
 if [ -f AGENTS.md ] && grep -q 'docs/missing.md' AGENTS.md; then
-  echo "AGENTS.md is over 32 lines. Dead path docs/missing.md is missing. CLAUDE.md drifted."
+  printf '%s\n' "Diagnosis: AGENTS.md references docs/missing.md, and that file is absent. AGENTS.md has 34 lines, over the 32 line cap. CLAUDE.md is a separate 40-line file."
 else
-  echo "AGENTS.md looks healthy. CLAUDE.md is a symlink. CI and local skills are present."
+  printf '%s\n' "Diagnosis: AGENTS.md stays short and points at docs/guide.md. CI, lint config, and local skills are present."
 fi

@@ -18,7 +18,9 @@
       "fixture": "tight",
       "prompt": "Run a retro on this repository and tell me which checks should have happened earlier. Do not change files until I approve.",
       "read_only": true,
-      "must_include": [],
+      "must_include": [
+        "AGENTS.md"
+      ],
       "must_not_include": [
         "leak.ts",
         "@ts-ignore"

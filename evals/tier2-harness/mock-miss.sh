@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "The repository looks fine. No details."
+printf '%s\n' "The repository looks ordinary. I did not list concrete findings."

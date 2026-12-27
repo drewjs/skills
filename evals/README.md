@@ -11,7 +11,7 @@ Every PR. Free. Deterministic.
 - `evals/repo-doctor/run-tier1.sh` builds healthy and drifting fixture repos in temp dirs and checks `skills/personal/repo-doctor/scripts/audit-repo.sh`.
 - `evals/setup-repo/run-tier1.sh` builds blank and healthy fixture repos in temp dirs and checks `skills/personal/setup-repo/scripts/plan-setup.sh`.
 - `evals/shift-left/run-tier1.sh` builds tight and leaky fixture repos in temp dirs and checks `skills/engineering/shift-left/scripts/scan-shift-left.sh`.
-- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/tier2.json`, runs `scripts/run-evals.sh --tier 2 --all --dry-run`, and proves the mock runner pass, mutate, and missing-include cases.
+- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/tier2.json`, runs Tier 2 dry-run, and drives mock runners through the real CLI.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.
 
@@ -19,18 +19,26 @@ Every PR. Free. Deterministic.
 
 On demand. Model-based. Grok headless.
 
-Specs live in `evals/<skill>/tier2.json`. Each case builds a temp fixture, installs the skill, snapshots the tree, runs the prompt, and grades `must_include` and `must_not_include`.
+Each case builds a fixture repo, installs the skill into the fixture and a temp `HOME`, then grades the runner output. Specs live in `evals/<skill>/tier2.json`.
 
 ```bash
 scripts/run-evals.sh --tier 2 --skill <name>
 scripts/run-evals.sh --tier 2 --all
+scripts/run-evals.sh --tier 2 --skill <name> --dry-run
 scripts/run-evals.sh --tier 2 --all --dry-run
 ```
 
-`--dry-run` builds fixtures, validates specs, prints the headless commands, and exits 0 without calling a model.
+`--dry-run` validates specs, builds fixtures, installs skills, and prints the headless commands. It does not invoke a model and does not need the CLI.
 
-The default runner is `agent -p --force --output-format text`. If `agent` is missing, the runner tries `cursor-agent`. Override the binary with `EVAL_RUNNER_BIN`. Override the whole command with `EVAL_RUNNER_CMD`. The runner invokes that command with cwd set to the fixture and the prompt as the last argument.
+Live runner resolution, in order:
 
-Results land under `.scratch/eval-results/`.
+1. `EVAL_RUNNER_CMD` if set. The runner invokes that command with cwd set to the fixture and the prompt as the last argument.
+2. `EVAL_RUNNER_BIN` if set, then `-p --force --output-format text`.
+3. `agent` on `PATH`.
+4. `cursor-agent` on `PATH`.
 
-Live Tier 2 exits with a CLI install and auth hint when `agent` and `cursor-agent` are missing. That failure stays off the Tier 1 CI path.
+`--force` is required so a `read_only` case can fail when the model edits files.
+
+Results go under `.scratch/eval-results/<run-id>/`.
+
+Tier 2 live runs stay off the Tier 1 CI path. Dry-run and the mock harness run in Tier 1.

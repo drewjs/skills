@@ -18,7 +18,7 @@ usage() {
 
 tier=1
 skill=""
-run_all=0
+all=0
 dry_run=0
 
 while [ $# -gt 0 ]; do
@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --all)
-      run_all=1
+      all=1
       shift
       ;;
     --dry-run)
@@ -90,9 +90,6 @@ run_tier1_baseline() {
 }
 
 run_tier1() {
-  [ -z "$skill" ] || fail "tier 1 does not take --skill"
-  [ "$run_all" -eq 0 ] || fail "tier 1 does not take --all"
-  [ "$dry_run" -eq 0 ] || fail "tier 1 does not take --dry-run"
   run_tier1_baseline
   local script
   local found=0
@@ -109,26 +106,33 @@ run_tier1() {
 }
 
 run_tier2() {
-  [ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
   command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
-  if [ -n "$skill" ] && [ "$run_all" -eq 1 ]; then
-    fail "--skill and --all are mutually exclusive"
+  [ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
+  if [ -n "$skill" ] && [ "$all" -eq 1 ]; then
+    usage
   fi
-  if [ -z "$skill" ] && [ "$run_all" -eq 0 ]; then
-    fail "tier 2 requires --skill <name> or --all"
+  if [ -z "$skill" ] && [ "$all" -eq 0 ]; then
+    usage
   fi
-  if [ "$run_all" -eq 1 ] && [ "$dry_run" -eq 1 ]; then
-    python3 "$ROOT/scripts/run-tier2.py" --all --dry-run
-  elif [ "$run_all" -eq 1 ]; then
-    python3 "$ROOT/scripts/run-tier2.py" --all
-  elif [ "$dry_run" -eq 1 ]; then
-    python3 "$ROOT/scripts/run-tier2.py" --skill "$skill" --dry-run
+  if [ "$all" -eq 1 ]; then
+    if [ "$dry_run" -eq 1 ]; then
+      python3 "$ROOT/scripts/run-tier2.py" --all --dry-run
+    else
+      python3 "$ROOT/scripts/run-tier2.py" --all
+    fi
   else
-    python3 "$ROOT/scripts/run-tier2.py" --skill "$skill"
+    if [ "$dry_run" -eq 1 ]; then
+      python3 "$ROOT/scripts/run-tier2.py" --skill "$skill" --dry-run
+    else
+      python3 "$ROOT/scripts/run-tier2.py" --skill "$skill"
+    fi
   fi
 }
 
 if [ "$tier" = "1" ]; then
+  [ -z "$skill" ] || fail "tier 1 does not take --skill"
+  [ "$all" -eq 0 ] || fail "tier 1 does not take --all"
+  [ "$dry_run" -eq 0 ] || fail "tier 1 does not take --dry-run"
   run_tier1
 else
   run_tier2
