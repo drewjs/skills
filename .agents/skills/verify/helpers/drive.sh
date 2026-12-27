@@ -150,6 +150,7 @@ SKILL
       ls -la "$ROOT/skills/personal"
       [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
       [ -f "$ROOT/skills/personal/repo-doctor/SKILL.md" ] || fail "missing skills/personal/repo-doctor/SKILL.md"
+      [ -f "$ROOT/skills/personal/setup-repo/SKILL.md" ] || fail "missing skills/personal/setup-repo/SKILL.md"
       echo "\$ npx --yes skills add . --list --no-telemetry"
       set +e
       public_out="$(npx --yes skills add . --list --no-telemetry 2>&1)"
@@ -189,6 +190,9 @@ EOF
       if printf '%s\n' "$public_out" | grep -q "repo-doctor"; then
         fail "public list leaked repo-doctor"
       fi
+      if printf '%s\n' "$public_out" | grep -q "setup-repo"; then
+        fail "public list leaked setup-repo"
+      fi
 
       echo "\$ HOME=$personal_home npx --yes skills add $ROOT --skill repo-doctor -g -y --no-telemetry --agent cursor"
       set +e
@@ -209,6 +213,26 @@ EOF
         || fail "global install did not place repo-doctor SKILL.md under the temp HOME"
       [ -x "$personal_home/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
         || fail "global install did not place executable repo-doctor audit script under the temp HOME"
+
+      echo "\$ HOME=$personal_home npx --yes skills add $ROOT --skill setup-repo -g -y --no-telemetry --agent cursor"
+      set +e
+      setup_out="$(
+        cd "$personal_tmp"
+        HOME="$personal_home" npx --yes skills add "$ROOT" --skill setup-repo -g -y --no-telemetry --agent cursor 2>&1
+      )"
+      setup_status=$?
+      set -e
+      printf '%s\n' "$setup_out"
+      echo "exit: $setup_status"
+      [ "$setup_status" -eq 0 ] || fail "global --skill install of setup-repo failed"
+      echo "\$ ls -la $personal_home/.agents/skills/setup-repo"
+      ls -la "$personal_home/.agents/skills/setup-repo"
+      echo "\$ ls -la $personal_home/.agents/skills/setup-repo/scripts"
+      ls -la "$personal_home/.agents/skills/setup-repo/scripts"
+      [ -f "$personal_home/.agents/skills/setup-repo/SKILL.md" ] \
+        || fail "global install did not place setup-repo SKILL.md under the temp HOME"
+      [ -x "$personal_home/.agents/skills/setup-repo/scripts/plan-setup.sh" ] \
+        || fail "global install did not place executable setup-repo plan script under the temp HOME"
       echo "ok: install personal skill"
       cleanup_personal_install
       trap - EXIT
@@ -217,6 +241,7 @@ EOF
   run-evals-tier1)
     run_logged run-evals-tier1 "$ROOT/scripts/run-evals.sh"
     grep -q "ok: repo-doctor tier 1" "$out" || fail "tier 1 proof missing repo-doctor success line"
+    grep -q "ok: setup-repo tier 1" "$out" || fail "tier 1 proof missing setup-repo success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
     ;;
   *)

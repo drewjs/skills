@@ -31,7 +31,7 @@ It is read-only. It fails unless:
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
-- `skills/personal/repo-doctor/scripts/audit-repo.sh` and `evals/repo-doctor/run-tier1.sh` are executable
+- `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, and `evals/setup-repo/run-tier1.sh` are executable
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.
@@ -43,7 +43,7 @@ Read `features/README.md`, then drive one mapped feature.
 - Repo checks: `scripts/check-skills.sh`
 - Public list: `npx skills add . --list --no-telemetry`
 - Temp install: `scripts/smoke-install.sh`
-- Personal install: `npx skills add . --skill repo-doctor -g` into a temp HOME
+- Personal install: `npx skills add . --skill repo-doctor -g` and `npx skills add . --skill setup-repo -g` into a temp HOME
 - AGENTS.md line cap
 - pstack collision gate
 - Personal track hiding
