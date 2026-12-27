@@ -59,7 +59,7 @@ else
   emit TODO agents-md "AGENTS.md is missing"
 fi
 
-if [ -L "$claude_md" ] && [ "$(realpath_py "$claude_md")" = "$(realpath_py "$agents_md")" ]; then
+if [ -f "$agents_md" ] && [ -L "$claude_md" ] && [ "$(realpath_py "$claude_md")" = "$(realpath_py "$agents_md")" ]; then
   emit SKIP claude-md "CLAUDE.md is a symlink to AGENTS.md"
 elif [ ! -e "$claude_md" ] && [ ! -L "$claude_md" ]; then
   emit TODO claude-md "CLAUDE.md is missing"

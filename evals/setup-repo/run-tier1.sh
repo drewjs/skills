@@ -92,6 +92,25 @@ printf '%s\n' "$blank_out" | grep -Eq '^summary: [0-9]+ skip, [0-9]+ todo$' \
   || fail "blank fixture missing summary line
 $blank_out"
 
+DANGLING="$WORKDIR/dangling"
+mkdir -p "$DANGLING"
+ln -s AGENTS.md "$DANGLING/CLAUDE.md"
+dangling_before="$(snapshot_tree "$DANGLING")"
+set +e
+dangling_out="$("$PLAN" "$DANGLING" 2>"$WORKDIR/dangling.err")"
+dangling_status=$?
+set -e
+dangling_after="$(snapshot_tree "$DANGLING")"
+[ "$dangling_before" = "$dangling_after" ] || fail "plan-setup.sh mutated the dangling fixture"
+[ "$dangling_status" -eq 0 ] || fail "dangling fixture expected exit 0, got $dangling_status
+$dangling_out"
+printf '%s\n' "$dangling_out" | grep -q '^TODO agents-md:' \
+  || fail "dangling fixture missing TODO agents-md
+$dangling_out"
+printf '%s\n' "$dangling_out" | grep -q '^TODO claude-md:' \
+  || fail "dangling fixture missing TODO claude-md
+$dangling_out"
+
 healthy_before="$(snapshot_tree "$HEALTHY")"
 set +e
 healthy_out="$("$PLAN" "$HEALTHY" 2>"$WORKDIR/healthy.err")"
