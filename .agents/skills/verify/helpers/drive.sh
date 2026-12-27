@@ -80,6 +80,12 @@ EOF
       for name in pr new-skill verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
+      while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing personal skill $name"
+      done <<EOF
+$(personal_skill_names)
+EOF
     } >"$out" 2>&1
     ;;
   install-public-skills)
@@ -201,8 +207,8 @@ EOF
       ls -la "$personal_home/.agents/skills/repo-doctor/scripts"
       [ -f "$personal_home/.agents/skills/repo-doctor/SKILL.md" ] \
         || fail "global install did not place repo-doctor SKILL.md under the temp HOME"
-      [ -f "$personal_home/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
-        || fail "global install did not place repo-doctor audit script under the temp HOME"
+      [ -x "$personal_home/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
+        || fail "global install did not place executable repo-doctor audit script under the temp HOME"
       echo "ok: install personal skill"
       cleanup_personal_install
       trap - EXIT

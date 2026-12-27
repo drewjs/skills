@@ -23,7 +23,7 @@ Preconditions:
 
 - **Hide the personal skill.** Run `.agents/skills/verify/helpers/drive.sh install-personal-skill`. The helper runs `npx skills add . --list --no-telemetry`. Stdout does not name `repo-doctor`.
 - **Install into a temp HOME.** The same drive runs `npx skills add <repo> --skill repo-doctor -g -y --no-telemetry --agent cursor` with `HOME` set to a temp directory.
-- **Confirm installed files.** The temp home contains `.agents/skills/repo-doctor/SKILL.md` and `.agents/skills/repo-doctor/scripts/audit-repo.sh`.
+- **Confirm installed files.** The temp home contains `.agents/skills/repo-doctor/SKILL.md` and executable `.agents/skills/repo-doctor/scripts/audit-repo.sh`.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/install-personal-skill.txt`. The transcript shows the public list, the install command, and the installed files.
 
 ## Gotchas

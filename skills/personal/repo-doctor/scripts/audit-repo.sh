@@ -103,6 +103,12 @@ token_re = re.compile(r"`([^`]+)`")
 missing = []
 seen = set()
 
+conventional_roots = {
+    "scripts", "docs", "src", "lib", "bin", "test", "tests",
+    "packages", "apps", "skills", "evals",
+    ".github", ".agents", ".cursor",
+}
+
 def skip(token):
     if "/" not in token:
         return True
@@ -116,6 +122,12 @@ def skip(token):
         return True
     return False
 
+def is_local_path(token):
+    first = token.split("/", 1)[0]
+    if first in conventional_roots:
+        return True
+    return os.path.isdir(os.path.join(root, first))
+
 for path in paths:
     if not os.path.isfile(path):
         continue
@@ -126,6 +138,8 @@ for path in paths:
     for raw in token_re.findall(text):
         token = raw.strip().split("#", 1)[0]
         if not token or skip(token) or token in seen:
+            continue
+        if not is_local_path(token):
             continue
         seen.add(token)
         if not os.path.exists(os.path.join(root, token)):

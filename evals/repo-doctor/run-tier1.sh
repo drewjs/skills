@@ -71,6 +71,7 @@ cat > "$HEALTHY/AGENTS.md" <<'EOF'
 # healthy
 
 Read `docs/guide.md` before changing code.
+A sources.json dest field is not a repo path: `dest/SOURCE.json`.
 Keep this file at or under 32 lines.
 EOF
 ln -s AGENTS.md "$HEALTHY/CLAUDE.md"
