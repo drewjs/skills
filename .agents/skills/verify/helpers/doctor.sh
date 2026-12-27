@@ -16,6 +16,8 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing PRINCIPLES.md"
 [ -f "$ROOT/pstack-reserved.txt" ] || fail "missing pstack-reserved.txt"
 [ -f "$ROOT/evals/README.md" ] || fail "missing evals/README.md"
+[ -x "$ROOT/skills/personal/repo-doctor/scripts/audit-repo.sh" ] || fail "missing executable skills/personal/repo-doctor/scripts/audit-repo.sh"
+[ -x "$ROOT/evals/repo-doctor/run-tier1.sh" ] || fail "missing executable evals/repo-doctor/run-tier1.sh"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"

@@ -4,4 +4,4 @@ Machine-global personal skills. Each skill here sets `metadata.internal: true`, 
 
 Install one globally with `npx skills add drewjs/skills --skill <name> -g`.
 
-This directory can stay empty. Later slices drop skills in without changing the track rules.
+- [`repo-doctor`](repo-doctor/SKILL.md): audit a repository without editing it.

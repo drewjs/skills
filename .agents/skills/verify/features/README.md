@@ -39,7 +39,8 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Repo checks](./check-skills.md) covers `scripts/check-skills.sh`.
 - [List public skills](./list-public-skills.md) covers `npx skills add . --list --no-telemetry`.
 - [Install public skills](./install-public-skills.md) covers a temp-directory bare `-y` install.
+- [Install personal skill](./install-personal-skill.md) covers a temp-HOME global install of `repo-doctor`.
 - [AGENTS.md line cap](./agents-line-cap.md) covers the 32-line `AGENTS.md` cap.
 - [pstack collision gate](./pstack-collision.md) covers reserved-name rejection.
-- [Personal track](./personal-track.md) covers empty `skills/personal/` handling and CLI hiding.
-- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`.
+- [Personal track](./personal-track.md) covers `skills/personal/repo-doctor` and CLI hiding.
+- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh` and `evals/repo-doctor/run-tier1.sh`.
