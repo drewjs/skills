@@ -21,6 +21,7 @@ npx skills add drewjs/skills --skill <name> -g
 ### User-invoked
 
 - [`pr`](skills/engineering/pr/SKILL.md): write a PR body.
+- [`shift-left`](skills/engineering/shift-left/SKILL.md): run a structured engineering retro and propose earlier deterministic checks.
 
 ### Model-invoked
 

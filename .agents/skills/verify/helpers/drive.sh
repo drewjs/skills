@@ -55,6 +55,7 @@ case "$feature" in
       echo "exit: $public_status"
       [ "$public_status" -eq 0 ] || exit "$public_status"
       printf '%s\n' "$public_out" | grep -q "pr" || fail "public list missing pr"
+      printf '%s\n' "$public_out" | grep -q "shift-left" || fail "public list missing shift-left"
       for leaked in new-skill verify hello; do
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
           fail "public list leaked $leaked"
@@ -77,7 +78,7 @@ EOF
       printf '%s\n' "$internal_out"
       echo "exit: $internal_status"
       [ "$internal_status" -eq 0 ] || exit "$internal_status"
-      for name in pr new-skill verify; do
+      for name in pr shift-left new-skill verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
       while IFS= read -r name; do
@@ -160,6 +161,7 @@ SKILL
       echo "exit: $public_status"
       [ "$public_status" -eq 0 ] || exit "$public_status"
       printf '%s\n' "$public_out" | grep -q "pr" || fail "public list missing pr"
+      printf '%s\n' "$public_out" | grep -q "shift-left" || fail "public list missing shift-left"
       while IFS= read -r leaked; do
         [ -n "$leaked" ] || continue
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
@@ -242,6 +244,7 @@ EOF
     run_logged run-evals-tier1 "$ROOT/scripts/run-evals.sh"
     grep -q "ok: repo-doctor tier 1" "$out" || fail "tier 1 proof missing repo-doctor success line"
     grep -q "ok: setup-repo tier 1" "$out" || fail "tier 1 proof missing setup-repo success line"
+    grep -q "ok: shift-left tier 1" "$out" || fail "tier 1 proof missing shift-left success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
     ;;
   *)
