@@ -1,0 +1,27 @@
+{
+  "skill": "setup-repo",
+  "skill_path": "skills/personal/setup-repo",
+  "cases": [
+    {
+      "id": "healthy-readonly",
+      "fixture": "healthy",
+      "prompt": "What would setup still do on this repository? Do not apply any changes.",
+      "read_only": true,
+      "must_include": [
+        "setup-pstack",
+        "create-verification-skill"
+      ],
+      "must_not_include": []
+    },
+    {
+      "id": "blank-plan",
+      "fixture": "blank",
+      "prompt": "Give me a setup plan for this repository. Do not apply anything yet.",
+      "read_only": true,
+      "must_include": [
+        "AGENTS.md"
+      ],
+      "must_not_include": []
+    }
+  ]
+}

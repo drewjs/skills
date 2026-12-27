@@ -245,6 +245,7 @@ EOF
     grep -q "ok: repo-doctor tier 1" "$out" || fail "tier 1 proof missing repo-doctor success line"
     grep -q "ok: setup-repo tier 1" "$out" || fail "tier 1 proof missing setup-repo success line"
     grep -q "ok: shift-left tier 1" "$out" || fail "tier 1 proof missing shift-left success line"
+    grep -q "ok: tier2-harness tier 1" "$out" || fail "tier 1 proof missing tier2-harness success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
     ;;
   *)
