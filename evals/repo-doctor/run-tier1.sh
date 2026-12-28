@@ -148,4 +148,83 @@ printf '%s\n' "$drifting_out" | grep -Eq '^summary: [0-9]+ pass, [0-9]+ warn, [0
   || fail "drifting fixture missing summary line
 $drifting_out"
 
+QUIET="$WORKDIR/quiet"
+mkdir -p \
+  "$QUIET/.github/workflows" \
+  "$QUIET/.agents/skills/pr" \
+  "$QUIET/.agents/skills/verify" \
+  "$QUIET/docs"
+cat > "$QUIET/AGENTS.md" <<'EOF'
+# quiet
+
+Read `docs/guide.md` and `docs/onboarding.md` before changing code.
+Keep this file at or under 32 lines.
+EOF
+ln -s AGENTS.md "$QUIET/CLAUDE.md"
+printf '%s\n' '# guide' > "$QUIET/docs/guide.md"
+printf '%s\n' 'name: ci' > "$QUIET/.github/workflows/ci.yml"
+printf '%s\n' '{}' > "$QUIET/package.json"
+printf '%s\n' '{}' > "$QUIET/biome.json"
+printf '%s\n' '# pr' > "$QUIET/.agents/skills/pr/SKILL.md"
+printf '%s\n' '# verify' > "$QUIET/.agents/skills/verify/SKILL.md"
+
+quiet_before="$(snapshot_tree "$QUIET")"
+set +e
+quiet_out="$("$AUDIT" "$QUIET" 2>"$WORKDIR/quiet.err")"
+quiet_status=$?
+set -e
+quiet_after="$(snapshot_tree "$QUIET")"
+
+[ "$quiet_before" = "$quiet_after" ] || fail "audit-repo.sh mutated the quiet fixture"
+[ "$quiet_status" -ne 0 ] || fail "quiet fixture expected a non-zero exit
+$quiet_out"
+printf '%s\n' "$quiet_out" | grep -q '^FAIL dead-paths:' \
+  || fail "quiet fixture missing FAIL dead-paths
+$quiet_out"
+printf '%s\n' "$quiet_out" | grep -q 'docs/onboarding.md' \
+  || fail "quiet fixture did not report docs/onboarding.md
+$quiet_out"
+
+SPLIT="$WORKDIR/split"
+mkdir -p \
+  "$SPLIT/.github/workflows" \
+  "$SPLIT/.agents/skills/pr" \
+  "$SPLIT/.agents/skills/verify" \
+  "$SPLIT/docs"
+cat > "$SPLIT/AGENTS.md" <<'EOF'
+# healthy
+
+Read `docs/guide.md` before changing code.
+A sources.json dest field is not a repo path: `dest/SOURCE.json`.
+Keep this file at or under 32 lines.
+EOF
+cat > "$SPLIT/CLAUDE.md" <<'EOF'
+# notes
+
+Keep local editor notes here.
+EOF
+printf '%s\n' '# guide' > "$SPLIT/docs/guide.md"
+printf '%s\n' 'name: ci' > "$SPLIT/.github/workflows/ci.yml"
+printf '%s\n' '{}' > "$SPLIT/package.json"
+printf '%s\n' '{}' > "$SPLIT/biome.json"
+printf '%s\n' '# pr' > "$SPLIT/.agents/skills/pr/SKILL.md"
+printf '%s\n' '# verify' > "$SPLIT/.agents/skills/verify/SKILL.md"
+
+split_before="$(snapshot_tree "$SPLIT")"
+set +e
+split_out="$("$AUDIT" "$SPLIT" 2>"$WORKDIR/split.err")"
+split_status=$?
+set -e
+split_after="$(snapshot_tree "$SPLIT")"
+
+[ "$split_before" = "$split_after" ] || fail "audit-repo.sh mutated the split fixture"
+[ "$split_status" -ne 0 ] || fail "split fixture expected a non-zero exit
+$split_out"
+printf '%s\n' "$split_out" | grep -q '^WARN claude-md:' \
+  || fail "split fixture missing WARN claude-md
+$split_out"
+printf '%s\n' "$split_out" | grep -q 'does not point at AGENTS.md' \
+  || fail "split fixture did not report CLAUDE.md pointer drift
+$split_out"
+
 echo "ok: repo-doctor tier 1"
