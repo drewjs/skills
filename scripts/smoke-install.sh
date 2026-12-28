@@ -146,6 +146,9 @@ EOF
 [ -f "$TMP/.agents/skills/create-eval/SKILL.md" ] || fail "bare install did not place create-eval SKILL.md"
 [ -x "$TMP/.agents/skills/create-eval/scripts/validate-eval-spec.py" ] \
   || fail "bare install did not place executable create-eval validator"
+[ -f "$TMP/.agents/skills/project-goals/SKILL.md" ] || fail "bare install did not place project-goals SKILL.md"
+[ -x "$TMP/.agents/skills/project-goals/scripts/check-goals.py" ] \
+  || fail "bare install did not place executable project-goals checker"
 [ ! -e "$TMP/.agents/skills/repo-doctor" ] || fail "bare install leaked repo-doctor"
 [ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
 

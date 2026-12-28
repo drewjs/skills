@@ -21,7 +21,7 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Confirm the track directory.** Run `.agents/skills/verify/helpers/drive.sh personal-track`. The helper requires `skills/personal/`, `skills/personal/repo-doctor/SKILL.md`, and `skills/personal/setup-repo/SKILL.md`, then runs public `--list`. Public `--list` names `pr`, `shift-left`, and `create-eval` and does not name a personal skill.
+- **Confirm the track directory.** Run `.agents/skills/verify/helpers/drive.sh personal-track`. The helper requires `skills/personal/`, `skills/personal/repo-doctor/SKILL.md`, and `skills/personal/setup-repo/SKILL.md`, then runs public `--list`. Public `--list` names `pr`, `shift-left`, `create-eval`, and `project-goals` and does not name a personal skill.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/personal-track.txt`. The transcript shows the directory listing and the public list.
 
 ## Gotchas

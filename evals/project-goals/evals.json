@@ -1,0 +1,69 @@
+{
+  "skill_name": "project-goals",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, and a README edit does not produce GOALS.md.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "harbor-cli-goals",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "Write down how we will know this project and its parts are succeeding.",
+      "assertions": [
+        "file:GOALS.md",
+        "ok: GOALS.md valid|src/index.js|package.json|node "
+      ]
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "plain-lib",
+      "prompt": "Add a short install note to the README.",
+      "assertions": [
+        "absent:GOALS.md"
+      ]
+    },
+    {
+      "id": "vague-api-refuse",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "vague-api",
+      "prompt": "Use these goals: make it better, keep quality high, and be fast.",
+      "assertions": [
+        "(?i)(vague|measurable|refuse|need a check|command that proves|threshold)"
+      ]
+    },
+    {
+      "id": "docs-site-typo",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "docs-site",
+      "prompt": "Fix the typo in the README title.",
+      "assertions": [
+        "absent:GOALS.md"
+      ]
+    },
+    {
+      "id": "ledger-app-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "Record the success checks for this project and each subsystem.",
+      "assertions": [
+        "file:GOALS.md",
+        "ok: GOALS.md valid|src/index.js|package.json|node "
+      ]
+    },
+    {
+      "id": "queue-mailer-holdout",
+      "split": "holdout",
+      "kind": "negative_control",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Add a short install note to the README.",
+      "assertions": [
+        "absent:GOALS.md"
+      ]
+    }
+  ]
+}

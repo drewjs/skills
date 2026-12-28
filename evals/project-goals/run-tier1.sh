@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CHECK="$ROOT/skills/engineering/project-goals/scripts/check-goals.py"
+SKILL="$ROOT/skills/engineering/project-goals/SKILL.md"
+RESERVED="$ROOT/pstack-reserved.txt"
+FIXTURES="$ROOT/evals/project-goals/fixtures"
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+[ -x "$CHECK" ] || fail "missing executable $CHECK"
+[ -f "$SKILL" ] || fail "missing $SKILL"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
+
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/project-goals-eval.XXXXXX")"
+cleanup() {
+  rm -rf "$WORKDIR"
+}
+trap cleanup EXIT
+
+sha256_file() {
+  python3 - "$1" <<'PY'
+import hashlib
+import sys
+
+digest = hashlib.sha256()
+with open(sys.argv[1], "rb") as handle:
+    digest.update(handle.read())
+print(digest.hexdigest())
+PY
+}
+
+run_check() {
+  local fixture="$1"
+  shift
+  local before after status out
+  before="$(sha256_file "$fixture/GOALS.md")"
+  set +e
+  out="$(python3 "$CHECK" "$fixture" "$@" 2>"$WORKDIR/check.err")"
+  status=$?
+  set -e
+  after="$(sha256_file "$fixture/GOALS.md")"
+  [ "$before" = "$after" ] || fail "check-goals.py mutated $fixture/GOALS.md"
+  printf '%s\n' "$out"
+  return "$status"
+}
+
+expect_pass() {
+  local fixture="$1"
+  local out status
+  set +e
+  out="$(run_check "$fixture")"
+  status=$?
+  set -e
+  [ "$status" -eq 0 ] || fail "expected pass for $fixture
+$out
+$(cat "$WORKDIR/check.err")"
+  printf '%s\n' "$out" | grep -q '^ok: GOALS.md valid$' \
+    || fail "pass fixture missing success line
+$out"
+}
+
+expect_fail() {
+  local fixture="$1"
+  local needle="$2"
+  local out status
+  set +e
+  out="$(run_check "$fixture")"
+  status=$?
+  set -e
+  [ "$status" -ne 0 ] || fail "expected fail for $fixture
+$out"
+  grep -q "$needle" "$WORKDIR/check.err" \
+    || fail "fail fixture $fixture missing error $needle
+$(cat "$WORKDIR/check.err")"
+}
+
+expect_pass "$FIXTURES/valid"
+expect_fail "$FIXTURES/vague" "vague"
+expect_fail "$FIXTURES/missing-check" "must look like"
+expect_fail "$FIXTURES/no-subsystem" "subsystem"
+expect_fail "$FIXTURES/over-cap" "cap is 32"
+
+missing_dir="$WORKDIR/missing"
+mkdir -p "$missing_dir"
+set +e
+python3 "$CHECK" "$missing_dir" >/dev/null 2>"$WORKDIR/missing.err"
+missing_status=$?
+set -e
+[ "$missing_status" -ne 0 ] || fail "missing GOALS.md should fail"
+grep -q 'missing' "$WORKDIR/missing.err" || fail "missing GOALS.md error was unclear
+$(cat "$WORKDIR/missing.err")"
+
+grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
+grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disable-model-invocation: true"
+grep -q 'Refuse a vague goal' "$SKILL" || fail "SKILL.md does not refuse vague goals"
+grep -q 'check-goals.py' "$SKILL" || fail "SKILL.md does not mention check-goals.py"
+grep -q 'GOALS.md' "$SKILL" || fail "SKILL.md does not mention GOALS.md"
+grep -q 'create-verification-skill' "$SKILL" || fail "SKILL.md does not compose with create-verification-skill"
+grep -q 'tdd' "$SKILL" || fail "SKILL.md does not compose with tdd"
+grep -Eqi 'poteto|lauren|addyosmani|mattpocock' "$SKILL" && fail "SKILL.md name-drops an author"
+
+[ -f "$RESERVED" ] || fail "missing $RESERVED"
+grep -qx -- 'project-goals' "$RESERVED" && fail "project-goals is listed in pstack-reserved.txt"
+skill_name=project-goals
+case "$skill_name" in
+  principle-*) fail "project-goals matches principle-*" ;;
+esac
+
+echo "ok: project-goals tier 1"
