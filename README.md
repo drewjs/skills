@@ -2,6 +2,13 @@
 
 Personal skills aggregator. Install with the [skills](https://github.com/vercel-labs/skills) CLI.
 
+- [Install](#install)
+- [Reference](#reference)
+- [Layout](#layout)
+- [Development](#development)
+- [License](#license)
+- [Credits](#credits)
+
 ## Install
 
 ```bash
@@ -16,18 +23,31 @@ Install one personal skill globally:
 npx skills add drewjs/skills --skill <name> -g
 ```
 
-## Skills
+## Reference
 
-### User-invoked
+<!-- skills-index:start -->
+These split on one axis: who can invoke them. **User-invoked** skills run only when you type them. **Model-invoked** skills can also be reached for automatically when the task fits.
 
-- [`pr`](skills/engineering/pr/SKILL.md): write a PR body.
-- [`shift-left`](skills/engineering/shift-left/SKILL.md): run a structured engineering retro and propose earlier deterministic checks.
-- [`create-eval`](skills/engineering/create-eval/SKILL.md): build a blinded skill eval with a control arm, holdout split, and negative-control task.
-- [`project-goals`](skills/engineering/project-goals/SKILL.md): write or update a short GOALS.md of measurable project and subsystem goals.
+### Engineering
 
-### Model-invoked
+**User-invoked**
 
-None yet.
+- **[create-eval](skills/engineering/create-eval/SKILL.md)**: Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
+- **[shift-left](skills/engineering/shift-left/SKILL.md)**: Run a structured engineering retro and propose moving late-caught bugs, manual checks, and prose rules into earlier deterministic checks.
+
+**Model-invoked**
+
+- **[pr](skills/engineering/pr/SKILL.md)**: Use when writing a PR body.
+
+### Personal
+
+Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bare install and from `--list`.
+
+**User-invoked**
+
+- **[repo-doctor](skills/personal/repo-doctor/SKILL.md)**: Audit a repository for agent docs, CI, lint, and local skills without editing files.
+- **[setup-repo](skills/personal/setup-repo/SKILL.md)**: Bootstrap agent docs, local skills, lint, and CI for a repository.
+<!-- skills-index:end -->
 
 ## Layout
 
@@ -47,7 +67,8 @@ None yet.
 - `.agents/skills/verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
-- `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, shell and Python syntax, and the install smoke test.
+- `scripts/generate-readme-index.py`: rewrite the Reference index from shipped skill frontmatter.
+- `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, the README index, shell and Python syntax, and the install smoke test.
 - `scripts/run-evals.sh`: run Tier 1 evals, or an on-demand paired A/B Tier 2 Grok run.
 
 ## License

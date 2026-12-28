@@ -150,9 +150,16 @@ while IFS= read -r skill_md; do
     grep -q "$fm_name" "$bucket_readme" || fail "public skill '$fm_name' not mentioned in $bucket_readme"
   elif is_internal_bucket_realpath "$skill_real_dir"; then
     [ "$internal" = "true" ] || fail "$skill_md must set metadata.internal: true"
-    if grep -q "$fm_name" "$ROOT_README"; then
-      fail "internal skill '$fm_name' must not appear in README.md"
-    fi
+    case "$skill_real_dir" in
+      "$ROOT/skills/personal"/*)
+        grep -q "$fm_name" "$ROOT_README" || fail "personal skill '$fm_name' not mentioned in README.md"
+        ;;
+      "$ROOT/skills/experimental"/*)
+        if grep -q "$fm_name" "$ROOT_README"; then
+          fail "experimental skill '$fm_name' must not appear in README.md"
+        fi
+        ;;
+    esac
   else
     case "$skill_real_dir" in
       "$ROOT/.agents/skills"/*)
@@ -189,6 +196,9 @@ if [ -f "$SOURCES" ]; then
 fi
 
 [ -x "$ROOT/scripts/smoke-install.sh" ] || fail "missing executable scripts/smoke-install.sh"
+[ -x "$ROOT/scripts/generate-readme-index.py" ] || fail "missing executable scripts/generate-readme-index.py"
+python3 "$ROOT/scripts/generate-readme-index.py" --check \
+  || fail "README.md skills index is out of date"
 
 while IFS= read -r script; do
   [ -n "$script" ] || continue

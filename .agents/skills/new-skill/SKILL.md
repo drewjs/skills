@@ -40,7 +40,7 @@ metadata:
 
 7. Finish by printing exactly two things:
    - How to test it: run `scripts/link-skills.sh`, then invoke the skill by name in a new session.
-   - The promote checklist: `git mv` into a public bucket, `skills/engineering/` (coding-related) or `skills/misc/` (everything else), drop `metadata.internal`, add a line to `README.md` and the bucket's `README.md`, re-run `scripts/check-skills.sh`.
+   - The promote checklist: `git mv` into a public bucket, `skills/engineering/` (coding-related) or `skills/misc/` (everything else), drop `metadata.internal`, run `scripts/generate-readme-index.py`, add a line to the bucket's `README.md`, re-run `scripts/check-skills.sh`.
 
 ## Conventions
 

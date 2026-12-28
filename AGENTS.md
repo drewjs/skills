@@ -8,7 +8,7 @@ Keep this file at or under 32 lines.
 
 - **Skill**: a `SKILL.md` directory invoked by name or by the model.
 - **Public**: `skills/engineering/` or `skills/misc/`. Listed in `README.md`. Bare `npx skills add drewjs/skills` installs these.
-- **Personal**: `skills/personal/`. `metadata.internal: true`. Hidden from bare add and `--list`. Install with `--skill <name> -g`.
+- **Personal**: `skills/personal/`. `metadata.internal: true`. Listed in `README.md`. Hidden from bare add and `--list`. Install with `--skill <name> -g`.
 - **Experimental**: `skills/experimental/`. Internal drafts. Never listed in `README.md`.
 - **Repo-local**: `.agents/skills/`. Internal. Loads only while working in this repo.
 
@@ -18,12 +18,12 @@ Keep this file at or under 32 lines.
 
 ## Invariants
 
-- Every public skill appears in `README.md` and is not internal.
+- Every public and personal skill appears in the generated `README.md` index. Experimental drafts do not. Public skills are not internal.
 - Personal, experimental, and repo-local skills set `metadata.internal: true`, except a symlink to a public skill.
 - No skill name matches `pstack-reserved.txt` or a `principle-*` prefix.
 - Every `sources.json` entry has matching `dest/SOURCE.json` and `dest/LICENSE`.
 
 ## Workflow
 
-- Run `scripts/check-skills.sh` after touching a skill, `sources.json`, `README.md`, or evals.
+- After touching a skill, `sources.json`, `README.md`, or evals, run `scripts/generate-readme-index.py`, then `scripts/check-skills.sh`.
 - Run `scripts/run-evals.sh` for Tier 1 evals. Skills default to `disable-model-invocation: true`.
