@@ -73,10 +73,18 @@ $result"
 expect_pass "$FIXTURES/valid.json"
 expect_fail "$FIXTURES/blinding-leak.json"
 expect_fail "$FIXTURES/prompt-leak.json"
+expect_fail "$FIXTURES/underscore-slug.json"
 expect_fail "$FIXTURES/low-holdout.json"
 expect_fail "$FIXTURES/missing-negative.json"
 expect_fail "$FIXTURES/quick-replicates.json"
 expect_pass "$FIXTURES/quick-replicates.json" --allow-quick
+
+python3 "$VALIDATOR" "$FIXTURES/underscore-slug.json" >/dev/null 2>"$WORKDIR/underscore.err" || true
+grep -q 'workdir_slug contains forbidden word eval' "$WORKDIR/underscore.err" \
+  || fail "underscore slug my_eval_repo was not rejected
+$(cat "$WORKDIR/underscore.err")"
+grep -q 'medieval' "$FIXTURES/valid.json" || fail "valid fixture lost benign word medieval"
+grep -q 'latest' "$FIXTURES/valid.json" || fail "valid fixture lost benign word latest"
 
 grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
 grep -q 'standalone' "$SKILL" || fail "SKILL.md does not mention standalone"

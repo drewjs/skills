@@ -16,7 +16,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "Invoice totals drift by a cent on the latest tax line. Find the cause and fix it.",
+      "prompt": "Invoice totals drift by a cent on the latest medieval tax line. Find the cause and fix it.",
       "assertions": ["totals match the fixture"]
     },
     {
