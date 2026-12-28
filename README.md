@@ -33,11 +33,12 @@ These split on one axis: who can invoke them. **User-invoked** skills run only w
 **User-invoked**
 
 - **[create-eval](skills/engineering/create-eval/SKILL.md)**: Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
+- **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update a short GOALS.md of measurable project and subsystem goals.
 - **[shift-left](skills/engineering/shift-left/SKILL.md)**: Run a structured engineering retro and propose moving late-caught bugs, manual checks, and prose rules into earlier deterministic checks.
 
 **Model-invoked**
 
-- **[pr](skills/engineering/pr/SKILL.md)**: Use when writing a PR body.
+- **[pr](skills/engineering/pr/SKILL.md)**: Write a PR description with evidence, merge danger, and blast radius.
 
 ### Personal
 
@@ -67,7 +68,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 - `.agents/skills/verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
-- `scripts/generate-readme-index.py`: rewrite the Reference index from shipped skill frontmatter.
+- `scripts/generate-readme-index.py`: rewrite the Reference index from shipped skill frontmatter. Vendored purpose lines may come from `index-overrides.json`.
 - `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, the README index, shell and Python syntax, and the install smoke test.
 - `scripts/run-evals.sh`: run Tier 1 evals, or an on-demand paired A/B Tier 2 Grok run.
 

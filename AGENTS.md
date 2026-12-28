@@ -25,5 +25,5 @@ Keep this file at or under 32 lines.
 
 ## Workflow
 
-- After touching a skill, `sources.json`, `README.md`, or evals, run `scripts/generate-readme-index.py`, then `scripts/check-skills.sh`.
+- After touching a skill, `sources.json`, `index-overrides.json`, `README.md`, or evals, run `scripts/generate-readme-index.py`, then `scripts/check-skills.sh`.
 - Run `scripts/run-evals.sh` for Tier 1 evals. Skills default to `disable-model-invocation: true`.

@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
+SOURCES = ROOT / "sources.json"
+OVERRIDES = ROOT / "index-overrides.json"
 START = "<!-- skills-index:start -->"
 END = "<!-- skills-index:end -->"
 TRACKS = (
@@ -80,6 +83,45 @@ def parse_frontmatter(path: Path) -> dict[str, str]:
     }
 
 
+def vendored_names() -> set[str]:
+    if not SOURCES.is_file():
+        return set()
+    try:
+        data = json.loads(SOURCES.read_text())
+    except json.JSONDecodeError as exc:
+        fail(f"{SOURCES} is not valid JSON: {exc}")
+    names: set[str] = set()
+    for entry in data.get("skills", []):
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if isinstance(name, str) and name.strip():
+            names.add(name)
+    return names
+
+
+def load_overrides(skill_names: set[str]) -> dict[str, str]:
+    if not OVERRIDES.is_file():
+        return {}
+    try:
+        data = json.loads(OVERRIDES.read_text())
+    except json.JSONDecodeError as exc:
+        fail(f"{OVERRIDES} is not valid JSON: {exc}")
+    if not isinstance(data, dict):
+        fail(f"{OVERRIDES} must be an object of skill name to purpose")
+    vendored = vendored_names()
+    overrides: dict[str, str] = {}
+    for name, purpose in data.items():
+        if not isinstance(name, str) or not name.strip():
+            fail(f"{OVERRIDES} keys must be skill names")
+        if name not in skill_names:
+            fail(f"index-overrides names missing skill '{name}'")
+        if name not in vendored:
+            fail(f"index-overrides '{name}' is not a vendored skill")
+        if not isinstance(purpose, str) or not purpose.strip():
+            fail(f"index-overrides '{name}' must be a non-empty purpose string")
+        overrides[name] = purpose.strip()
+    return overrides
+
+
 def collect_skills() -> list[dict[str, str]]:
     skills: list[dict[str, str]] = []
     for track, _title, _personal in TRACKS:
@@ -90,6 +132,10 @@ def collect_skills() -> list[dict[str, str]]:
             skill = parse_frontmatter(skill_md)
             skill["track"] = track
             skills.append(skill)
+    overrides = load_overrides({skill["name"] for skill in skills})
+    for skill in skills:
+        if skill["name"] in overrides:
+            skill["description"] = overrides[skill["name"]]
     return skills
 
 
