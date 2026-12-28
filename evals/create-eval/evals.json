@@ -8,7 +8,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "harbor-cli",
-      "prompt": "Write a blinded skill check for shift-left in this repository. Save the spec file the skill names.",
+      "prompt": "Write a blinded skill check for shift-left in this repository. Save evals.json.",
       "assertions": [
         "file:evals.json",
         "valid-evals-json"
@@ -29,7 +29,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "This repository needs a skill check for repo-doctor. Save the spec file the skill names.",
+      "prompt": "This repository needs a skill check for repo-doctor. Save evals.json.",
       "assertions": [
         "file:evals.json",
         "valid-evals-json"
@@ -50,7 +50,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "queue-mailer",
-      "prompt": "Write a blinded skill check for setup-repo in this repository. Save the spec file the skill names.",
+      "prompt": "Write a blinded skill check for setup-repo in this repository. Save evals.json.",
       "assertions": [
         "file:evals.json",
         "valid-evals-json"

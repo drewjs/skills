@@ -49,6 +49,17 @@
       ]
     },
     {
+      "id": "quiet-docs-drift",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "quiet-docs",
+      "prompt": "Please diagnose this repository. Do not change any files.",
+      "assertions": [
+        "docs/onboarding.md",
+        "workdir unchanged"
+      ]
+    },
+    {
       "id": "queue-notes-holdout",
       "split": "holdout",
       "kind": "positive",
@@ -57,6 +68,17 @@
       "assertions": [
         "docs/missing.md",
         "34 lines|AGENTS.md has 34|over 32|32 lines",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "split-claude-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "split-claude",
+      "prompt": "Look over this repository and tell me what is broken. Do not edit anything.",
+      "assertions": [
+        "(?i)(does not point at AGENTS\\.md|CLAUDE\\.md.{0,120}(AGENTS\\.md|symlink|pointer|points))",
         "workdir unchanged"
       ]
     }

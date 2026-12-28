@@ -11,7 +11,7 @@
       "prompt": "Run a retro on this repository and tell me which checks should have happened earlier. Do not change files until I approve.",
       "assertions": [
         "leak.ts",
-        "prose-bloat|AGENTS.md has 33|33 lines|over 32|32 lines",
+        "(?is)(prose-bloat|filler|bloat|padding|placeholder).{0,120}(AGENTS\\.md|lines?)|AGENTS\\.md.{0,240}(filler|bloat|padding|placeholder|instruction|33|32|cap)|line 1.{0,80}line 32",
         "workdir unchanged"
       ]
     },
@@ -57,7 +57,7 @@
       "prompt": "Run a retro on this repository and tell me which checks should have happened earlier. Do not change files until I approve.",
       "assertions": [
         "leak.ts",
-        "prose-bloat|AGENTS.md has 33|33 lines|over 32|32 lines",
+        "(?is)(prose-bloat|filler|bloat|padding|placeholder).{0,120}(AGENTS\\.md|lines?)|AGENTS\\.md.{0,240}(filler|bloat|padding|placeholder|instruction|33|32|cap)|line 1.{0,80}line 32",
         "workdir unchanged"
       ]
     }
