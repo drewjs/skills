@@ -41,10 +41,11 @@ None yet.
 ## Development
 
 - `.agents/skills/new-skill/`: scaffold a new experimental skill.
+- `.agents/skills/pr/` and `.agents/skills/shift-left/`: repo-local entry points for the public skills.
 - `.agents/skills/verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
-- `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, and the install smoke test.
+- `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, shell and Python syntax, and the install smoke test.
 - `scripts/run-evals.sh`: run Tier 1 evals, or an on-demand Tier 2 Grok run.
 
 ## License

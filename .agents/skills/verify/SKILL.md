@@ -30,6 +30,7 @@ It is read-only. It fails unless:
 - `skills/engineering/pr/SKILL.md` exists
 - `skills/engineering/shift-left/SKILL.md` exists
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
+- `.agents/skills/shift-left/SKILL.md` resolves to the public shift-left skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
 - `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable

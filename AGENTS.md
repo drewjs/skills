@@ -14,7 +14,7 @@ Keep this file at or under 32 lines.
 
 ## Layout
 
-`skills/<bucket>/<skill-name>/SKILL.md`. Vendored public skills pin in `sources.json`. Refresh with `scripts/sync-skills.sh`. `.agents/skills/pr` symlinks to `skills/engineering/pr`.
+`skills/<bucket>/<skill-name>/SKILL.md`. Vendored public skills pin in `sources.json`. Refresh with `scripts/sync-skills.sh`. `.agents/skills/pr` and `.agents/skills/shift-left` symlink to the matching public skills.
 
 ## Invariants
 

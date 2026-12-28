@@ -122,7 +122,7 @@ while IFS= read -r skill_md; do
 
   dir_name="$(basename "$(dirname "$skill_md")")"
   fm_name="$(frontmatter_field "$skill_md" name)" || fail "$skill_md missing required string frontmatter name"
-  fm_desc="$(frontmatter_field "$skill_md" description)" || fail "$skill_md missing required string frontmatter description"
+  frontmatter_field "$skill_md" description >/dev/null || fail "$skill_md missing required string frontmatter description"
   [ "$fm_name" = "$dir_name" ] || fail "$skill_md frontmatter name '$fm_name' != directory name '$dir_name'"
 
   reserved_status=0
@@ -189,6 +189,22 @@ if [ -f "$SOURCES" ]; then
 fi
 
 [ -x "$ROOT/scripts/smoke-install.sh" ] || fail "missing executable scripts/smoke-install.sh"
+
+while IFS= read -r script; do
+  [ -n "$script" ] || continue
+  bash -n "$script" || fail "bash -n failed: $script"
+done < <(find "$ROOT" \( -name .git -o -name node_modules -o -name .scratch \) -prune -o -type f -name '*.sh' -print)
+
+PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile "$ROOT/scripts/run-tier2.py" \
+  || fail "python3 -m py_compile failed: scripts/run-tier2.py"
+
+if command -v shellcheck >/dev/null 2>&1; then
+  while IFS= read -r script; do
+    [ -n "$script" ] || continue
+    shellcheck -x -S warning "$script" || fail "shellcheck failed: $script"
+  done < <(find "$ROOT" \( -name .git -o -name node_modules -o -name .scratch \) -prune -o -type f -name '*.sh' -print)
+fi
+
 "$ROOT/scripts/smoke-install.sh"
 
 echo "ok: all skill checks passed"

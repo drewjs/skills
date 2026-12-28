@@ -18,7 +18,6 @@ mkdir -p "$evidence_dir"
 out="$evidence_dir/${feature}.txt"
 
 run_logged() {
-  local label="$1"
   shift
   {
     echo "\$ $*"

@@ -2,3 +2,5 @@ node_modules
 .scratch/
 .DS_Store
 *.local.md
+__pycache__/
+*.pyc
