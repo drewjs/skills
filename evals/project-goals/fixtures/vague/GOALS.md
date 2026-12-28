@@ -1,11 +1,9 @@
 # Goals
 
-Keep this file at or under 32 lines.
-
 ## Project
 
-- `quality`: make it better. `node src/index.js`
+- `quality`: make it better. `npm test`
 
 ## cli
 
-- `entry-exists`: the CLI entry file is present. `node src/index.js`
+- `help-exits-zero`: `node src/index.js --help` exits 0 and prints usage. `node src/index.js --help`

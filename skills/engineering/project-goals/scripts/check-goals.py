@@ -66,10 +66,11 @@ def validate(lines):
     subsystems = []
     goals = []
     seen_ids = set()
+    seen_checks = {}
 
     for index, raw in enumerate(lines, start=1):
         line = raw.rstrip()
-        if not line or line.startswith("# Goals") or line.startswith("Keep this file"):
+        if not line or line.startswith("# Goals"):
             continue
         heading = HEADING_RE.match(line)
         if heading:
@@ -109,6 +110,12 @@ def validate(lines):
             errors.append("goal %s needs a command or check that proves it" % goal_id)
         elif VAGUE_RE.search(check) and not DIGIT_RE.search(check) and " " not in check:
             errors.append("goal %s check is vague: %s" % (goal_id, check))
+        elif check in seen_checks:
+            errors.append(
+                "goals %s and %s share command %s" % (seen_checks[check], goal_id, check)
+            )
+        else:
+            seen_checks[check] = goal_id
         goals.append((section, goal_id))
 
     if not seen_project:
