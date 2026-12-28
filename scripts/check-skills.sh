@@ -195,8 +195,11 @@ while IFS= read -r script; do
   bash -n "$script" || fail "bash -n failed: $script"
 done < <(find "$ROOT" \( -name .git -o -name node_modules -o -name .scratch \) -prune -o -type f -name '*.sh' -print)
 
-PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile "$ROOT/scripts/run-tier2.py" \
-  || fail "python3 -m py_compile failed: scripts/run-tier2.py"
+while IFS= read -r py; do
+  [ -n "$py" ] || continue
+  PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile "$py" \
+    || fail "python3 -m py_compile failed: $py"
+done < <(find "$ROOT" \( -name .git -o -name node_modules -o -name .scratch -o -name __pycache__ \) -prune -o -type f -name '*.py' -print)
 
 if command -v shellcheck >/dev/null 2>&1; then
   while IFS= read -r script; do

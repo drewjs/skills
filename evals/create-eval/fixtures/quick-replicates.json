@@ -1,0 +1,47 @@
+{
+  "skill_name": "shift-left",
+  "promote_prune_rule": "Keep the skill if with-skill pass rate beats without-skill by 0.10 on train and holdout, with no extra findings on the clean repo.",
+  "replicates": 1,
+  "cases": [
+    {
+      "id": "harbor-hang",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-api",
+      "prompt": "Login hangs after a token refresh. Find the cause and fix it.",
+      "assertions": ["login completes", "token refresh still works"]
+    },
+    {
+      "id": "ledger-rounding",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "Invoice totals drift by a cent on the latest tax line. Find the cause and fix it.",
+      "assertions": ["totals match the fixture"]
+    },
+    {
+      "id": "clean-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "plain-docs",
+      "prompt": "Add a short install note to the README.",
+      "assertions": ["README changed", "no unrelated files changed"]
+    },
+    {
+      "id": "cache-stale",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "cache-worker",
+      "prompt": "The worker serves a stale page after a publish. Find the cause and fix it.",
+      "assertions": ["fresh page after publish"]
+    },
+    {
+      "id": "holdout-queue",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Mail jobs retry forever after a bounce. Find the cause and fix it.",
+      "assertions": ["bounce stops retries"]
+    }
+  ]
+}

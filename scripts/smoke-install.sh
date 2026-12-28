@@ -143,6 +143,9 @@ EOF
 [ -f "$TMP/.agents/skills/shift-left/SKILL.md" ] || fail "bare install did not place shift-left SKILL.md"
 [ -x "$TMP/.agents/skills/shift-left/scripts/scan-shift-left.sh" ] \
   || fail "bare install did not place executable shift-left scan script"
+[ -f "$TMP/.agents/skills/create-eval/SKILL.md" ] || fail "bare install did not place create-eval SKILL.md"
+[ -x "$TMP/.agents/skills/create-eval/scripts/validate-eval-spec.py" ] \
+  || fail "bare install did not place executable create-eval validator"
 [ ! -e "$TMP/.agents/skills/repo-doctor" ] || fail "bare install leaked repo-doctor"
 [ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
 
