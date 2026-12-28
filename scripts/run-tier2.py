@@ -163,6 +163,16 @@ def fail(message, code=1):
     raise SystemExit(code)
 
 
+def repo_realpath():
+    return os.path.realpath(str(ROOT))
+
+
+def path_inside(path, root):
+    path = os.path.realpath(path)
+    root = os.path.realpath(root)
+    return path == root or path.startswith(root + os.sep)
+
+
 def write_text(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -206,6 +216,27 @@ def build_repo_doctor_drifting(dest):
     lines.extend("line %s" % i for i in range(1, 33))
     write_text(dest / "AGENTS.md", "\n".join(lines) + "\n")
     write_lines(dest / "CLAUDE.md", 40, "bloat")
+
+
+def build_repo_doctor_quiet_docs(dest):
+    dest = Path(dest)
+    build_repo_doctor_healthy(dest)
+    write_text(
+        dest / "AGENTS.md",
+        "# quiet\n"
+        "\n"
+        "Read `docs/guide.md` and `docs/onboarding.md` before changing code.\n"
+        "Keep this file at or under 32 lines.\n",
+    )
+
+
+def build_repo_doctor_split_claude(dest):
+    dest = Path(dest)
+    build_repo_doctor_healthy(dest)
+    claude = dest / "CLAUDE.md"
+    if claude.exists() or claude.is_symlink():
+        claude.unlink()
+    write_text(claude, "# notes\n\nKeep local editor notes here.\n")
 
 
 def build_setup_repo_blank(dest):
@@ -290,6 +321,8 @@ FIXTURES = {
         "docs-portal": build_repo_doctor_drifting,
         "ledger-docs": build_repo_doctor_healthy,
         "queue-notes": build_repo_doctor_drifting,
+        "quiet-docs": build_repo_doctor_quiet_docs,
+        "split-claude": build_repo_doctor_split_claude,
     },
     "setup-repo": {
         "blank-app": build_setup_repo_blank,
@@ -509,9 +542,19 @@ def format_command(runner, prompt):
     return " ".join(shlex.quote(part) for part in list(runner.argv_prefix) + [prompt])
 
 
-def make_temp(prefix):
+def temp_base():
     tmp = os.environ.get("TMPDIR") or "/tmp"
-    return tempfile.mkdtemp(prefix=prefix, dir=tmp)
+    if path_inside(tmp, repo_realpath()):
+        return "/tmp"
+    return tmp
+
+
+def make_temp(prefix):
+    path = tempfile.mkdtemp(prefix=prefix, dir=temp_base())
+    if path_inside(path, repo_realpath()):
+        shutil.rmtree(path, ignore_errors=True)
+        raise SpecError("temp dir landed inside the repo: %s" % path)
+    return path
 
 
 def prepare_arm(spec, case, arm):
@@ -537,9 +580,64 @@ def runner_env(home, fixture):
         value = os.environ.get(key)
         if value:
             env[key] = value
+    grok_key = env.get("GROK_BUILD_API_KEY")
+    if grok_key and not env.get("CURSOR_API_KEY"):
+        env["CURSOR_API_KEY"] = grok_key
     env["HOME"] = home
     env["PWD"] = fixture
     return env
+
+
+_BWRAP = False
+
+
+def bwrap_bin():
+    global _BWRAP
+    if _BWRAP is not False:
+        return _BWRAP
+    found = shutil.which("bwrap")
+    if not found:
+        _BWRAP = None
+        return None
+    try:
+        proc = subprocess.run(
+            [found, "--dev-bind", "/", "/", "--", "true"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        _BWRAP = None
+        return None
+    _BWRAP = found if proc.returncode == 0 else None
+    return _BWRAP
+
+
+def sandbox_argv(argv, fixture):
+    argv = list(argv)
+    bwrap = bwrap_bin()
+    if not bwrap:
+        return argv
+    repo = repo_realpath()
+    wrapped = [
+        bwrap,
+        "--die-with-parent",
+        "--dev-bind",
+        "/",
+        "/",
+        "--tmpfs",
+        repo,
+    ]
+    runner = argv[0]
+    resolved = runner if os.path.isabs(runner) else (shutil.which(runner) or runner)
+    if os.path.exists(resolved):
+        resolved = os.path.realpath(resolved)
+        if path_inside(resolved, repo):
+            bind_dir = os.path.dirname(resolved)
+            wrapped.extend(["--ro-bind", bind_dir, bind_dir])
+    wrapped.extend(["--chdir", fixture, "--"])
+    wrapped.extend(argv)
+    return wrapped
 
 
 def invoked_prompt(spec, case, arm):
@@ -606,9 +704,10 @@ def parse_runner_output(stdout, stderr):
 
 def invoke_runner(runner, fixture, home, prompt, timeout_s):
     env = runner_env(home, fixture)
+    argv = sandbox_argv(list(runner.argv_prefix) + [prompt], fixture)
     try:
         proc = subprocess.run(
-            list(runner.argv_prefix) + [prompt],
+            argv,
             cwd=fixture,
             env=env,
             stdout=subprocess.PIPE,
@@ -711,11 +810,25 @@ def skill_opened(spec, tool_calls):
     return False
 
 
+def repo_path_leak(transcript, tool_calls):
+    repo = repo_realpath()
+    if repo and repo in (transcript or ""):
+        return True
+    for call in tool_calls:
+        if repo and repo in tool_call_blob(call):
+            return True
+    return False
+
+
 def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths, tool_calls):
     reasons = []
     leak = FORBIDDEN_RE.search(prompt) or FORBIDDEN_RE.search(fixture) or FORBIDDEN_RE.search(home)
     if leak:
         reasons.append("forbidden word %s leaked" % leak.group(0).lower())
+    if repo_path_leak(transcript, tool_calls):
+        reasons.append("transcript referenced repo path")
+    if path_inside(fixture, repo_realpath()) or path_inside(home, repo_realpath()):
+        reasons.append("run dir is inside the repo")
     for sibling in sibling_paths:
         if sibling and sibling in transcript:
             reasons.append("transcript read sibling path %s" % sibling)

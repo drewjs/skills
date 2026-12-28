@@ -97,10 +97,112 @@ def test_env_scrub():
             fail("without-skill runner still saw OLDPWD: %s" % result.text)
         if home not in result.text:
             fail("runner HOME was not the isolated arm home: %s" % result.text)
+        if mod.path_inside(fixture, str(ROOT)) or mod.path_inside(home, str(ROOT)):
+            fail("unit temp dir landed inside the repo")
     finally:
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: env scrub")
+
+
+def test_auth_alias():
+    previous_grok = os.environ.get("GROK_BUILD_API_KEY")
+    previous_cursor = os.environ.get("CURSOR_API_KEY")
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    dummy = "unit-test-grok-key"
+    try:
+        os.environ["GROK_BUILD_API_KEY"] = dummy
+        os.environ.pop("CURSOR_API_KEY", None)
+        env = mod.runner_env(home, fixture)
+        if env.get("CURSOR_API_KEY") != dummy:
+            fail("runner env did not copy GROK_BUILD_API_KEY into CURSOR_API_KEY")
+        if env.get("GROK_BUILD_API_KEY") != dummy:
+            fail("runner env dropped GROK_BUILD_API_KEY")
+        os.environ["CURSOR_API_KEY"] = "unit-test-cursor-key"
+        env_both = mod.runner_env(home, fixture)
+        if env_both.get("CURSOR_API_KEY") != "unit-test-cursor-key":
+            fail("runner env overwrote an existing CURSOR_API_KEY")
+    finally:
+        if previous_grok is None:
+            os.environ.pop("GROK_BUILD_API_KEY", None)
+        else:
+            os.environ["GROK_BUILD_API_KEY"] = previous_grok
+        if previous_cursor is None:
+            os.environ.pop("CURSOR_API_KEY", None)
+        else:
+            os.environ["CURSOR_API_KEY"] = previous_cursor
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: auth alias")
+
+
+def test_repo_path_audit():
+    skill = spec()
+    case_pos = mod.Case("notes-api-drift", "train", "positive", "notes-api", "diagnose", ())
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    repo = str(ROOT.resolve())
+    leak_calls = (
+        {
+            "type": "tool_call",
+            "toolName": "read_file",
+            "rawInput": {"path": repo + "/evals/repo-doctor/evals.json"},
+            "locations": [{"path": repo + "/evals/repo-doctor/evals.json"}],
+        },
+    )
+    try:
+        clean = mod.audit_run(
+            skill, case_pos, "without_skill", fixture, home, case_pos.prompt, "docs/missing.md", [], ()
+        )
+        if not clean["passed"]:
+            fail("clean transcript should pass repo-path audit: %s" % clean["reasons"])
+        leaked = mod.audit_run(
+            skill,
+            case_pos,
+            "without_skill",
+            fixture,
+            home,
+            case_pos.prompt,
+            "read %s/evals/README.md" % repo,
+            [],
+            (),
+        )
+        if leaked["passed"] or "transcript referenced repo path" not in leaked["reasons"]:
+            fail("transcript naming the repo path should fail the audit")
+        tool_leak = mod.audit_run(
+            skill, case_pos, "without_skill", fixture, home, case_pos.prompt, "", [], leak_calls
+        )
+        if tool_leak["passed"] or "transcript referenced repo path" not in tool_leak["reasons"]:
+            fail("tool call naming the repo path should fail the audit")
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-repo-path.sh"),))
+        result = mod.invoke_runner(runner, fixture, home, "diagnose", 10)
+        if repo not in result.text and not mod.bwrap_bin():
+            fail("repo-path mock did not print the repo path: %s" % result.text)
+        if repo in result.text:
+            audit = mod.audit_run(
+                skill,
+                case_pos,
+                "without_skill",
+                fixture,
+                home,
+                case_pos.prompt,
+                result.stdout + result.stderr,
+                [],
+                result.tool_calls,
+            )
+            if audit["passed"] or "transcript referenced repo path" not in audit["reasons"]:
+                fail("repo-path mock transcript should fail the audit")
+        argv = mod.sandbox_argv(["/bin/true"], fixture)
+        if mod.bwrap_bin():
+            if argv[0] != mod.bwrap_bin():
+                fail("bwrap was available but sandbox_argv did not wrap the runner")
+        elif argv != ["/bin/true"]:
+            fail("sandbox_argv wrapped the runner without bwrap")
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: repo-path audit")
 
 
 def test_timeout():
@@ -136,6 +238,8 @@ def test_runner_exit():
 def main():
     test_skill_detector()
     test_env_scrub()
+    test_auth_alias()
+    test_repo_path_audit()
     test_timeout()
     test_runner_exit()
     print("ok: tier2 harness unit tests")

@@ -12,7 +12,7 @@ Every PR. Free. Deterministic.
 - `evals/setup-repo/run-tier1.sh` builds blank, healthy, and short-pointer fixture repos in temp dirs and checks `skills/personal/setup-repo/scripts/plan-setup.sh`.
 - `evals/shift-left/run-tier1.sh` builds tight, leaky, and quoted-fixture repos in temp dirs and checks `skills/engineering/shift-left/scripts/scan-shift-left.sh`.
 - `evals/create-eval/run-tier1.sh` checks `skills/engineering/create-eval/scripts/validate-eval-spec.py` against valid, blinding-leak, underscore-slug, holdout, negative-control, and replicates fixtures.
-- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, and timeout.
+- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, auth alias, repo-path audit, and timeout.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.
 
@@ -52,9 +52,9 @@ Live runner resolution, in order:
 4. `agent` on `PATH`.
 5. `cursor-agent` on `PATH`.
 
-Default `grok` flags are `-p --yolo --output-format streaming-json --no-auto-update --no-wait-for-background`. Fallback `agent` and `cursor-agent` use `--force` instead of `--yolo`. Auth prefers `GROK_BUILD_API_KEY`, then `CURSOR_API_KEY`.
+Default `grok` flags are `-p --yolo --output-format streaming-json --no-auto-update --no-wait-for-background`. Fallback `agent` and `cursor-agent` use `--force` instead of `--yolo`. Auth prefers `GROK_BUILD_API_KEY`, then `CURSOR_API_KEY`. When `GROK_BUILD_API_KEY` is set and `CURSOR_API_KEY` is not, the runner env copies the Grok key into `CURSOR_API_KEY`.
 
-The runner environment is an allowlist. `HOME` is the isolated arm home. `OLDPWD` is not passed.
+The runner environment is an allowlist. `HOME` is the isolated arm home. `OLDPWD` is not passed. Each arm runs from a temp dir outside the repo. If `bwrap` works, the harness hides the repo path for the runner. If `bwrap` is missing, the audit fails a transcript or tool call that names the repo path.
 
 Skill use is detected from tool-call traces, not from a `SKILL.md` mention in the answer. A nonzero `runner_exit` fails the grade. Transcripts stay under the results directory. Token usage is copied into `benchmark.json` when the CLI reports it.
 
