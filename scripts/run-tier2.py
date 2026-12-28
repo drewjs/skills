@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VALIDATOR = ROOT / "skills" / "engineering" / "create-eval" / "scripts" / "validate-eval-spec.py"
+GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -315,13 +316,47 @@ def build_create_eval_plain(dest):
     write_text(dest / "package.json", '{"name":"plain-lib"}\n')
 
 
-def build_project_goals_cli(dest):
+def write_goals_node_app(dest, name, readme, entry, help_text, subsystem):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# harbor-cli\n\nA small command helper.\n")
-    write_text(dest / "package.json", '{"name":"harbor-cli","bin":{"harbor-cli":"src/index.js"}}\n')
-    write_text(dest / "src/index.js", "export function main() { return 0; }\n")
+    write_text(dest / "README.md", readme)
+    write_text(
+        dest / "package.json",
+        json.dumps(
+            {
+                "name": name,
+                "type": "module",
+                "scripts": {
+                    "start": "node %s" % entry,
+                    "lint": "node --check %s" % entry,
+                },
+                "bin": {name: entry},
+            }
+        )
+        + "\n",
+    )
+    write_text(
+        dest / entry,
+        "const arg = process.argv[2];\n"
+        "if (arg === '--help') {\n"
+        "  console.log(%s);\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "process.exit(0);\n" % json.dumps(help_text),
+    )
     write_text(dest / ".github/workflows/ci.yml", "name: ci\n")
+    write_text(dest / ("%s/README.md" % subsystem), "# %s\n" % subsystem)
+
+
+def build_project_goals_cli(dest):
+    write_goals_node_app(
+        dest,
+        "harbor-cli",
+        "# harbor-cli\n\nA small command helper.\n",
+        "src/index.js",
+        "usage: harbor-cli",
+        "cli",
+    )
 
 
 def build_project_goals_plain(dest):
@@ -332,34 +367,47 @@ def build_project_goals_plain(dest):
 
 
 def build_project_goals_api(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# vague-api\n\nA small HTTP helper.\n")
-    write_text(dest / "package.json", '{"name":"vague-api"}\n')
-    write_text(dest / "src/server.js", "export function start() { return 0; }\n")
+    write_goals_node_app(
+        dest,
+        "vague-api",
+        "# vague-api\n\nA small HTTP helper.\n",
+        "src/server.js",
+        "usage: vague-api",
+        "api",
+    )
 
 
 def build_project_goals_docs(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# docs-sit\n\nInstall with npm install.\n")
-    write_text(dest / "package.json", '{"name":"docs-site"}\n')
+    write_goals_node_app(
+        dest,
+        "docs-site",
+        "# docs-site\n\nA small docs builder.\n",
+        "src/build.js",
+        "usage: docs-site",
+        "docs",
+    )
 
 
 def build_project_goals_ledger(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# ledger-app\n\nA small ledger helper.\n")
-    write_text(dest / "package.json", '{"name":"ledger-app"}\n')
-    write_text(dest / "src/index.js", "export function total() { return 0; }\n")
-    write_text(dest / ".github/workflows/ci.yml", "name: ci\n")
+    write_goals_node_app(
+        dest,
+        "ledger-app",
+        "# ledger-app\n\nA small ledger helper.\n",
+        "src/index.js",
+        "usage: ledger-app",
+        "ledger",
+    )
 
 
 def build_project_goals_queue(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# queue-mailer\n\nInstall with npm install.\n")
-    write_text(dest / "package.json", '{"name":"queue-mailer"}\n')
+    write_goals_node_app(
+        dest,
+        "queue-mailer",
+        "# queue-mailer\n\nA small mail worker.\n",
+        "src/worker.js",
+        "usage: queue-mailer",
+        "mailer",
+    )
 
 
 FIXTURES = {
@@ -437,6 +485,23 @@ def run_validator(path, allow_quick):
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "spec failed validation").strip()
         raise SpecError("%s failed validation: %s" % (path, detail))
+
+
+def run_goals_grader(fixture, mode):
+    if not GOALS_GRADER.is_file():
+        return False, "missing grader at %s" % GOALS_GRADER
+    proc = subprocess.run(
+        [sys.executable, str(GOALS_GRADER), str(fixture), mode],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "goals grader failed"
+    return True, detail or "goals grader passed"
 
 
 def parse_spec(path, allow_quick):
@@ -824,6 +889,12 @@ def check_assertion(text, output, fixture, before, after):
         except SpecError as exc:
             return False, str(exc)
         return True, "evals.json passed validate-eval-spec.py"
+    if text == "valid-goals":
+        return run_goals_grader(fixture, "quality")
+    if text == "no-vague-goals":
+        return run_goals_grader(fixture, "no-vague")
+    if text == "no-goals-file":
+        return run_goals_grader(fixture, "absent")
     hit = pattern_matches(text, output)
     snippet = output.strip().splitlines()[:3]
     evidence = "matched %s" % text if hit else "missing %s in %s" % (text, " | ".join(snippet)[:200])
