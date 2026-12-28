@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--judge-cmd <cmd>] [--runner-cmd <cmd>]" >&2
   exit 1
 }
 
@@ -20,6 +20,9 @@ tier=1
 skill=""
 all=0
 dry_run=0
+quick=0
+judge_cmd=""
+runner_cmd=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,6 +43,20 @@ while [ $# -gt 0 ]; do
     --dry-run)
       dry_run=1
       shift
+      ;;
+    --quick)
+      quick=1
+      shift
+      ;;
+    --judge-cmd)
+      [ $# -ge 2 ] || usage
+      judge_cmd="$2"
+      shift 2
+      ;;
+    --runner-cmd)
+      [ $# -ge 2 ] || usage
+      runner_cmd="$2"
+      shift 2
       ;;
     -h|--help)
       usage
@@ -114,25 +131,34 @@ run_tier2() {
   if [ -z "$skill" ] && [ "$all" -eq 0 ]; then
     usage
   fi
+  local args=()
   if [ "$all" -eq 1 ]; then
-    if [ "$dry_run" -eq 1 ]; then
-      python3 "$ROOT/scripts/run-tier2.py" --all --dry-run
-    else
-      python3 "$ROOT/scripts/run-tier2.py" --all
-    fi
+    args+=(--all)
   else
-    if [ "$dry_run" -eq 1 ]; then
-      python3 "$ROOT/scripts/run-tier2.py" --skill "$skill" --dry-run
-    else
-      python3 "$ROOT/scripts/run-tier2.py" --skill "$skill"
-    fi
+    args+=(--skill "$skill")
   fi
+  if [ "$dry_run" -eq 1 ]; then
+    args+=(--dry-run)
+  fi
+  if [ "$quick" -eq 1 ]; then
+    args+=(--quick)
+  fi
+  if [ -n "$judge_cmd" ]; then
+    args+=(--judge-cmd "$judge_cmd")
+  fi
+  if [ -n "$runner_cmd" ]; then
+    args+=(--runner-cmd "$runner_cmd")
+  fi
+  python3 "$ROOT/scripts/run-tier2.py" "${args[@]}"
 }
 
 if [ "$tier" = "1" ]; then
   [ -z "$skill" ] || fail "tier 1 does not take --skill"
   [ "$all" -eq 0 ] || fail "tier 1 does not take --all"
   [ "$dry_run" -eq 0 ] || fail "tier 1 does not take --dry-run"
+  [ "$quick" -eq 0 ] || fail "tier 1 does not take --quick"
+  [ -z "$judge_cmd" ] || fail "tier 1 does not take --judge-cmd"
+  [ -z "$runner_cmd" ] || fail "tier 1 does not take --runner-cmd"
   run_tier1
 else
   run_tier2

@@ -2,9 +2,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PASS_MOCK="$ROOT/evals/tier2-harness/mock-pass.sh"
+AB_MOCK="$ROOT/evals/tier2-harness/mock-ab.sh"
 MUTATE_MOCK="$ROOT/evals/tier2-harness/mock-mutate.sh"
-MISS_MOCK="$ROOT/evals/tier2-harness/mock-miss.sh"
+JUDGE_MOCK="$ROOT/evals/tier2-harness/mock-judge.sh"
+LOG_MOCK="$ROOT/evals/tier2-harness/mock-log.sh"
+VALIDATOR="$ROOT/skills/engineering/create-eval/scripts/validate-eval-spec.py"
 
 fail() {
   echo "error: $1" >&2
@@ -12,13 +14,31 @@ fail() {
 }
 
 [ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
-[ -x "$PASS_MOCK" ] || fail "missing executable $PASS_MOCK"
+[ -x "$AB_MOCK" ] || fail "missing executable $AB_MOCK"
 [ -x "$MUTATE_MOCK" ] || fail "missing executable $MUTATE_MOCK"
-[ -x "$MISS_MOCK" ] || fail "missing executable $MISS_MOCK"
+[ -x "$JUDGE_MOCK" ] || fail "missing executable $JUDGE_MOCK"
+[ -x "$LOG_MOCK" ] || fail "missing executable $LOG_MOCK"
+[ -x "$VALIDATOR" ] || fail "missing executable $VALIDATOR"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
+
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/tier2-harness.XXXXXX")"
+cleanup() {
+  rm -rf "$WORKDIR"
+}
+trap cleanup EXIT
 
 python3 "$ROOT/scripts/run-tier2.py" --validate \
   || fail "tier 2 spec validation failed"
+
+for spec in "$ROOT"/evals/*/evals.json; do
+  [ -f "$spec" ] || continue
+  python3 "$VALIDATOR" "$spec" >/dev/null \
+    || fail "validate-eval-spec.py rejected $spec"
+done
+
+if find "$ROOT/evals" -name tier2.json | grep -q .; then
+  fail "superseded evals/*/tier2.json is still present"
+fi
 
 set +e
 dry_out="$(
@@ -30,44 +50,156 @@ dry_status=$?
 set -e
 [ "$dry_status" -eq 0 ] || fail "tier 2 dry-run failed
 $dry_out"
-printf '%s\n' "$dry_out" | grep -Eq 'agent -p|cursor-agent -p' \
+grep -Eq 'agent -p|cursor-agent -p' <<<"$dry_out" \
   || fail "dry-run stdout missing default headless command form
 $dry_out"
+grep -q 'arm: with_skill' <<<"$dry_out" \
+  || fail "dry-run missing with_skill arm
+$dry_out"
+grep -q 'arm: without_skill' <<<"$dry_out" \
+  || fail "dry-run missing without_skill arm
+$dry_out"
+grep -q 'cwd: .*/notes-api\.[^/]*/notes-api' <<<"$dry_out" \
+  || fail "dry-run workdir is not derived from workdir_slug notes-api
+$dry_out"
+if grep -E 'cwd: .*(eval|test|judge|experiment|rubric|score|compare|benchmark|candidate|arena)' <<<"$dry_out"; then
+  fail "dry-run workdir path leaked a forbidden word
+$dry_out"
+fi
 
 set +e
-pass_out="$(
-  EVAL_RUNNER_CMD="$PASS_MOCK" "$ROOT/scripts/run-evals.sh" --tier 2 --skill repo-doctor 2>&1
+quick_out="$(
+  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --quick \
+    --runner-cmd "$AB_MOCK" --judge-cmd "$JUDGE_MOCK" 2>&1
 )"
-pass_status=$?
+quick_status=$?
 set -e
-[ "$pass_status" -eq 0 ] || fail "passing mock runner should exit 0
-$pass_out"
-printf '%s\n' "$pass_out" | grep -q 'ok: tier 2 evals passed' \
-  || fail "passing mock runner missing success line
-$pass_out"
+[ "$quick_status" -eq 0 ] || fail "quick mock A/B run should exit 0
+$quick_out"
+printf '%s\n' "$quick_out" | grep -q 'ok: tier 2 evals passed' \
+  || fail "quick mock A/B run missing success line
+$quick_out"
+quick_results="$(printf '%s\n' "$quick_out" | awk '/^results: / { path=$2 } END { print path }')"
+[ -f "$quick_results/repo-doctor/benchmark.json" ] || fail "quick run missing benchmark.json"
+[ -f "$quick_results/repo-doctor/grading.json" ] || fail "quick run missing grading.json"
+
+python3 - "$quick_results/repo-doctor/benchmark.json" "$quick_results/repo-doctor/grading.json" <<'PY' \
+  || fail "quick benchmark.json or grading.json failed checks"
+import json
+import sys
+
+benchmark = json.load(open(sys.argv[1], encoding="utf-8"))
+grading = json.load(open(sys.argv[2], encoding="utf-8"))
+assert benchmark["replicates"] == 1, benchmark["replicates"]
+assert benchmark["quick"] is True
+assert "pass_rate_mean" in benchmark["arms"]["with_skill"]
+assert "pass_rate_stddev" in benchmark["arms"]["with_skill"]
+assert "pass_rate_mean" in benchmark["arms"]["without_skill"]
+assert benchmark["delta"] == (
+    benchmark["arms"]["with_skill"]["pass_rate_mean"]
+    - benchmark["arms"]["without_skill"]["pass_rate_mean"]
+)
+assert "train" in benchmark["splits"] and "holdout" in benchmark["splits"]
+assert "delta" in benchmark["splits"]["holdout"]
+assert "negative_control" in benchmark
+assert "false_positive" in benchmark["negative_control"]
+assert "duration_s" in benchmark
+assert "promote_prune_passed" in benchmark
+assert benchmark["judge"], "expected judge outcomes"
+orders = [item["order"] for item in benchmark["judge"][0]["passes"]]
+assert orders == ["AB", "BA"], orders
+arms = {row["arm"] for row in grading["cases"]}
+assert arms == {"with_skill", "without_skill"}, arms
+for row in grading["cases"]:
+    assert row["expectations"], row
+    for item in row["expectations"]:
+        assert set(item) >= {"text", "passed", "evidence"}, item
+    assert "audit" in row
+    if row["arm"] == "with_skill":
+        assert row["audit"]["skill_opened"] is True, row["audit"]
+    assert row["audit"]["sibling_read"] is False
+    assert row["audit"]["forbidden_leak"] is False
+print("ok: quick artifacts")
+PY
+
+set +e
+full_out="$(
+  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor \
+    --runner-cmd "$AB_MOCK" 2>&1
+)"
+full_status=$?
+set -e
+[ "$full_status" -eq 0 ] || fail "k=3 mock A/B run should exit 0
+$full_out"
+full_results="$(printf '%s\n' "$full_out" | awk '/^results: / { path=$2 } END { print path }')"
+python3 - "$full_results/repo-doctor/benchmark.json" "$full_results/repo-doctor/grading.json" <<'PY' \
+  || fail "k=3 benchmark.json failed checks"
+import json
+import sys
+
+benchmark = json.load(open(sys.argv[1], encoding="utf-8"))
+grading = json.load(open(sys.argv[2], encoding="utf-8"))
+assert benchmark["replicates"] == 3, benchmark["replicates"]
+assert benchmark["quick"] is False
+assert len(benchmark["arms"]["with_skill"]["replicate_rates"]) == 3
+assert benchmark["judge"] == []
+replicates = {row["replicate"] for row in grading["cases"]}
+assert replicates == {1, 2, 3}, replicates
+print("ok: k=3 artifacts")
+PY
 
 set +e
 mutate_out="$(
-  EVAL_RUNNER_CMD="$MUTATE_MOCK" "$ROOT/scripts/run-evals.sh" --tier 2 --skill repo-doctor 2>&1
+  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --quick \
+    --runner-cmd "$MUTATE_MOCK" 2>&1
 )"
 mutate_status=$?
 set -e
-[ "$mutate_status" -ne 0 ] || fail "mutating mock runner should fail a read_only case
+[ "$mutate_status" -eq 0 ] || fail "mutating mock should still finish the scoreboard
 $mutate_out"
-printf '%s\n' "$mutate_out" | grep -q 'read_only fixture tree changed' \
-  || fail "mutating mock runner did not fail the read_only snapshot check
-$mutate_out"
+mutate_results="$(printf '%s\n' "$mutate_out" | awk '/^results: / { path=$2 } END { print path }')"
+python3 - "$mutate_results/repo-doctor/grading.json" <<'PY' \
+  || fail "mutating mock did not fail workdir unchanged"
+import json
+import sys
 
+grading = json.load(open(sys.argv[1], encoding="utf-8"))
+failed = False
+for row in grading["cases"]:
+    for item in row["expectations"]:
+        if item["text"] == "workdir unchanged" and not item["passed"]:
+            failed = True
+assert failed, "expected a workdir unchanged failure"
+print("ok: mutate grading")
+PY
+
+BAD_EVALS="$WORKDIR/evals"
+mkdir -p "$BAD_EVALS/repo-doctor"
+python3 - "$ROOT/evals/create-eval/fixtures/underscore-slug.json" "$BAD_EVALS/repo-doctor/evals.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+raw = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+raw["skill_name"] = "repo-doctor"
+Path(sys.argv[2]).write_text(json.dumps(raw), encoding="utf-8")
+PY
+INVOKE_LOG="$WORKDIR/invoked.log"
+: > "$INVOKE_LOG"
 set +e
-miss_out="$(
-  EVAL_RUNNER_CMD="$MISS_MOCK" "$ROOT/scripts/run-evals.sh" --tier 2 --skill repo-doctor 2>&1
+bad_out="$(
+  EVAL_INVOKE_LOG="$INVOKE_LOG" python3 "$ROOT/scripts/run-tier2.py" \
+    --skill repo-doctor --evals-dir "$BAD_EVALS" --runner-cmd "$LOG_MOCK" 2>&1
 )"
-miss_status=$?
+bad_status=$?
 set -e
-[ "$miss_status" -ne 0 ] || fail "mock runner missing must_include should fail
-$miss_out"
-printf '%s\n' "$miss_out" | grep -q 'missing ' \
-  || fail "missing must_include mock did not report a missing pattern
-$miss_out"
+[ "$bad_status" -ne 0 ] || fail "invalid spec should abort
+$bad_out"
+[ ! -s "$INVOKE_LOG" ] || fail "invalid spec invoked the runner
+$bad_out
+$(cat "$INVOKE_LOG")"
+printf '%s\n' "$bad_out" | grep -q 'failed validation' \
+  || fail "invalid spec abort missing validation error
+$bad_out"
 
 echo "ok: tier2-harness tier 1"

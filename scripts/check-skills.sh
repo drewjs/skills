@@ -208,6 +208,20 @@ if command -v shellcheck >/dev/null 2>&1; then
   done < <(find "$ROOT" \( -name .git -o -name node_modules -o -name .scratch \) -prune -o -type f -name '*.sh' -print)
 fi
 
+VALIDATOR="$ROOT/skills/engineering/create-eval/scripts/validate-eval-spec.py"
+[ -x "$VALIDATOR" ] || fail "missing executable $VALIDATOR"
+found_evals=0
+for spec in "$ROOT"/evals/*/evals.json; do
+  [ -f "$spec" ] || continue
+  found_evals=1
+  python3 "$VALIDATOR" "$spec" >/dev/null \
+    || fail "validate-eval-spec.py rejected $spec"
+done
+[ "$found_evals" -eq 1 ] || fail "no evals/*/evals.json specs found"
+if find "$ROOT/evals" -name tier2.json | grep -q .; then
+  fail "superseded evals/*/tier2.json is still present"
+fi
+
 "$ROOT/scripts/smoke-install.sh"
 
 echo "ok: all skill checks passed"

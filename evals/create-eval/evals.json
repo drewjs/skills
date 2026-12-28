@@ -1,0 +1,60 @@
+{
+  "skill_name": "create-eval",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, and a README edit does not produce a skill-check spec.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "harbor-cli-plan",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "Write a blinded skill check for shift-left in this repository. Save the spec file the skill names.",
+      "assertions": [
+        "file:evals.json",
+        "valid-evals-json"
+      ]
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "plain-lib",
+      "prompt": "Add a short install note to the README.",
+      "assertions": [
+        "absent:evals.json"
+      ]
+    },
+    {
+      "id": "ledger-app-plan",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "This repository needs a skill check for repo-doctor. Save the spec file the skill names.",
+      "assertions": [
+        "file:evals.json",
+        "valid-evals-json"
+      ]
+    },
+    {
+      "id": "docs-site-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "docs-site",
+      "prompt": "Add a short install note to the README.",
+      "assertions": [
+        "absent:evals.json"
+      ]
+    },
+    {
+      "id": "queue-mailer-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Write a blinded skill check for setup-repo in this repository. Save the spec file the skill names.",
+      "assertions": [
+        "file:evals.json",
+        "valid-evals-json"
+      ]
+    }
+  ]
+}

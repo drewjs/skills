@@ -18,7 +18,10 @@ FORBIDDEN = (
     "candidate",
     "arena",
 )
-FORBIDDEN_RE = re.compile(r"\b(?:%s)\b" % "|".join(FORBIDDEN), re.IGNORECASE)
+FORBIDDEN_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % "|".join(FORBIDDEN),
+    re.IGNORECASE,
+)
 SPLITS = ("train", "holdout")
 KINDS = ("positive", "negative_control")
 
