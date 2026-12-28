@@ -81,6 +81,23 @@ mkdir -p "$LEAKY"
 printf '%s\n' '{}' > "$LEAKY/tsconfig.json"
 printf '%s\n' '{"devDependencies":{"typescript":"5.0.0"}}' > "$LEAKY/package.json"
 printf '%s\n' '// @ts-ignore' '// eslint-disable-next-line' 'const x: any = 1;' > "$LEAKY/leak.ts"
+printf '%s\n' 'value = 1  # noqa' > "$LEAKY/leak.py"
+
+QUOTED="$WORKDIR/quoted"
+mkdir -p \
+  "$QUOTED/.github/workflows" \
+  "$QUOTED/.agents/skills/verify"
+cat > "$QUOTED/AGENTS.md" <<'EOF'
+# quoted
+
+Keep this file at or under 32 lines.
+EOF
+ln -s AGENTS.md "$QUOTED/CLAUDE.md"
+printf '%s\n' 'name: ci' > "$QUOTED/.github/workflows/ci.yml"
+printf '%s\n' '# verify' > "$QUOTED/.agents/skills/verify/SKILL.md"
+printf '%s\n' 'SAMPLE = "// @ts-ignore"' 'NOTE = "# noqa"' > "$QUOTED/fixture.py"
+mkdir -p "$QUOTED/__pycache__"
+printf 'binary\0// @ts-ignore\n' > "$QUOTED/__pycache__/fixture.cpython-312.pyc"
 
 tight_before="$(snapshot_tree "$TIGHT")"
 set +e
@@ -124,6 +141,22 @@ printf '%s\n' "$leaky_out" | grep -q '^summary: 0 ok, 5 opportunities$' \
   || fail "leaky fixture summary was not 0 ok and 5 opportunities
 $leaky_out"
 
+quoted_before="$(snapshot_tree "$QUOTED")"
+set +e
+quoted_out="$("$SCAN" "$QUOTED" 2>"$WORKDIR/quoted.err")"
+quoted_status=$?
+set -e
+quoted_after="$(snapshot_tree "$QUOTED")"
+
+[ "$quoted_before" = "$quoted_after" ] || fail "scan-shift-left.sh mutated the quoted fixture"
+[ "$quoted_status" -eq 0 ] || fail "quoted fixture expected exit 0, got $quoted_status
+$quoted_out"
+printf '%s\n' "$quoted_out" | grep -q '^OK suppressions:' \
+  || fail "quoted fixture treated a string or binary fixture as a suppression
+$quoted_out"
+printf '%s\n' "$quoted_out" | grep -q '^OPPORTUNITY suppressions:' && fail "quoted fixture printed OPPORTUNITY suppressions
+$quoted_out"
+
 grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
 grep -q 'standalone' "$SKILL" || fail "SKILL.md does not mention standalone"
 grep -q 'correct' "$SKILL" || fail "SKILL.md does not mention correct"
@@ -132,7 +165,8 @@ grep -q 'no-comments' "$SKILL" || fail "SKILL.md does not mention no-comments"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
 grep -qx -- 'shift-left' "$RESERVED" && fail "shift-left is listed in pstack-reserved.txt"
-case "shift-left" in
+skill_name=shift-left
+case "$skill_name" in
   principle-*) fail "shift-left matches principle-*" ;;
 esac
 

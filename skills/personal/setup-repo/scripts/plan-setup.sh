@@ -59,12 +59,27 @@ else
   emit TODO agents-md "AGENTS.md is missing"
 fi
 
-if [ -f "$agents_md" ] && [ -L "$claude_md" ] && [ "$(realpath_py "$claude_md")" = "$(realpath_py "$agents_md")" ]; then
-  emit SKIP claude-md "CLAUDE.md is a symlink to AGENTS.md"
+claude_points_at_agents() {
+  [ -f "$agents_md" ] || return 1
+  [ -f "$claude_md" ] || return 1
+  if [ -L "$claude_md" ] && [ "$(realpath_py "$claude_md")" = "$(realpath_py "$agents_md")" ]; then
+    return 0
+  fi
+  claude_lines="$(line_count "$claude_md")"
+  [ "$claude_lines" -le 32 ] || return 1
+  grep -q 'AGENTS.md' "$claude_md"
+}
+
+if claude_points_at_agents; then
+  if [ -L "$claude_md" ]; then
+    emit SKIP claude-md "CLAUDE.md is a symlink to AGENTS.md"
+  else
+    emit SKIP claude-md "CLAUDE.md points at AGENTS.md"
+  fi
 elif [ ! -e "$claude_md" ] && [ ! -L "$claude_md" ]; then
   emit TODO claude-md "CLAUDE.md is missing"
 else
-  emit TODO claude-md "CLAUDE.md is not a symlink to AGENTS.md"
+  emit TODO claude-md "CLAUDE.md is not a symlink or short pointer to AGENTS.md"
 fi
 
 if file_exists .cursor/skills/pr/SKILL.md || file_exists .agents/skills/pr/SKILL.md; then

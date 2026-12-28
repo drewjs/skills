@@ -73,6 +73,23 @@ printf '%s\n' '{}' > "$HEALTHY/biome.json"
 printf '%s\n' '# pr' > "$HEALTHY/.agents/skills/pr/SKILL.md"
 printf '%s\n' '# verify' > "$HEALTHY/.agents/skills/verify/SKILL.md"
 
+POINTER="$WORKDIR/pointer"
+mkdir -p \
+  "$POINTER/.github/workflows" \
+  "$POINTER/.agents/skills/pr" \
+  "$POINTER/.agents/skills/verify"
+cat > "$POINTER/AGENTS.md" <<'EOF'
+# pointer
+
+Keep this file at or under 32 lines.
+EOF
+printf '%s\n' '@AGENTS.md' > "$POINTER/CLAUDE.md"
+printf '%s\n' 'name: ci' > "$POINTER/.github/workflows/ci.yml"
+printf '%s\n' '{}' > "$POINTER/package.json"
+printf '%s\n' '{}' > "$POINTER/biome.json"
+printf '%s\n' '# pr' > "$POINTER/.agents/skills/pr/SKILL.md"
+printf '%s\n' '# verify' > "$POINTER/.agents/skills/verify/SKILL.md"
+
 blank_before="$(snapshot_tree "$BLANK")"
 set +e
 blank_out="$("$PLAN" "$BLANK" 2>"$WORKDIR/blank.err")"
@@ -132,6 +149,22 @@ printf '%s\n' "$healthy_out" | grep -Eq '^summary: [0-9]+ skip, 0 todo$' \
   || fail "healthy fixture summary was not zero todo
 $healthy_out"
 
+pointer_before="$(snapshot_tree "$POINTER")"
+set +e
+pointer_out="$("$PLAN" "$POINTER" 2>"$WORKDIR/pointer.err")"
+pointer_status=$?
+set -e
+pointer_after="$(snapshot_tree "$POINTER")"
+
+[ "$pointer_before" = "$pointer_after" ] || fail "plan-setup.sh mutated the pointer fixture"
+[ "$pointer_status" -eq 0 ] || fail "pointer fixture expected exit 0, got $pointer_status
+$pointer_out"
+printf '%s\n' "$pointer_out" | grep -q '^SKIP claude-md:' \
+  || fail "pointer fixture missing SKIP claude-md
+$pointer_out"
+printf '%s\n' "$pointer_out" | grep -q '^TODO claude-md:' && fail "pointer fixture printed TODO claude-md
+$pointer_out"
+
 grep -q '^disable-model-invocation: true$' "$SKILL" \
   || fail "SKILL.md missing disable-model-invocation: true"
 grep -q '^  internal: true$' "$SKILL" \
@@ -142,7 +175,8 @@ grep -q 'create-verification-skill' "$SKILL" \
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
 grep -qx -- 'setup-repo' "$RESERVED" && fail "setup-repo is listed in pstack-reserved.txt"
-case "setup-repo" in
+skill_name=setup-repo
+case "$skill_name" in
   principle-*) fail "setup-repo matches principle-*" ;;
 esac
 
