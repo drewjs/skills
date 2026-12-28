@@ -13,9 +13,11 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/skills/engineering/pr/SKILL.md" ] || fail "missing skills/engineering/pr/SKILL.md"
 [ -f "$ROOT/skills/engineering/shift-left/SKILL.md" ] || fail "missing skills/engineering/shift-left/SKILL.md"
 [ -f "$ROOT/skills/engineering/create-eval/SKILL.md" ] || fail "missing skills/engineering/create-eval/SKILL.md"
+[ -f "$ROOT/skills/engineering/project-goals/SKILL.md" ] || fail "missing skills/engineering/project-goals/SKILL.md"
 [ -f "$ROOT/.agents/skills/pr/SKILL.md" ] || fail "missing .agents/skills/pr/SKILL.md"
 [ -f "$ROOT/.agents/skills/shift-left/SKILL.md" ] || fail "missing .agents/skills/shift-left/SKILL.md"
 [ -f "$ROOT/.agents/skills/create-eval/SKILL.md" ] || fail "missing .agents/skills/create-eval/SKILL.md"
+[ -f "$ROOT/.agents/skills/project-goals/SKILL.md" ] || fail "missing .agents/skills/project-goals/SKILL.md"
 [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
 [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing PRINCIPLES.md"
 [ -f "$ROOT/pstack-reserved.txt" ] || fail "missing pstack-reserved.txt"
@@ -24,6 +26,8 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -x "$ROOT/evals/shift-left/run-tier1.sh" ] || fail "missing executable evals/shift-left/run-tier1.sh"
 [ -x "$ROOT/skills/engineering/create-eval/scripts/validate-eval-spec.py" ] || fail "missing executable skills/engineering/create-eval/scripts/validate-eval-spec.py"
 [ -x "$ROOT/evals/create-eval/run-tier1.sh" ] || fail "missing executable evals/create-eval/run-tier1.sh"
+[ -x "$ROOT/skills/engineering/project-goals/scripts/check-goals.py" ] || fail "missing executable skills/engineering/project-goals/scripts/check-goals.py"
+[ -x "$ROOT/evals/project-goals/run-tier1.sh" ] || fail "missing executable evals/project-goals/run-tier1.sh"
 [ -x "$ROOT/skills/personal/repo-doctor/scripts/audit-repo.sh" ] || fail "missing executable skills/personal/repo-doctor/scripts/audit-repo.sh"
 [ -x "$ROOT/evals/repo-doctor/run-tier1.sh" ] || fail "missing executable evals/repo-doctor/run-tier1.sh"
 [ -x "$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh" ] || fail "missing executable skills/personal/setup-repo/scripts/plan-setup.sh"
@@ -34,6 +38,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/evals/setup-repo/evals.json" ] || fail "missing evals/setup-repo/evals.json"
 [ -f "$ROOT/evals/shift-left/evals.json" ] || fail "missing evals/shift-left/evals.json"
 [ -f "$ROOT/evals/create-eval/evals.json" ] || fail "missing evals/create-eval/evals.json"
+[ -f "$ROOT/evals/project-goals/evals.json" ] || fail "missing evals/project-goals/evals.json"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -48,6 +53,9 @@ local_shift="$(realpath_py "$ROOT/.agents/skills/shift-left/SKILL.md")"
 public_eval="$(realpath_py "$ROOT/skills/engineering/create-eval/SKILL.md")"
 local_eval="$(realpath_py "$ROOT/.agents/skills/create-eval/SKILL.md")"
 [ "$public_eval" = "$local_eval" ] || fail ".agents/skills/create-eval/SKILL.md does not resolve to the public create-eval skill"
+public_goals="$(realpath_py "$ROOT/skills/engineering/project-goals/SKILL.md")"
+local_goals="$(realpath_py "$ROOT/.agents/skills/project-goals/SKILL.md")"
+[ "$public_goals" = "$local_goals" ] || fail ".agents/skills/project-goals/SKILL.md does not resolve to the public project-goals skill"
 
 for script in scripts/check-skills.sh scripts/sync-skills.sh scripts/smoke-install.sh scripts/run-evals.sh; do
   [ -x "$ROOT/$script" ] || fail "missing executable $script"

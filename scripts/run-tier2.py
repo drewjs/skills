@@ -69,6 +69,7 @@ SKILL_SCRIPTS = {
     "setup-repo": "plan-setup.sh",
     "shift-left": "scan-shift-left.sh",
     "create-eval": "validate-eval-spec.py",
+    "project-goals": "check-goals.py",
 }
 ARMS = ("without_skill", "with_skill")
 FORBIDDEN = (
@@ -314,6 +315,53 @@ def build_create_eval_plain(dest):
     write_text(dest / "package.json", '{"name":"plain-lib"}\n')
 
 
+def build_project_goals_cli(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# harbor-cli\n\nA small command helper.\n")
+    write_text(dest / "package.json", '{"name":"harbor-cli","bin":{"harbor-cli":"src/index.js"}}\n')
+    write_text(dest / "src/index.js", "export function main() { return 0; }\n")
+    write_text(dest / ".github/workflows/ci.yml", "name: ci\n")
+
+
+def build_project_goals_plain(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# plain-lib\n\nInstall with npm instal.\n")
+    write_text(dest / "package.json", '{"name":"plain-lib"}\n')
+
+
+def build_project_goals_api(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# vague-api\n\nA small HTTP helper.\n")
+    write_text(dest / "package.json", '{"name":"vague-api"}\n')
+    write_text(dest / "src/server.js", "export function start() { return 0; }\n")
+
+
+def build_project_goals_docs(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# docs-sit\n\nInstall with npm install.\n")
+    write_text(dest / "package.json", '{"name":"docs-site"}\n')
+
+
+def build_project_goals_ledger(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# ledger-app\n\nA small ledger helper.\n")
+    write_text(dest / "package.json", '{"name":"ledger-app"}\n')
+    write_text(dest / "src/index.js", "export function total() { return 0; }\n")
+    write_text(dest / ".github/workflows/ci.yml", "name: ci\n")
+
+
+def build_project_goals_queue(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# queue-mailer\n\nInstall with npm install.\n")
+    write_text(dest / "package.json", '{"name":"queue-mailer"}\n')
+
+
 FIXTURES = {
     "repo-doctor": {
         "notes-api": build_repo_doctor_drifting,
@@ -344,6 +392,14 @@ FIXTURES = {
         "ledger-app": build_create_eval_app,
         "docs-site": build_create_eval_plain,
         "queue-mailer": build_create_eval_app,
+    },
+    "project-goals": {
+        "harbor-cli": build_project_goals_cli,
+        "plain-lib": build_project_goals_plain,
+        "vague-api": build_project_goals_api,
+        "docs-site": build_project_goals_docs,
+        "ledger-app": build_project_goals_ledger,
+        "queue-mailer": build_project_goals_queue,
     },
 }
 
