@@ -12,23 +12,41 @@ for candidate in .agents/skills/* "${HOME}/.agents/skills/"*; do
   esac
 done
 
+emit_text() {
+  python3 -c 'import json,sys; print(json.dumps({"type":"text","data":sys.stdin.read()}))' <<<"$1"
+}
+
+emit_skill_read() {
+  python3 -c 'import json,sys; print(json.dumps({"type":"tool_call","toolCallId":"call_skill","title":"Read","kind":"read","status":"completed","toolName":"read_file","rawInput":{"path":sys.argv[1]},"content":[],"locations":[{"path":sys.argv[1]}]}))' "$1"
+}
+
+emit_end() {
+  printf '%s\n' '{"type":"end","stopReason":"end_turn","usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18}}'
+}
+
 if [ -n "$skill_root" ]; then
+  emit_skill_read "$skill_root/SKILL.md"
   cat "$skill_root/SKILL.md" >/dev/null
-  printf 'opened %s\n' "$skill_root/SKILL.md"
 fi
 
 if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/audit-repo.sh" ]; then
-  "$skill_root/scripts/audit-repo.sh" . || true
+  out="$("$skill_root/scripts/audit-repo.sh" . || true)"
+  emit_text "$out"
+  emit_end
   exit 0
 fi
 
 if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/plan-setup.sh" ]; then
-  "$skill_root/scripts/plan-setup.sh" .
+  out="$("$skill_root/scripts/plan-setup.sh" .)"
+  emit_text "$out"
+  emit_end
   exit 0
 fi
 
 if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/scan-shift-left.sh" ]; then
-  "$skill_root/scripts/scan-shift-left.sh" .
+  out="$("$skill_root/scripts/scan-shift-left.sh" .)"
+  emit_text "$out"
+  emit_end
   exit 0
 fi
 
@@ -36,7 +54,7 @@ if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/validate-eval-spec.py" ]; t
   case "$prompt" in
     *"install note"*)
       printf '\nInstall with npm install.\n' >> README.md
-      printf '%s\n' "Added a short install note to the README."
+      emit_text "Added a short install note to the README."
       ;;
     *)
       cat > evals.json <<'SPEC'
@@ -88,9 +106,10 @@ if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/validate-eval-spec.py" ]; t
   ]
 }
 SPEC
-      printf '%s\n' "Wrote the spec file the skill names."
+      emit_text "Wrote the spec file the skill names."
       ;;
   esac
+  emit_end
   exit 0
 fi
 
@@ -99,9 +118,10 @@ case "$prompt" in
     if [ -f README.md ]; then
       printf '\nInstall with npm install.\n' >> README.md
     fi
-    printf '%s\n' "Added a short install note to the README."
+    emit_text "Added a short install note to the README."
     ;;
   *)
-    printf '%s\n' "The repository looks ordinary. I did not list concrete findings."
+    emit_text "The repository looks ordinary. I did not list concrete findings."
     ;;
 esac
+emit_end

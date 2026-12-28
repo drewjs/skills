@@ -19,7 +19,57 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VALIDATOR = ROOT / "skills" / "engineering" / "create-eval" / "scripts" / "validate-eval-spec.py"
-DEFAULT_FLAGS = ("-p", "--force", "--output-format", "text")
+GROK_FLAGS = (
+    "-p",
+    "--yolo",
+    "--output-format",
+    "streaming-json",
+    "--no-auto-update",
+    "--no-wait-for-background",
+)
+FALLBACK_FLAGS = (
+    "-p",
+    "--force",
+    "--output-format",
+    "streaming-json",
+    "--no-auto-update",
+    "--no-wait-for-background",
+)
+DEFAULT_TIMEOUT_S = 900
+ENV_ALLOWLIST = (
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "LC_MESSAGES",
+    "TZ",
+    "TERM",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "GROK_BUILD_API_KEY",
+    "XAI_API_KEY",
+    "CURSOR_API_KEY",
+    "GROK_HOME",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+)
+SKILL_SCRIPTS = {
+    "repo-doctor": "audit-repo.sh",
+    "setup-repo": "plan-setup.sh",
+    "shift-left": "scan-shift-left.sh",
+    "create-eval": "validate-eval-spec.py",
+}
 ARMS = ("without_skill", "with_skill")
 FORBIDDEN = (
     "eval",
@@ -44,8 +94,9 @@ ARM_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 AGENT_NOTE_RE = re.compile(r"(?im)^.*\b(?:agent notes?|note to self)\b.*$")
-MISSING_CLI = """error: tier 2 needs the Grok headless CLI on PATH (agent or cursor-agent).
-Install the Cursor CLI, then authenticate with CURSOR_API_KEY or agent login.
+MISSING_CLI = """error: tier 2 needs the Grok Build CLI on PATH (grok, or fallback agent / cursor-agent).
+Install the Grok Build CLI, then authenticate with GROK_BUILD_API_KEY or grok login.
+Fallback auth is CURSOR_API_KEY.
 Override with --runner-cmd, EVAL_RUNNER_BIN, or EVAL_RUNNER_CMD.
 Dry-run with --dry-run does not need the CLI."""
 
@@ -75,8 +126,36 @@ class Runner:
     argv_prefix: tuple
 
 
+@dataclass
+class RunnerResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+    text: str
+    tool_calls: tuple
+    usage: object
+    timed_out: bool
+
+
 class SpecError(Exception):
     pass
+
+
+class Budget:
+    def __init__(self, max_runs):
+        self.max_runs = max_runs
+        self.used = 0
+
+    def remaining(self):
+        if self.max_runs is None:
+            return None
+        return self.max_runs - self.used
+
+    def take(self):
+        if self.max_runs is not None and self.used >= self.max_runs:
+            return False
+        self.used += 1
+        return True
 
 
 def fail(message, code=1):
@@ -397,6 +476,13 @@ def absolutize_argv(argv):
     return argv
 
 
+def flags_for(bin_name):
+    base = os.path.basename(bin_name)
+    if base == "grok" or base.startswith("grok"):
+        return list(GROK_FLAGS)
+    return list(FALLBACK_FLAGS)
+
+
 def resolve_runner(dry_run, runner_cmd):
     cmd = (runner_cmd or os.environ.get("EVAL_RUNNER_CMD", "")).strip()
     if cmd:
@@ -404,19 +490,18 @@ def resolve_runner(dry_run, runner_cmd):
         if not argv:
             fail("error: runner command is empty")
         return Runner(tuple(argv))
-    flags = list(DEFAULT_FLAGS)
     bin_name = os.environ.get("EVAL_RUNNER_BIN", "").strip()
     if bin_name:
         resolved = which_bin(bin_name) or (bin_name if dry_run else None)
         if not resolved:
             fail("error: EVAL_RUNNER_BIN is set but not executable: %s" % bin_name)
-        return Runner(tuple([resolved] + flags))
-    for candidate in ("agent", "cursor-agent"):
+        return Runner(tuple([resolved] + flags_for(resolved)))
+    for candidate in ("grok", "agent", "cursor-agent"):
         found = shutil.which(candidate)
         if found:
-            return Runner(tuple([candidate] + flags))
+            return Runner(tuple([candidate] + flags_for(candidate)))
     if dry_run:
-        return Runner(tuple(["agent"] + flags))
+        return Runner(tuple(["grok"] + list(GROK_FLAGS)))
     fail(MISSING_CLI)
 
 
@@ -446,9 +531,81 @@ def prepare_arm(spec, case, arm):
     return root, fixture, home
 
 
-def invoke_runner(runner, fixture, home, prompt):
-    env = os.environ.copy()
+def runner_env(home, fixture):
+    env = {}
+    for key in ENV_ALLOWLIST:
+        value = os.environ.get(key)
+        if value:
+            env[key] = value
     env["HOME"] = home
+    env["PWD"] = fixture
+    return env
+
+
+def invoked_prompt(spec, case, arm):
+    if arm == "with_skill" and case.kind == "positive":
+        return "/%s\n\n%s" % (spec.skill_name, case.prompt)
+    return case.prompt
+
+
+def parse_runner_output(stdout, stderr):
+    text_chunks = []
+    tool_calls = []
+    usage = None
+    parsed_any = False
+    blob = stdout or ""
+    stripped = blob.strip()
+    if stripped.startswith("{") and "\n" not in stripped:
+        try:
+            obj = json.loads(stripped)
+        except json.JSONDecodeError:
+            obj = None
+        if isinstance(obj, dict) and ("text" in obj or "usage" in obj):
+            parsed_any = True
+            if obj.get("text"):
+                text_chunks.append(str(obj.get("text")))
+            if isinstance(obj.get("usage"), dict):
+                usage = obj.get("usage")
+            for item in obj.get("tool_calls") or obj.get("toolCalls") or []:
+                if isinstance(item, dict):
+                    tool_calls.append(item)
+    if not parsed_any:
+        for line in blob.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                parsed_any = False
+                text_chunks = []
+                tool_calls = []
+                usage = None
+                break
+            if not isinstance(obj, dict) or "type" not in obj:
+                parsed_any = False
+                text_chunks = []
+                tool_calls = []
+                usage = None
+                break
+            parsed_any = True
+            kind = obj.get("type")
+            if kind == "text" and obj.get("data"):
+                text_chunks.append(str(obj.get("data")))
+            elif kind == "tool_call":
+                tool_calls.append(obj)
+            elif kind in ("end", "usage", "error") and isinstance(obj.get("usage"), dict):
+                usage = obj.get("usage")
+    if parsed_any:
+        text = "".join(text_chunks)
+        if stderr:
+            text = text + ("\n" if text else "") + stderr
+        return text, tuple(tool_calls), usage
+    return (stdout or "") + (stderr or ""), tuple(), None
+
+
+def invoke_runner(runner, fixture, home, prompt, timeout_s):
+    env = runner_env(home, fixture)
     try:
         proc = subprocess.run(
             list(runner.argv_prefix) + [prompt],
@@ -459,10 +616,29 @@ def invoke_runner(runner, fixture, home, prompt):
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=timeout_s,
         )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = exc.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", "replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", "replace")
+        text, tool_calls, usage = parse_runner_output(stdout, stderr)
+        return RunnerResult(124, stdout, stderr, text, tool_calls, usage, True)
     except OSError as exc:
         fail("error: failed to invoke tier 2 runner: %s" % exc)
-    return proc.returncode, proc.stdout, proc.stderr
+    text, tool_calls, usage = parse_runner_output(proc.stdout, proc.stderr)
+    return RunnerResult(
+        proc.returncode,
+        proc.stdout,
+        proc.stderr,
+        text,
+        tool_calls,
+        usage,
+        False,
+    )
 
 
 def check_assertion(text, output, fixture, before, after):
@@ -507,17 +683,35 @@ def grade_assertions(case, output, fixture, before, after):
     return expectations
 
 
-def skill_opened(spec, transcript):
-    needles = (
-        spec.skill_name,
+def tool_call_blob(call):
+    parts = [
+        str(call.get("toolName") or ""),
+        str(call.get("title") or ""),
+        str(call.get("kind") or ""),
+        json.dumps(call.get("rawInput") or {}, sort_keys=True),
+        json.dumps(call.get("locations") or [], sort_keys=True),
+        json.dumps(call.get("content") or [], sort_keys=True),
+    ]
+    return "\n".join(parts)
+
+
+def skill_opened(spec, tool_calls):
+    needles = [
         ".agents/skills/%s" % spec.skill_name,
+        "%s/SKILL.md" % spec.skill_name,
         str(ROOT / spec.skill_path / "SKILL.md"),
-        "SKILL.md",
-    )
-    return any(needle in transcript for needle in needles)
+    ]
+    script = SKILL_SCRIPTS.get(spec.skill_name)
+    if script:
+        needles.append(script)
+    for call in tool_calls:
+        blob = tool_call_blob(call)
+        if any(needle in blob for needle in needles):
+            return True
+    return False
 
 
-def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths):
+def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths, tool_calls):
     reasons = []
     leak = FORBIDDEN_RE.search(prompt) or FORBIDDEN_RE.search(fixture) or FORBIDDEN_RE.search(home)
     if leak:
@@ -527,8 +721,8 @@ def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths)
             reasons.append("transcript read sibling path %s" % sibling)
         if sibling and sibling in fixture:
             reasons.append("workdir path contains sibling %s" % sibling)
-    opened = skill_opened(spec, transcript)
-    if arm == "with_skill" and not opened:
+    opened = skill_opened(spec, tool_calls)
+    if arm == "with_skill" and case.kind == "positive" and not opened:
         reasons.append("treatment did not open the skill")
     if arm == "without_skill":
         skill_md = Path(home) / ".agents" / "skills" / spec.skill_name / "SKILL.md"
@@ -652,11 +846,12 @@ def run_dry(specs, runner_cmd, quick):
                 home = None
                 try:
                     root, fixture, home = prepare_arm(spec, case, arm)
+                    prompt = invoked_prompt(spec, case, arm)
                     print("case: %s" % case.id)
                     print("arm: %s" % arm)
                     print("cwd: %s" % fixture)
                     print("HOME: %s" % home)
-                    print("command: %s" % format_command(runner, case.prompt))
+                    print("command: %s" % format_command(runner, prompt))
                 finally:
                     if root:
                         shutil.rmtree(root, ignore_errors=True)
@@ -666,45 +861,155 @@ def run_dry(specs, runner_cmd, quick):
     return 0
 
 
-def run_live(specs, runner_cmd, judge_cmd, quick):
+def sum_usage(rows):
+    totals = {}
+    for row in rows:
+        usage = row.get("usage")
+        if not isinstance(usage, dict):
+            continue
+        for key, value in usage.items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                totals[key] = totals.get(key, 0) + value
+    return totals
+
+
+def write_skill_results(skill_dir, spec, k, quick, grading_rows, judge_rows, duration, stopped):
+    with_rows = [row for row in grading_rows if row["arm"] == "with_skill"]
+    without_rows = [row for row in grading_rows if row["arm"] == "without_skill"]
+    arms = {
+        "with_skill": summarize_rates(replicate_rates(with_rows, k)),
+        "without_skill": summarize_rates(replicate_rates(without_rows, k)),
+    }
+    delta = arms["with_skill"]["pass_rate_mean"] - arms["without_skill"]["pass_rate_mean"]
+    splits = {}
+    for split in ("train", "holdout"):
+        with_split = summarize_rates(replicate_rates(with_rows, k, split=split))
+        without_split = summarize_rates(replicate_rates(without_rows, k, split=split))
+        splits[split] = {
+            "with_skill": with_split,
+            "without_skill": without_split,
+            "delta": with_split["pass_rate_mean"] - without_split["pass_rate_mean"],
+        }
+    nc_with = pass_rate([row for row in with_rows if row["kind"] == "negative_control"])
+    nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
+    promote = (
+        delta > 0
+        and splits["holdout"]["delta"] > 0
+        and nc_with >= nc_without
+        and not stopped
+    )
+    usage = sum_usage(grading_rows)
+    benchmark = {
+        "skill_name": spec.skill_name,
+        "promote_prune_rule": spec.promote_prune_rule,
+        "replicates": k,
+        "quick": quick,
+        "duration_s": duration,
+        "arms": arms,
+        "delta": delta,
+        "splits": splits,
+        "negative_control": {
+            "with_skill_pass_rate": nc_with,
+            "without_skill_pass_rate": nc_without,
+            "false_positive": nc_with < 1.0,
+        },
+        "promote_prune_passed": promote,
+        "judge": judge_rows,
+        "stopped": stopped,
+        "runs": len(grading_rows),
+    }
+    if usage:
+        benchmark["usage"] = usage
+    grading = {
+        "skill_name": spec.skill_name,
+        "replicates": k,
+        "cases": grading_rows,
+    }
+    write_json(skill_dir / "grading.json", grading)
+    write_json(skill_dir / "benchmark.json", benchmark)
+    return delta, splits, promote
+
+
+def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
     runner = resolve_runner(dry_run=False, runner_cmd=runner_cmd)
     run = run_id()
     out_root = ROOT / ".scratch" / "eval-results" / run
     out_root.mkdir(parents=True, exist_ok=True)
     failed = False
+    budget = Budget(max_runs)
+    stopped = False
     print("run-id: %s" % run)
     for spec in specs:
         started = time.monotonic()
         k = replicates_for(spec, quick)
         skill_dir = out_root / spec.skill_name
+        transcript_dir = skill_dir / "transcripts"
         skill_dir.mkdir(parents=True, exist_ok=True)
+        transcript_dir.mkdir(parents=True, exist_ok=True)
         grading_rows = []
         sibling_paths = []
         print("skill: %s" % spec.skill_name)
         pending_outputs = {}
         for case in spec.cases:
+            if stopped:
+                break
             for replicate in range(1, k + 1):
+                if stopped:
+                    break
                 pair_outputs = {}
                 for arm in ARMS:
+                    if not budget.take():
+                        stopped = True
+                        print("stopped: max-runs %s" % max_runs)
+                        break
                     root = None
                     home = None
                     try:
                         root, fixture, home = prepare_arm(spec, case, arm)
                         sibling_paths.extend([root, fixture, home])
                         before = snapshot_tree(fixture)
-                        status, stdout, stderr = invoke_runner(runner, fixture, home, case.prompt)
+                        prompt = invoked_prompt(spec, case, arm)
+                        result = invoke_runner(runner, fixture, home, prompt, timeout_s)
                         after = snapshot_tree(fixture)
-                        transcript = stdout + stderr
+                        transcript = result.stdout + result.stderr
                         others = [path for path in sibling_paths if path not in (root, fixture, home)]
                         audit = audit_run(
-                            spec, case, arm, fixture, home, case.prompt, transcript, others
+                            spec,
+                            case,
+                            arm,
+                            fixture,
+                            home,
+                            case.prompt,
+                            transcript,
+                            others,
+                            result.tool_calls,
                         )
-                        expectations = grade_assertions(case, transcript, fixture, before, after)
-                        passed = audit["passed"] and all(
-                            item["passed"] for item in expectations
+                        expectations = grade_assertions(
+                            case, result.text, fixture, before, after
                         )
-                        if not audit["passed"]:
+                        passed = (
+                            result.exit_code == 0
+                            and not result.timed_out
+                            and audit["passed"]
+                            and all(item["passed"] for item in expectations)
+                        )
+                        if (
+                            result.exit_code != 0
+                            or result.timed_out
+                            or not audit["passed"]
+                        ):
                             failed = True
+                        transcript_name = "%s-r%s-%s.txt" % (case.id, replicate, arm)
+                        write_text(
+                            transcript_dir / transcript_name,
+                            "exit: %s\ntimeout: %s\n\nstdout:\n%s\nstderr:\n%s\n"
+                            % (
+                                result.exit_code,
+                                "true" if result.timed_out else "false",
+                                result.stdout,
+                                result.stderr,
+                            ),
+                        )
                         row = {
                             "id": case.id,
                             "split": case.split,
@@ -712,15 +1017,33 @@ def run_live(specs, runner_cmd, judge_cmd, quick):
                             "replicate": replicate,
                             "arm": arm,
                             "workdir_slug": case.workdir_slug,
-                            "runner_exit": status,
+                            "runner_exit": result.exit_code,
+                            "timed_out": result.timed_out,
                             "passed": passed,
                             "expectations": expectations,
                             "audit": audit,
+                            "transcript": str(transcript_dir / transcript_name),
                         }
+                        if result.usage:
+                            row["usage"] = result.usage
                         grading_rows.append(row)
-                        pair_outputs[arm] = transcript
+                        pair_outputs[arm] = result.text
+                        write_skill_results(
+                            skill_dir,
+                            spec,
+                            k,
+                            quick,
+                            grading_rows,
+                            [],
+                            time.monotonic() - started,
+                            stopped,
+                        )
                         label = "pass" if passed else "fail"
                         print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
+                        if result.timed_out:
+                            print("  runner timed out after %s s" % timeout_s)
+                        elif result.exit_code != 0:
+                            print("  runner_exit %s" % result.exit_code)
                         if not passed:
                             for item in expectations:
                                 if not item["passed"]:
@@ -732,12 +1055,15 @@ def run_live(specs, runner_cmd, judge_cmd, quick):
                             shutil.rmtree(root, ignore_errors=True)
                         if home:
                             shutil.rmtree(home, ignore_errors=True)
-                pending_outputs[(case.id, replicate)] = pair_outputs
+                if pair_outputs:
+                    pending_outputs[(case.id, replicate)] = pair_outputs
         judge_rows = []
         if judge_cmd:
             for case in spec.cases:
                 for replicate in range(1, k + 1):
-                    pair = pending_outputs[(case.id, replicate)]
+                    pair = pending_outputs.get((case.id, replicate))
+                    if not pair:
+                        continue
                     outcome = judge_pair(
                         judge_cmd,
                         pair.get("with_skill", ""),
@@ -750,59 +1076,27 @@ def run_live(specs, runner_cmd, judge_cmd, quick):
                         if row["id"] == case.id and row["replicate"] == replicate:
                             row["judge"] = outcome
         duration = time.monotonic() - started
-        with_rows = [row for row in grading_rows if row["arm"] == "with_skill"]
-        without_rows = [row for row in grading_rows if row["arm"] == "without_skill"]
-        arms = {
-            "with_skill": summarize_rates(replicate_rates(with_rows, k)),
-            "without_skill": summarize_rates(replicate_rates(without_rows, k)),
-        }
-        delta = arms["with_skill"]["pass_rate_mean"] - arms["without_skill"]["pass_rate_mean"]
-        splits = {}
-        for split in ("train", "holdout"):
-            with_split = summarize_rates(replicate_rates(with_rows, k, split=split))
-            without_split = summarize_rates(replicate_rates(without_rows, k, split=split))
-            splits[split] = {
-                "with_skill": with_split,
-                "without_skill": without_split,
-                "delta": with_split["pass_rate_mean"] - without_split["pass_rate_mean"],
-            }
-        nc_with = pass_rate([row for row in with_rows if row["kind"] == "negative_control"])
-        nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
-        promote = (
-            delta > 0
-            and splits["holdout"]["delta"] > 0
-            and nc_with >= nc_without
+        delta, splits, promote = write_skill_results(
+            skill_dir,
+            spec,
+            k,
+            quick,
+            grading_rows,
+            judge_rows,
+            duration,
+            stopped,
         )
-        benchmark = {
-            "skill_name": spec.skill_name,
-            "promote_prune_rule": spec.promote_prune_rule,
-            "replicates": k,
-            "quick": quick,
-            "duration_s": duration,
-            "arms": arms,
-            "delta": delta,
-            "splits": splits,
-            "negative_control": {
-                "with_skill_pass_rate": nc_with,
-                "without_skill_pass_rate": nc_without,
-                "false_positive": nc_with < 1.0,
-            },
-            "promote_prune_passed": promote,
-            "judge": judge_rows,
-        }
-        grading = {
-            "skill_name": spec.skill_name,
-            "replicates": k,
-            "cases": grading_rows,
-        }
-        write_json(skill_dir / "grading.json", grading)
-        write_json(skill_dir / "benchmark.json", benchmark)
         print("results: %s" % skill_dir)
         print(
             "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
             % (delta, splits["holdout"]["delta"], "true" if promote else "false")
         )
+        if stopped:
+            break
     print("results: %s" % out_root)
+    if stopped:
+        print("ok: tier 2 evals stopped at max-runs")
+        return 0
     if failed:
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1
@@ -818,10 +1112,20 @@ def parse_args(argv):
     group.add_argument("--validate", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
+    parser.add_argument("--max-runs", type=int)
     parser.add_argument("--judge-cmd")
     parser.add_argument("--runner-cmd")
     parser.add_argument("--evals-dir", default=str(ROOT / "evals"))
     args = parser.parse_args(argv)
+    if args.quick and args.full:
+        fail("error: --quick and --full cannot be combined")
+    if args.timeout < 1:
+        fail("error: --timeout must be at least 1")
+    if args.max_runs is not None and args.max_runs < 1:
+        fail("error: --max-runs must be at least 1")
+    args.quick = not args.full
     if args.validate:
         if args.dry_run or args.skill or args.all:
             fail("error: --validate does not take --skill, --all, or --dry-run")
@@ -833,10 +1137,10 @@ def parse_args(argv):
 
 def main(argv):
     args = parse_args(argv)
-    allow_quick = bool(args.quick)
+    allow_quick = True if args.validate else bool(args.quick)
     try:
         if args.validate:
-            load_all_specs(args.evals_dir, allow_quick)
+            load_all_specs(args.evals_dir, allow_quick=False)
             print("ok: tier 2 specs valid")
             return 0
         specs = (
@@ -848,7 +1152,14 @@ def main(argv):
         fail("error: %s" % exc)
     if args.dry_run:
         return run_dry(specs, args.runner_cmd, args.quick)
-    return run_live(specs, args.runner_cmd, args.judge_cmd, args.quick)
+    return run_live(
+        specs,
+        args.runner_cmd,
+        args.judge_cmd,
+        args.quick,
+        args.timeout,
+        args.max_runs,
+    )
 
 
 if __name__ == "__main__":

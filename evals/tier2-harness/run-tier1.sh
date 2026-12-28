@@ -6,6 +6,7 @@ AB_MOCK="$ROOT/evals/tier2-harness/mock-ab.sh"
 MUTATE_MOCK="$ROOT/evals/tier2-harness/mock-mutate.sh"
 JUDGE_MOCK="$ROOT/evals/tier2-harness/mock-judge.sh"
 LOG_MOCK="$ROOT/evals/tier2-harness/mock-log.sh"
+UNIT="$ROOT/evals/tier2-harness/test-harness.py"
 VALIDATOR="$ROOT/skills/engineering/create-eval/scripts/validate-eval-spec.py"
 
 fail() {
@@ -18,6 +19,7 @@ fail() {
 [ -x "$MUTATE_MOCK" ] || fail "missing executable $MUTATE_MOCK"
 [ -x "$JUDGE_MOCK" ] || fail "missing executable $JUDGE_MOCK"
 [ -x "$LOG_MOCK" ] || fail "missing executable $LOG_MOCK"
+[ -x "$UNIT" ] || fail "missing executable $UNIT"
 [ -x "$VALIDATOR" ] || fail "missing executable $VALIDATOR"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
@@ -26,6 +28,8 @@ cleanup() {
   rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
+
+python3 "$UNIT" || fail "tier 2 harness unit tests failed"
 
 python3 "$ROOT/scripts/run-tier2.py" --validate \
   || fail "tier 2 spec validation failed"
@@ -50,8 +54,17 @@ dry_status=$?
 set -e
 [ "$dry_status" -eq 0 ] || fail "tier 2 dry-run failed
 $dry_out"
-grep -Eq 'agent -p|cursor-agent -p' <<<"$dry_out" \
+grep -Eq 'grok -p|agent -p|cursor-agent -p' <<<"$dry_out" \
   || fail "dry-run stdout missing default headless command form
+$dry_out"
+grep -q -- '--no-auto-update' <<<"$dry_out" \
+  || fail "dry-run stdout missing --no-auto-update
+$dry_out"
+grep -q -- '--no-wait-for-background' <<<"$dry_out" \
+  || fail "dry-run stdout missing --no-wait-for-background
+$dry_out"
+grep -q 'replicates: 1' <<<"$dry_out" \
+  || fail "dry-run default is not k=1
 $dry_out"
 grep -q 'arm: with_skill' <<<"$dry_out" \
   || fail "dry-run missing with_skill arm
@@ -119,12 +132,14 @@ for row in grading["cases"]:
         assert row["audit"]["skill_opened"] is True, row["audit"]
     assert row["audit"]["sibling_read"] is False
     assert row["audit"]["forbidden_leak"] is False
+    assert "transcript" in row
+    assert row["runner_exit"] == 0
 print("ok: quick artifacts")
 PY
 
 set +e
 full_out="$(
-  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor \
+  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --full \
     --runner-cmd "$AB_MOCK" 2>&1
 )"
 full_status=$?

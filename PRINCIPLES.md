@@ -10,4 +10,4 @@
 - Personal skills live in `skills/personal/` with `metadata.internal: true`. Bare `--list` hides them. Install with `--skill <name> -g`.
 - Experimental drafts live in `skills/experimental/` with `metadata.internal: true`. Test them locally with `scripts/link-skills.sh`.
 - Vendored copies match `sources.json`, including `dest/SOURCE.json` and `dest/LICENSE`.
-- Tier 2 evals stay on demand. Specs live in `evals/<skill>/evals.json`. Run `scripts/run-evals.sh --tier 2 --skill <name>` or `--all` when a Grok headless runner is configured.
+- Tier 2 evals stay on demand. Specs live in `evals/<skill>/evals.json`. Run `scripts/run-evals.sh --tier 2 --skill <name>` or `--all` when a Grok Build headless runner is configured.
