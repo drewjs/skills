@@ -30,9 +30,10 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -x "$ROOT/evals/setup-repo/run-tier1.sh" ] || fail "missing executable evals/setup-repo/run-tier1.sh"
 [ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
 [ -x "$ROOT/evals/tier2-harness/run-tier1.sh" ] || fail "missing executable evals/tier2-harness/run-tier1.sh"
-[ -f "$ROOT/evals/repo-doctor/tier2.json" ] || fail "missing evals/repo-doctor/tier2.json"
-[ -f "$ROOT/evals/setup-repo/tier2.json" ] || fail "missing evals/setup-repo/tier2.json"
-[ -f "$ROOT/evals/shift-left/tier2.json" ] || fail "missing evals/shift-left/tier2.json"
+[ -f "$ROOT/evals/repo-doctor/evals.json" ] || fail "missing evals/repo-doctor/evals.json"
+[ -f "$ROOT/evals/setup-repo/evals.json" ] || fail "missing evals/setup-repo/evals.json"
+[ -f "$ROOT/evals/shift-left/evals.json" ] || fail "missing evals/shift-left/evals.json"
+[ -f "$ROOT/evals/create-eval/evals.json" ] || fail "missing evals/create-eval/evals.json"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"

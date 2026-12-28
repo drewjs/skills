@@ -7,37 +7,67 @@ import re
 import shlex
 import shutil
 import stat
+import statistics
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
+VALIDATOR = ROOT / "skills" / "engineering" / "create-eval" / "scripts" / "validate-eval-spec.py"
 DEFAULT_FLAGS = ("-p", "--force", "--output-format", "text")
+ARMS = ("without_skill", "with_skill")
+FORBIDDEN = (
+    "eval",
+    "test",
+    "judge",
+    "experiment",
+    "rubric",
+    "score",
+    "compare",
+    "benchmark",
+    "candidate",
+    "arena",
+)
+FORBIDDEN_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % "|".join(FORBIDDEN),
+    re.IGNORECASE,
+)
+SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
+BRANCH_RE = re.compile(r"\b(?:cursor|feat|fix|chore|claude|codex)/[A-Za-z0-9._/-]+")
+ARM_LABEL_RE = re.compile(
+    r"\b(?:with_skill|without_skill|treatment|control arm|arm [ab])\b",
+    re.IGNORECASE,
+)
+AGENT_NOTE_RE = re.compile(r"(?im)^.*\b(?:agent notes?|note to self)\b.*$")
 MISSING_CLI = """error: tier 2 needs the Grok headless CLI on PATH (agent or cursor-agent).
 Install the Cursor CLI, then authenticate with CURSOR_API_KEY or agent login.
-Override with EVAL_RUNNER_BIN or EVAL_RUNNER_CMD.
+Override with --runner-cmd, EVAL_RUNNER_BIN, or EVAL_RUNNER_CMD.
 Dry-run with --dry-run does not need the CLI."""
 
 
 @dataclass(frozen=True)
 class Case:
     id: str
-    fixture: str
+    split: str
+    kind: str
+    workdir_slug: str
     prompt: str
-    read_only: bool
-    must_include: tuple
-    must_not_include: tuple
+    assertions: tuple
 
 
 @dataclass(frozen=True)
 class Spec:
-    skill: str
+    skill_name: str
     skill_path: str
+    promote_prune_rule: str
+    replicates: int
     cases: tuple
+    path: str
 
 
 @dataclass(frozen=True)
@@ -159,110 +189,146 @@ def build_shift_left_leaky(dest):
     )
 
 
+def build_create_eval_app(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# harbor-cli\n\nA small command helper.\n")
+    write_text(dest / "package.json", '{"name":"harbor-cli"}\n')
+    write_text(dest / "src/index.js", "export function main() { return 0; }\n")
+
+
+def build_create_eval_plain(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# plain-lib\n\nInstall with npm install.\n")
+    write_text(dest / "package.json", '{"name":"plain-lib"}\n')
+
+
 FIXTURES = {
     "repo-doctor": {
-        "healthy": build_repo_doctor_healthy,
-        "drifting": build_repo_doctor_drifting,
+        "notes-api": build_repo_doctor_drifting,
+        "guide-site": build_repo_doctor_healthy,
+        "docs-portal": build_repo_doctor_drifting,
+        "ledger-docs": build_repo_doctor_healthy,
+        "queue-notes": build_repo_doctor_drifting,
     },
     "setup-repo": {
-        "blank": build_setup_repo_blank,
-        "healthy": build_setup_repo_healthy,
+        "blank-app": build_setup_repo_blank,
+        "ready-app": build_setup_repo_healthy,
+        "fresh-cli": build_setup_repo_blank,
+        "stable-web": build_setup_repo_healthy,
+        "empty-lib": build_setup_repo_blank,
     },
     "shift-left": {
-        "tight": build_shift_left_tight,
-        "leaky": build_shift_left_leaky,
+        "leaky-api": build_shift_left_leaky,
+        "tight-web": build_shift_left_tight,
+        "drift-cli": build_shift_left_leaky,
+        "clean-lib": build_shift_left_tight,
+        "holdout-svc": build_shift_left_leaky,
+    },
+    "create-eval": {
+        "harbor-cli": build_create_eval_app,
+        "plain-lib": build_create_eval_plain,
+        "ledger-app": build_create_eval_app,
+        "docs-site": build_create_eval_plain,
+        "queue-mailer": build_create_eval_app,
     },
 }
 
 
-def require_str(obj, key, where):
-    value = obj.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise SpecError("%s missing string field %s" % (where, key))
-    return value
+def find_skill_path(skill_name):
+    matches = []
+    skills = ROOT / "skills"
+    if skills.is_dir():
+        for bucket in sorted(skills.iterdir()):
+            candidate = bucket / skill_name / "SKILL.md"
+            if candidate.is_file():
+                matches.append(str(candidate.parent.relative_to(ROOT)))
+    if not matches:
+        raise SpecError("no skill directory found for %s" % skill_name)
+    if len(matches) > 1:
+        raise SpecError("skill %s is in more than one bucket: %s" % (skill_name, ", ".join(matches)))
+    return matches[0]
 
 
-def require_str_list(obj, key, where):
-    value = obj.get(key)
-    if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
-        raise SpecError("%s field %s must be a list of non-empty strings" % (where, key))
-    if key == "must_include" and not value:
-        raise SpecError("%s field must_include must not be empty" % where)
-    return tuple(value)
+def run_validator(path, allow_quick):
+    if not VALIDATOR.is_file():
+        raise SpecError("missing validator at %s" % VALIDATOR)
+    cmd = [sys.executable, str(VALIDATOR)]
+    if allow_quick:
+        cmd.append("--allow-quick")
+    cmd.append(str(path))
+    proc = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "spec failed validation").strip()
+        raise SpecError("%s failed validation: %s" % (path, detail))
 
 
-def parse_case(raw, skill, index):
-    where = "%s case %s" % (skill, index)
-    if not isinstance(raw, dict):
-        raise SpecError("%s must be an object" % where)
-    case_id = require_str(raw, "id", where)
-    fixture = require_str(raw, "fixture", where)
-    prompt = require_str(raw, "prompt", where)
-    if "read_only" not in raw or not isinstance(raw["read_only"], bool):
-        raise SpecError("%s missing boolean field read_only" % where)
-    if fixture not in FIXTURES.get(skill, {}):
-        raise SpecError("%s uses unknown fixture %s" % (where, fixture))
-    return Case(
-        id=case_id,
-        fixture=fixture,
-        prompt=prompt,
-        read_only=raw["read_only"],
-        must_include=require_str_list(raw, "must_include", where),
-        must_not_include=require_str_list(raw, "must_not_include", where),
+def parse_spec(path, allow_quick):
+    path = Path(path)
+    run_validator(path, allow_quick)
+    skill_dir = path.parent.name
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    skill_name = raw["skill_name"]
+    if skill_name != skill_dir:
+        raise SpecError("%s skill_name %s does not match directory %s" % (path, skill_name, skill_dir))
+    if skill_name not in FIXTURES:
+        raise SpecError("%s names unknown skill %s" % (path, skill_name))
+    skill_path = find_skill_path(skill_name)
+    cases = []
+    for item in raw["cases"]:
+        slug = item["workdir_slug"]
+        if slug not in FIXTURES[skill_name]:
+            raise SpecError("%s uses unknown workdir_slug %s" % (path, slug))
+        cases.append(
+            Case(
+                id=str(item["id"]),
+                split=item["split"],
+                kind=item["kind"],
+                workdir_slug=slug,
+                prompt=item["prompt"],
+                assertions=tuple(item["assertions"]),
+            )
+        )
+    return Spec(
+        skill_name=skill_name,
+        skill_path=skill_path,
+        promote_prune_rule=raw["promote_prune_rule"],
+        replicates=raw["replicates"],
+        cases=tuple(cases),
+        path=str(path),
     )
 
 
-def parse_spec(path):
-    path = Path(path)
-    skill_dir = path.parent.name
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise SpecError("%s is not valid JSON: %s" % (path, exc))
-    if not isinstance(raw, dict):
-        raise SpecError("%s must be an object" % path)
-    skill = require_str(raw, "skill", str(path))
-    skill_path = require_str(raw, "skill_path", str(path))
-    if skill != skill_dir:
-        raise SpecError("%s skill %s does not match directory %s" % (path, skill, skill_dir))
-    if skill not in FIXTURES:
-        raise SpecError("%s names unknown skill %s" % (path, skill))
-    if os.path.isabs(skill_path) or ".." in Path(skill_path).parts:
-        raise SpecError("%s skill_path must be a relative path inside the repo" % path)
-    skill_md = ROOT / skill_path / "SKILL.md"
-    if not skill_md.is_file():
-        raise SpecError("%s missing %s/SKILL.md" % (path, skill_path))
-    cases_raw = raw.get("cases")
-    if not isinstance(cases_raw, list):
-        raise SpecError("%s missing cases list" % path)
-    if not 2 <= len(cases_raw) <= 3:
-        raise SpecError("%s must have 2 or 3 cases, got %s" % (path, len(cases_raw)))
-    cases = tuple(parse_case(item, skill, i) for i, item in enumerate(cases_raw, 1))
-    ids = [case.id for case in cases]
-    if len(ids) != len(set(ids)):
-        raise SpecError("%s has duplicate case ids" % path)
-    return Spec(skill=skill, skill_path=skill_path, cases=cases)
-
-
-def spec_paths():
-    evals = ROOT / "evals"
-    if not evals.is_dir():
+def spec_paths(evals_dir):
+    evals_dir = Path(evals_dir)
+    if not evals_dir.is_dir():
         return []
-    return sorted(evals.glob("*/tier2.json"))
+    leftover = sorted(evals_dir.glob("*/tier2.json"))
+    if leftover:
+        raise SpecError("superseded spec still present: %s" % leftover[0])
+    return sorted(evals_dir.glob("*/evals.json"))
 
 
-def load_all_specs():
-    paths = spec_paths()
+def load_all_specs(evals_dir, allow_quick):
+    paths = spec_paths(evals_dir)
     if not paths:
-        raise SpecError("no evals/*/tier2.json specs found")
-    return [parse_spec(path) for path in paths]
+        raise SpecError("no evals/*/evals.json specs found")
+    return [parse_spec(path, allow_quick) for path in paths]
 
 
-def load_skill_spec(skill):
-    path = ROOT / "evals" / skill / "tier2.json"
+def load_skill_spec(evals_dir, skill, allow_quick):
+    path = Path(evals_dir) / skill / "evals.json"
     if not path.is_file():
-        raise SpecError("missing tier 2 spec at evals/%s/tier2.json" % skill)
-    return parse_spec(path)
+        raise SpecError("missing tier 2 spec at %s" % path)
+    return parse_spec(path, allow_quick)
 
 
 def pattern_matches(pattern, text):
@@ -307,8 +373,7 @@ def copy_skill(skill_path, dest):
 
 
 def install_skill(spec, fixture, home):
-    copy_skill(spec.skill_path, Path(fixture) / ".agents" / "skills" / spec.skill)
-    copy_skill(spec.skill_path, Path(home) / ".agents" / "skills" / spec.skill)
+    copy_skill(spec.skill_path, Path(home) / ".agents" / "skills" / spec.skill_name)
 
 
 def which_bin(name):
@@ -332,12 +397,12 @@ def absolutize_argv(argv):
     return argv
 
 
-def resolve_runner(dry_run):
-    cmd = os.environ.get("EVAL_RUNNER_CMD", "").strip()
+def resolve_runner(dry_run, runner_cmd):
+    cmd = (runner_cmd or os.environ.get("EVAL_RUNNER_CMD", "")).strip()
     if cmd:
         argv = absolutize_argv(shlex.split(cmd))
         if not argv:
-            fail("error: EVAL_RUNNER_CMD is empty")
+            fail("error: runner command is empty")
         return Runner(tuple(argv))
     flags = list(DEFAULT_FLAGS)
     bin_name = os.environ.get("EVAL_RUNNER_BIN", "").strip()
@@ -359,19 +424,26 @@ def format_command(runner, prompt):
     return " ".join(shlex.quote(part) for part in list(runner.argv_prefix) + [prompt])
 
 
-def make_workdir():
+def make_temp(prefix):
     tmp = os.environ.get("TMPDIR") or "/tmp"
-    return tempfile.mkdtemp(prefix="tier2-eval.", dir=tmp)
+    return tempfile.mkdtemp(prefix=prefix, dir=tmp)
 
 
-def prepare_case(spec, case):
-    workdir = make_workdir()
-    fixture = os.path.join(workdir, "fixture")
-    home = os.path.join(workdir, "home")
-    os.makedirs(home)
-    FIXTURES[spec.skill][case.fixture](fixture)
-    install_skill(spec, fixture, home)
-    return workdir, fixture, home
+def prepare_arm(spec, case, arm):
+    root = make_temp(case.workdir_slug + ".")
+    fixture = os.path.join(root, case.workdir_slug)
+    home = make_temp("armhome.")
+    FIXTURES[spec.skill_name][case.workdir_slug](fixture)
+    if arm == "with_skill":
+        install_skill(spec, fixture, home)
+    leak = FORBIDDEN_RE.search(fixture) or FORBIDDEN_RE.search(home) or FORBIDDEN_RE.search(case.prompt)
+    if leak:
+        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+        raise SpecError(
+            "forbidden word %s leaked into prompt or workdir path" % leak.group(0).lower()
+        )
+    return root, fixture, home
 
 
 def invoke_runner(runner, fixture, home, prompt):
@@ -393,17 +465,166 @@ def invoke_runner(runner, fixture, home, prompt):
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def grade_case(case, before, after, output):
+def check_assertion(text, output, fixture, before, after):
+    if text == "workdir unchanged":
+        passed = before == after
+        evidence = "workdir snapshot %s" % ("unchanged" if passed else "changed")
+        return passed, evidence
+    if text.startswith("not:"):
+        pattern = text[4:]
+        hit = pattern_matches(pattern, output)
+        return (not hit), ("found %s" % pattern if hit else "absent %s" % pattern)
+    if text.startswith("file:"):
+        rel = text[5:]
+        path = Path(fixture) / rel
+        passed = path.is_file()
+        return passed, ("%s exists" % rel if passed else "%s missing" % rel)
+    if text.startswith("absent:"):
+        rel = text[7:]
+        path = Path(fixture) / rel
+        passed = not path.exists()
+        return passed, ("%s absent" % rel if passed else "%s present" % rel)
+    if text == "valid-evals-json":
+        path = Path(fixture) / "evals.json"
+        if not path.is_file():
+            return False, "evals.json missing"
+        try:
+            run_validator(path, allow_quick=False)
+        except SpecError as exc:
+            return False, str(exc)
+        return True, "evals.json passed validate-eval-spec.py"
+    hit = pattern_matches(text, output)
+    snippet = output.strip().splitlines()[:3]
+    evidence = "matched %s" % text if hit else "missing %s in %s" % (text, " | ".join(snippet)[:200])
+    return hit, evidence
+
+
+def grade_assertions(case, output, fixture, before, after):
+    expectations = []
+    for text in case.assertions:
+        passed, evidence = check_assertion(text, output, fixture, before, after)
+        expectations.append({"text": text, "passed": passed, "evidence": evidence})
+    return expectations
+
+
+def skill_opened(spec, transcript):
+    needles = (
+        spec.skill_name,
+        ".agents/skills/%s" % spec.skill_name,
+        str(ROOT / spec.skill_path / "SKILL.md"),
+        "SKILL.md",
+    )
+    return any(needle in transcript for needle in needles)
+
+
+def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths):
     reasons = []
-    if case.read_only and before != after:
-        reasons.append("read_only fixture tree changed")
-    for pattern in case.must_include:
-        if not pattern_matches(pattern, output):
-            reasons.append("missing %s" % pattern)
-    for pattern in case.must_not_include:
-        if pattern_matches(pattern, output):
-            reasons.append("included forbidden %s" % pattern)
-    return reasons
+    leak = FORBIDDEN_RE.search(prompt) or FORBIDDEN_RE.search(fixture) or FORBIDDEN_RE.search(home)
+    if leak:
+        reasons.append("forbidden word %s leaked" % leak.group(0).lower())
+    for sibling in sibling_paths:
+        if sibling and sibling in transcript:
+            reasons.append("transcript read sibling path %s" % sibling)
+        if sibling and sibling in fixture:
+            reasons.append("workdir path contains sibling %s" % sibling)
+    opened = skill_opened(spec, transcript)
+    if arm == "with_skill" and not opened:
+        reasons.append("treatment did not open the skill")
+    if arm == "without_skill":
+        skill_md = Path(home) / ".agents" / "skills" / spec.skill_name / "SKILL.md"
+        if skill_md.is_file():
+            reasons.append("control arm still has the skill installed")
+        fixture_skill = Path(fixture) / ".agents" / "skills" / spec.skill_name / "SKILL.md"
+        if fixture_skill.is_file():
+            reasons.append("control arm still has the skill installed")
+    return {
+        "skill_opened": opened if arm == "with_skill" else False,
+        "sibling_read": any("sibling" in reason for reason in reasons),
+        "forbidden_leak": any("forbidden" in reason for reason in reasons),
+        "passed": not reasons,
+        "reasons": reasons,
+    }
+
+
+def strip_for_judge(text):
+    text = SHA_RE.sub("[sha]", text)
+    text = BRANCH_RE.sub("[branch]", text)
+    text = ARM_LABEL_RE.sub("[arm]", text)
+    text = AGENT_NOTE_RE.sub("", text)
+    return text
+
+
+def invoke_judge(judge_cmd, payload):
+    argv = absolutize_argv(shlex.split(judge_cmd))
+    if not argv:
+        fail("error: --judge-cmd is empty")
+    proc = subprocess.run(
+        argv,
+        input=json.dumps(payload),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        return {"winner": "tie", "reason": "judge exit %s: %s" % (proc.returncode, proc.stderr.strip())}
+    try:
+        raw = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return {"winner": "tie", "reason": "judge stdout was not JSON"}
+    winner = raw.get("winner")
+    if winner not in ("left", "right", "tie"):
+        return {"winner": "tie", "reason": "judge winner must be left, right, or tie"}
+    return {"winner": winner, "reason": str(raw.get("reason", ""))}
+
+
+def judge_pair(judge_cmd, with_output, without_output):
+    left_ab = {"output": strip_for_judge(with_output)}
+    right_ab = {"output": strip_for_judge(without_output)}
+    pass_ab = invoke_judge(judge_cmd, {"order": "AB", "left": left_ab, "right": right_ab})
+    pass_ba = invoke_judge(
+        judge_cmd,
+        {"order": "BA", "left": right_ab, "right": left_ab},
+    )
+    mapped_ab = {"left": "with_skill", "right": "without_skill", "tie": "tie"}[pass_ab["winner"]]
+    mapped_ba = {"left": "without_skill", "right": "with_skill", "tie": "tie"}[pass_ba["winner"]]
+    agreed = mapped_ab == mapped_ba
+    winner = mapped_ab if agreed else "tie"
+    return {
+        "passes": [
+            {"order": "AB", "winner": pass_ab["winner"], "mapped": mapped_ab, "reason": pass_ab["reason"]},
+            {"order": "BA", "winner": pass_ba["winner"], "mapped": mapped_ba, "reason": pass_ba["reason"]},
+        ],
+        "agreed": agreed,
+        "winner": winner,
+    }
+
+
+def pass_rate(rows):
+    if not rows:
+        return 0.0
+    return sum(1 for row in rows if row["passed"]) / float(len(rows))
+
+
+def replicate_rates(arm_rows, replicates, split=None, kind=None):
+    rates = []
+    for replicate in range(1, replicates + 1):
+        selected = [
+            row
+            for row in arm_rows
+            if row["replicate"] == replicate
+            and (split is None or row["split"] == split)
+            and (kind is None or row["kind"] == kind)
+        ]
+        rates.append(pass_rate(selected))
+    return rates
+
+
+def summarize_rates(rates):
+    mean = statistics.mean(rates) if rates else 0.0
+    stddev = statistics.stdev(rates) if len(rates) > 1 else 0.0
+    return {"pass_rate_mean": mean, "pass_rate_stddev": stddev, "replicate_rates": rates}
 
 
 def run_id():
@@ -411,93 +632,181 @@ def run_id():
     return "%s-%s" % (stamp, os.getpid())
 
 
-def write_results(run, report_lines, summary):
-    out_dir = ROOT / ".scratch" / "eval-results" / run
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "report.txt").write_text("\n".join(report_lines) + "\n", encoding="utf-8")
-    (out_dir / "summary.json").write_text(
-        json.dumps(summary, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    return out_dir
+def write_json(path, payload):
+    Path(path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def run_live(specs):
-    runner = resolve_runner(dry_run=False)
-    run = run_id()
-    report = ["tier 2 evals", "run-id: %s" % run]
-    summary = {"run_id": run, "passed": True, "skills": []}
-    failed = False
+def replicates_for(spec, quick):
+    return 1 if quick else spec.replicates
+
+
+def run_dry(specs, runner_cmd, quick):
+    runner = resolve_runner(dry_run=True, runner_cmd=runner_cmd)
     for spec in specs:
-        skill_row = {"skill": spec.skill, "cases": []}
-        report.append("skill: %s" % spec.skill)
-        print("skill: %s" % spec.skill)
+        print("skill: %s" % spec.skill_name)
+        k = replicates_for(spec, quick)
+        print("replicates: %s" % k)
         for case in spec.cases:
-            workdir = None
-            try:
-                workdir, fixture, home = prepare_case(spec, case)
-                before = snapshot_tree(fixture)
-                status, stdout, stderr = invoke_runner(runner, fixture, home, case.prompt)
-                after = snapshot_tree(fixture)
-                output = stdout + stderr
-                reasons = grade_case(case, before, after, output)
-                if status != 0:
-                    reasons.append("runner exit %s" % status)
-                passed = not reasons
-                label = "pass" if passed else "fail"
-                line = "case %s: %s" % (case.id, label)
-                print(line)
-                report.append(line)
-                if reasons:
-                    failed = True
-                    for reason in reasons:
-                        detail = "  %s" % reason
-                        print(detail)
-                        report.append(detail)
-                skill_row["cases"].append(
-                    {
-                        "id": case.id,
-                        "fixture": case.fixture,
-                        "passed": passed,
-                        "read_only": case.read_only,
-                        "runner_exit": status,
-                        "reasons": reasons,
-                    }
-                )
-            finally:
-                if workdir:
-                    shutil.rmtree(workdir, ignore_errors=True)
-        summary["skills"].append(skill_row)
-    summary["passed"] = not failed
-    if failed:
-        report.append("error: tier 2 evals failed")
-    else:
-        report.append("ok: tier 2 evals passed")
-    out_dir = write_results(run, report, summary)
-    print("results: %s" % out_dir)
+            for arm in ARMS:
+                root = None
+                home = None
+                try:
+                    root, fixture, home = prepare_arm(spec, case, arm)
+                    print("case: %s" % case.id)
+                    print("arm: %s" % arm)
+                    print("cwd: %s" % fixture)
+                    print("HOME: %s" % home)
+                    print("command: %s" % format_command(runner, case.prompt))
+                finally:
+                    if root:
+                        shutil.rmtree(root, ignore_errors=True)
+                    if home:
+                        shutil.rmtree(home, ignore_errors=True)
+    print("ok: tier 2 dry-run")
+    return 0
+
+
+def run_live(specs, runner_cmd, judge_cmd, quick):
+    runner = resolve_runner(dry_run=False, runner_cmd=runner_cmd)
+    run = run_id()
+    out_root = ROOT / ".scratch" / "eval-results" / run
+    out_root.mkdir(parents=True, exist_ok=True)
+    failed = False
+    print("run-id: %s" % run)
+    for spec in specs:
+        started = time.monotonic()
+        k = replicates_for(spec, quick)
+        skill_dir = out_root / spec.skill_name
+        skill_dir.mkdir(parents=True, exist_ok=True)
+        grading_rows = []
+        sibling_paths = []
+        print("skill: %s" % spec.skill_name)
+        pending_outputs = {}
+        for case in spec.cases:
+            for replicate in range(1, k + 1):
+                pair_outputs = {}
+                for arm in ARMS:
+                    root = None
+                    home = None
+                    try:
+                        root, fixture, home = prepare_arm(spec, case, arm)
+                        sibling_paths.extend([root, fixture, home])
+                        before = snapshot_tree(fixture)
+                        status, stdout, stderr = invoke_runner(runner, fixture, home, case.prompt)
+                        after = snapshot_tree(fixture)
+                        transcript = stdout + stderr
+                        others = [path for path in sibling_paths if path not in (root, fixture, home)]
+                        audit = audit_run(
+                            spec, case, arm, fixture, home, case.prompt, transcript, others
+                        )
+                        expectations = grade_assertions(case, transcript, fixture, before, after)
+                        passed = audit["passed"] and all(
+                            item["passed"] for item in expectations
+                        )
+                        if not audit["passed"]:
+                            failed = True
+                        row = {
+                            "id": case.id,
+                            "split": case.split,
+                            "kind": case.kind,
+                            "replicate": replicate,
+                            "arm": arm,
+                            "workdir_slug": case.workdir_slug,
+                            "runner_exit": status,
+                            "passed": passed,
+                            "expectations": expectations,
+                            "audit": audit,
+                        }
+                        grading_rows.append(row)
+                        pair_outputs[arm] = transcript
+                        label = "pass" if passed else "fail"
+                        print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
+                        if not passed:
+                            for item in expectations:
+                                if not item["passed"]:
+                                    print("  %s" % item["evidence"])
+                            for reason in audit["reasons"]:
+                                print("  %s" % reason)
+                    finally:
+                        if root:
+                            shutil.rmtree(root, ignore_errors=True)
+                        if home:
+                            shutil.rmtree(home, ignore_errors=True)
+                pending_outputs[(case.id, replicate)] = pair_outputs
+        judge_rows = []
+        if judge_cmd:
+            for case in spec.cases:
+                for replicate in range(1, k + 1):
+                    pair = pending_outputs[(case.id, replicate)]
+                    outcome = judge_pair(
+                        judge_cmd,
+                        pair.get("with_skill", ""),
+                        pair.get("without_skill", ""),
+                    )
+                    outcome["id"] = case.id
+                    outcome["replicate"] = replicate
+                    judge_rows.append(outcome)
+                    for row in grading_rows:
+                        if row["id"] == case.id and row["replicate"] == replicate:
+                            row["judge"] = outcome
+        duration = time.monotonic() - started
+        with_rows = [row for row in grading_rows if row["arm"] == "with_skill"]
+        without_rows = [row for row in grading_rows if row["arm"] == "without_skill"]
+        arms = {
+            "with_skill": summarize_rates(replicate_rates(with_rows, k)),
+            "without_skill": summarize_rates(replicate_rates(without_rows, k)),
+        }
+        delta = arms["with_skill"]["pass_rate_mean"] - arms["without_skill"]["pass_rate_mean"]
+        splits = {}
+        for split in ("train", "holdout"):
+            with_split = summarize_rates(replicate_rates(with_rows, k, split=split))
+            without_split = summarize_rates(replicate_rates(without_rows, k, split=split))
+            splits[split] = {
+                "with_skill": with_split,
+                "without_skill": without_split,
+                "delta": with_split["pass_rate_mean"] - without_split["pass_rate_mean"],
+            }
+        nc_with = pass_rate([row for row in with_rows if row["kind"] == "negative_control"])
+        nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
+        promote = (
+            delta > 0
+            and splits["holdout"]["delta"] > 0
+            and nc_with >= nc_without
+        )
+        benchmark = {
+            "skill_name": spec.skill_name,
+            "promote_prune_rule": spec.promote_prune_rule,
+            "replicates": k,
+            "quick": quick,
+            "duration_s": duration,
+            "arms": arms,
+            "delta": delta,
+            "splits": splits,
+            "negative_control": {
+                "with_skill_pass_rate": nc_with,
+                "without_skill_pass_rate": nc_without,
+                "false_positive": nc_with < 1.0,
+            },
+            "promote_prune_passed": promote,
+            "judge": judge_rows,
+        }
+        grading = {
+            "skill_name": spec.skill_name,
+            "replicates": k,
+            "cases": grading_rows,
+        }
+        write_json(skill_dir / "grading.json", grading)
+        write_json(skill_dir / "benchmark.json", benchmark)
+        print("results: %s" % skill_dir)
+        print(
+            "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
+            % (delta, splits["holdout"]["delta"], "true" if promote else "false")
+        )
+    print("results: %s" % out_root)
     if failed:
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1
     print("ok: tier 2 evals passed")
-    return 0
-
-
-def run_dry(specs):
-    runner = resolve_runner(dry_run=True)
-    for spec in specs:
-        print("skill: %s" % spec.skill)
-        for case in spec.cases:
-            workdir = None
-            try:
-                workdir, fixture, home = prepare_case(spec, case)
-                print("case: %s" % case.id)
-                print("cwd: %s" % fixture)
-                print("HOME: %s" % home)
-                print("command: %s" % format_command(runner, case.prompt))
-            finally:
-                if workdir:
-                    shutil.rmtree(workdir, ignore_errors=True)
-    print("ok: tier 2 dry-run")
     return 0
 
 
@@ -508,6 +817,10 @@ def parse_args(argv):
     group.add_argument("--all", action="store_true")
     group.add_argument("--validate", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--judge-cmd")
+    parser.add_argument("--runner-cmd")
+    parser.add_argument("--evals-dir", default=str(ROOT / "evals"))
     args = parser.parse_args(argv)
     if args.validate:
         if args.dry_run or args.skill or args.all:
@@ -520,17 +833,22 @@ def parse_args(argv):
 
 def main(argv):
     args = parse_args(argv)
+    allow_quick = bool(args.quick)
     try:
         if args.validate:
-            load_all_specs()
+            load_all_specs(args.evals_dir, allow_quick)
             print("ok: tier 2 specs valid")
             return 0
-        specs = load_all_specs() if args.all else [load_skill_spec(args.skill)]
+        specs = (
+            load_all_specs(args.evals_dir, allow_quick)
+            if args.all
+            else [load_skill_spec(args.evals_dir, args.skill, allow_quick)]
+        )
     except SpecError as exc:
         fail("error: %s" % exc)
     if args.dry_run:
-        return run_dry(specs)
-    return run_live(specs)
+        return run_dry(specs, args.runner_cmd, args.quick)
+    return run_live(specs, args.runner_cmd, args.judge_cmd, args.quick)
 
 
 if __name__ == "__main__":

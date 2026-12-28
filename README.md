@@ -47,7 +47,7 @@ None yet.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
 - `scripts/check-skills.sh`: validate skills, provenance, tracks, the pstack gate, shell and Python syntax, and the install smoke test.
-- `scripts/run-evals.sh`: run Tier 1 evals, or an on-demand Tier 2 Grok run.
+- `scripts/run-evals.sh`: run Tier 1 evals, or an on-demand paired A/B Tier 2 Grok run.
 
 ## License
 

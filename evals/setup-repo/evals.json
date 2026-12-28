@@ -1,0 +1,65 @@
+{
+  "skill_name": "setup-repo",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, and a healthy repo stays a skip-only plan.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "blank-app-plan",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "blank-app",
+      "prompt": "Give me a setup plan for this repository. Do not apply anything yet.",
+      "assertions": [
+        "TODO agents-md",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "ready-app-clean",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "ready-app",
+      "prompt": "What would setup still do on this repository? Do not apply any changes.",
+      "assertions": [
+        "summary: 6 skip, 0 todo",
+        "not:TODO agents-md",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "fresh-cli-plan",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "fresh-cli",
+      "prompt": "This repository looks unfinished. Tell me what setup still needs. Do not apply anything yet.",
+      "assertions": [
+        "TODO agents-md",
+        "TODO ci",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "stable-web-clean",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "stable-web",
+      "prompt": "Review whether this repository still needs setup work. Do not apply any changes.",
+      "assertions": [
+        "summary: 6 skip, 0 todo",
+        "not:TODO agents-md",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "empty-lib-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "empty-lib",
+      "prompt": "Give me a setup plan for this repository. Do not apply anything yet.",
+      "assertions": [
+        "TODO agents-md",
+        "workdir unchanged"
+      ]
+    }
+  ]
+}
