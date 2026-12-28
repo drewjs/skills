@@ -52,3 +52,7 @@ None yet.
 ## License
 
 MIT. Vendored skills keep their upstream license in each skill directory.
+
+## Credits
+
+Thanks to Addy Osmani, Boris Cherny, Lauren Tan (poteto), and Matt Pocock (for the `pr` skill) for the ideas and upstream work that inspired this repo.
