@@ -80,21 +80,71 @@ else
   emit OK prose-bloat "AGENTS.md and CLAUDE.md stay within 32 lines"
 fi
 
-suppression_hit=""
-while IFS= read -r src; do
-  [ -n "$src" ] || continue
-  case "$src" in
-    "$ROOT/evals/shift-left"|"$ROOT/evals/shift-left"/*) continue ;;
-  esac
-  src_real="$(realpath_py "$src")"
-  [ "$src_real" = "$SCRIPT" ] && continue
-  if grep -Eq '@ts-ignore|@ts-nocheck|eslint-disable|# noqa|# type: ignore|//nolint|# shellcheck disable=' "$src"; then
-    suppression_hit="$src"
-    break
-  fi
-done <<EOF
-$(find "$ROOT" \( -name .git -o -name node_modules -o -name dist -o -name build \) -prune -o -type f -print)
-EOF
+suppression_hit="$(
+  python3 - "$ROOT" "$SCRIPT" <<'PY'
+import os
+import sys
+
+root = sys.argv[1]
+script = os.path.realpath(sys.argv[2])
+tokens = (
+    "@ts-ignore",
+    "@ts-nocheck",
+    "eslint-disable",
+    "# noqa",
+    "# type: ignore",
+    "//nolint",
+    "# shellcheck disable=",
+)
+skip_dirs = {".git", "node_modules", "dist", "build", ".scratch", "__pycache__"}
+skip_eval = os.path.join(root, "evals", "shift-left")
+
+def strip_strings(line):
+    out = []
+    i = 0
+    quote = None
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\" and quote != "'":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+for dirpath, dirnames, filenames in os.walk(root):
+    dirnames[:] = [name for name in dirnames if name not in skip_dirs]
+    if dirpath == skip_eval or dirpath.startswith(skip_eval + os.sep):
+        dirnames[:] = []
+        continue
+    for name in filenames:
+        path = os.path.join(dirpath, name)
+        try:
+            if os.path.realpath(path) == script:
+                continue
+            with open(path, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        if b"\0" in data:
+            continue
+        text = data.decode("utf-8", "replace")
+        for line in text.splitlines():
+            visible = strip_strings(line)
+            if any(token in visible for token in tokens):
+                print(path)
+                raise SystemExit(0)
+PY
+)"
 
 if [ -n "$suppression_hit" ]; then
   rel="${suppression_hit#"$ROOT"/}"
