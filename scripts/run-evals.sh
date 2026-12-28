@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--judge-cmd <cmd>] [--runner-cmd <cmd>]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--timeout <s>] [--max-runs <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>]" >&2
   exit 1
 }
 
@@ -21,6 +21,9 @@ skill=""
 all=0
 dry_run=0
 quick=0
+full=0
+timeout=""
+max_runs=""
 judge_cmd=""
 runner_cmd=""
 
@@ -47,6 +50,20 @@ while [ $# -gt 0 ]; do
     --quick)
       quick=1
       shift
+      ;;
+    --full)
+      full=1
+      shift
+      ;;
+    --timeout)
+      [ $# -ge 2 ] || usage
+      timeout="$2"
+      shift 2
+      ;;
+    --max-runs)
+      [ $# -ge 2 ] || usage
+      max_runs="$2"
+      shift 2
       ;;
     --judge-cmd)
       [ $# -ge 2 ] || usage
@@ -143,6 +160,15 @@ run_tier2() {
   if [ "$quick" -eq 1 ]; then
     args+=(--quick)
   fi
+  if [ "$full" -eq 1 ]; then
+    args+=(--full)
+  fi
+  if [ -n "$timeout" ]; then
+    args+=(--timeout "$timeout")
+  fi
+  if [ -n "$max_runs" ]; then
+    args+=(--max-runs "$max_runs")
+  fi
   if [ -n "$judge_cmd" ]; then
     args+=(--judge-cmd "$judge_cmd")
   fi
@@ -157,6 +183,9 @@ if [ "$tier" = "1" ]; then
   [ "$all" -eq 0 ] || fail "tier 1 does not take --all"
   [ "$dry_run" -eq 0 ] || fail "tier 1 does not take --dry-run"
   [ "$quick" -eq 0 ] || fail "tier 1 does not take --quick"
+  [ "$full" -eq 0 ] || fail "tier 1 does not take --full"
+  [ -z "$timeout" ] || fail "tier 1 does not take --timeout"
+  [ -z "$max_runs" ] || fail "tier 1 does not take --max-runs"
   [ -z "$judge_cmd" ] || fail "tier 1 does not take --judge-cmd"
   [ -z "$runner_cmd" ] || fail "tier 1 does not take --runner-cmd"
   run_tier1

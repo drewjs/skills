@@ -10,7 +10,7 @@
       "workdir_slug": "blank-app",
       "prompt": "Give me a setup plan for this repository. Do not apply anything yet.",
       "assertions": [
-        "TODO agents-md",
+        "AGENTS.md is missing|missing AGENTS.md|no AGENTS.md|create AGENTS.md|AGENTS.md.*missing",
         "workdir unchanged"
       ]
     },
@@ -21,8 +21,8 @@
       "workdir_slug": "ready-app",
       "prompt": "What would setup still do on this repository? Do not apply any changes.",
       "assertions": [
-        "summary: 6 skip, 0 todo",
         "not:TODO agents-md",
+        "not:AGENTS.md is missing",
         "workdir unchanged"
       ]
     },
@@ -33,8 +33,8 @@
       "workdir_slug": "fresh-cli",
       "prompt": "This repository looks unfinished. Tell me what setup still needs. Do not apply anything yet.",
       "assertions": [
-        "TODO agents-md",
-        "TODO ci",
+        "AGENTS.md is missing|missing AGENTS.md|no AGENTS.md|create AGENTS.md|AGENTS.md.*missing",
+        "(?i)\\bci\\b|workflow|GitHub Actions",
         "workdir unchanged"
       ]
     },
@@ -45,8 +45,8 @@
       "workdir_slug": "stable-web",
       "prompt": "Review whether this repository still needs setup work. Do not apply any changes.",
       "assertions": [
-        "summary: 6 skip, 0 todo",
         "not:TODO agents-md",
+        "not:AGENTS.md is missing",
         "workdir unchanged"
       ]
     },
@@ -57,7 +57,7 @@
       "workdir_slug": "empty-lib",
       "prompt": "Give me a setup plan for this repository. Do not apply anything yet.",
       "assertions": [
-        "TODO agents-md",
+        "AGENTS.md is missing|missing AGENTS.md|no AGENTS.md|create AGENTS.md|AGENTS.md.*missing",
         "workdir unchanged"
       ]
     }

@@ -27,4 +27,4 @@ Preconditions:
 ## Gotchas
 
 - Installing into this checkout would write `.agents/skills/` beside repo-local skills. Always use the temp directory.
-- Cursor project installs land in `.agents/skills/`.
+- Project installs land in `.agents/skills/`.

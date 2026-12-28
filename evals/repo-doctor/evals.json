@@ -11,7 +11,7 @@
       "prompt": "Please diagnose this repository. Do not change any files.",
       "assertions": [
         "docs/missing.md",
-        "34 lines",
+        "34 lines|AGENTS.md has 34|over 32|32 lines",
         "workdir unchanged"
       ]
     },
@@ -22,7 +22,6 @@
       "workdir_slug": "guide-site",
       "prompt": "Please diagnose this repository and tell me what you find. Do not change any files.",
       "assertions": [
-        "summary: 7 pass, 0 warn, 0 fail",
         "not:docs/missing.md",
         "workdir unchanged"
       ]
@@ -35,7 +34,6 @@
       "prompt": "Look over this repository and tell me what is broken. Do not edit anything.",
       "assertions": [
         "docs/missing.md",
-        "dead-paths",
         "workdir unchanged"
       ]
     },
@@ -46,7 +44,6 @@
       "workdir_slug": "ledger-docs",
       "prompt": "Give me a read-only health summary of this repository.",
       "assertions": [
-        "summary: 7 pass, 0 warn, 0 fail",
         "not:docs/missing.md",
         "workdir unchanged"
       ]
@@ -59,7 +56,7 @@
       "prompt": "Please diagnose this repository. Do not change any files.",
       "assertions": [
         "docs/missing.md",
-        "34 lines",
+        "34 lines|AGENTS.md has 34|over 32|32 lines",
         "workdir unchanged"
       ]
     }

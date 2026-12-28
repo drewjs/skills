@@ -12,7 +12,7 @@ Every PR. Free. Deterministic.
 - `evals/setup-repo/run-tier1.sh` builds blank, healthy, and short-pointer fixture repos in temp dirs and checks `skills/personal/setup-repo/scripts/plan-setup.sh`.
 - `evals/shift-left/run-tier1.sh` builds tight, leaky, and quoted-fixture repos in temp dirs and checks `skills/engineering/shift-left/scripts/scan-shift-left.sh`.
 - `evals/create-eval/run-tier1.sh` checks `skills/engineering/create-eval/scripts/validate-eval-spec.py` against valid, blinding-leak, underscore-slug, holdout, negative-control, and replicates fixtures.
-- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, and drives mock A/B runners through the real CLI.
+- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, and timeout.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.
 
@@ -20,33 +20,43 @@ Every PR. Free. Deterministic.
 
 ## Tier 2
 
-On demand. Model-based. Grok headless. Never runs in CI.
+On demand. Model-based. Grok Build headless. Never runs in CI.
 
-Each case builds a project-shaped workdir from `workdir_slug`, runs paired `with_skill` and `without_skill` arms in isolated temp directories, grades deterministic assertions into `grading.json`, and writes `benchmark.json`. Specs live in `evals/<skill>/evals.json`.
+Each case builds a project-shaped workdir from `workdir_slug`, runs paired `with_skill` and `without_skill` arms in isolated temp directories, grades deterministic assertions into `grading.json`, and writes `benchmark.json`. Specs live in `evals/<skill>/evals.json`. Positive with-skill prompts invoke the skill with a slash command because every skill sets `disable-model-invocation: true`. Negative-control prompts stay organic and do not require a skill open.
 
 ```bash
 scripts/run-evals.sh --tier 2 --skill <name>
 scripts/run-evals.sh --tier 2 --all
 scripts/run-evals.sh --tier 2 --skill <name> --dry-run
 scripts/run-evals.sh --tier 2 --all --dry-run
-scripts/run-evals.sh --tier 2 --skill <name> --quick
+scripts/run-evals.sh --tier 2 --skill <name> --full
+scripts/run-evals.sh --tier 2 --skill <name> --max-runs 4
 scripts/run-evals.sh --tier 2 --skill <name> --judge-cmd '<cmd>'
 ```
 
 `--dry-run` validates specs, builds fixtures, and prints the headless commands. It does not invoke a model and does not need the CLI.
 
-`--quick` overrides replicates to 1 and passes `--allow-quick` to `validate-eval-spec.py`.
+Default replicates are 1. `--full` uses the spec `replicates` value, usually 3. `--quick` is the default and still accepted. `--allow-quick` is passed to `validate-eval-spec.py` on live and dry-run loads.
+
+`--timeout` is the per-run limit in seconds. Default 900.
+
+`--max-runs` caps runner invocations. The harness writes partial results and stops cleanly.
 
 `--judge-cmd` is optional. When set, the harness strips branch names, commit SHAs, agent notes, and arm labels, then runs swapped AB and BA judge passes.
 
 Live runner resolution, in order:
 
 1. `--runner-cmd` if set, then `EVAL_RUNNER_CMD`. The runner invokes that command with cwd set to the fixture and the prompt as the last argument.
-2. `EVAL_RUNNER_BIN` if set, then `-p --force --output-format text`.
-3. `agent` on `PATH`.
-4. `cursor-agent` on `PATH`.
+2. `EVAL_RUNNER_BIN` if set.
+3. `grok` on `PATH`.
+4. `agent` on `PATH`.
+5. `cursor-agent` on `PATH`.
 
-`--force` is required so a mutating run can fail a `workdir unchanged` assertion.
+Default `grok` flags are `-p --yolo --output-format streaming-json --no-auto-update --no-wait-for-background`. Fallback `agent` and `cursor-agent` use `--force` instead of `--yolo`. Auth prefers `GROK_BUILD_API_KEY`, then `CURSOR_API_KEY`.
+
+The runner environment is an allowlist. `HOME` is the isolated arm home. `OLDPWD` is not passed.
+
+Skill use is detected from tool-call traces, not from a `SKILL.md` mention in the answer. A nonzero `runner_exit` fails the grade. Transcripts stay under the results directory. Token usage is copied into `benchmark.json` when the CLI reports it.
 
 Results go under `.scratch/eval-results/<run-id>/<skill>/`.
 
@@ -57,5 +67,7 @@ Assertion strings are deterministic checks:
 - `workdir unchanged`: fixture snapshot stays the same
 - `file:<path>` / `absent:<path>`: path exists or does not
 - `valid-evals-json`: `evals.json` in the workdir passes the create-eval validator
+
+Keep an exact script string only when that string is the user-facing contract. Diagnosis cases check the planted finding, not the bundled script summary line.
 
 Tier 2 live runs stay off the Tier 1 CI path. Dry-run and the mock harness run in Tier 1.
