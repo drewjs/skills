@@ -52,3 +52,7 @@ None yet.
 ## License
 
 MIT. Vendored skills keep their upstream license in each skill directory.
+
+## Credits
+
+Thanks to [Addy Osmani](https://x.com/addyosmani), [Boris Cherny](https://x.com/bcherny), [Lauren Tan (poteto)](https://x.com/poteto) ([pstack](https://github.com/cursor/plugins/tree/main/pstack)), and [Matt Pocock](https://x.com/mattpocockuk) ([skills](https://github.com/mattpocock/skills), vendored `pr` skill) for the ideas and upstream work that inspired this repo.

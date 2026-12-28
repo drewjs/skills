@@ -8,7 +8,7 @@ metadata:
 
 # new-skill
 
-1. Locate Matt Pocock's `writing-great-skills` reference and read it first. Apply its principles throughout. Find it with:
+1. Locate the `writing-great-skills` reference and read it first. Apply its principles throughout. Find it with:
 
    ```
    for p in ~/.claude/skills/writing-great-skills/SKILL.md ~/.agents/skills/writing-great-skills/SKILL.md; do [ -f "$p" ] && echo "$p"; done; /usr/bin/find "$HOME/.claude/plugins" -path '*/skills/*/writing-great-skills/SKILL.md' -print 2>/dev/null
@@ -51,6 +51,3 @@ Fallback conventions when `writing-great-skills` isn't found:
 - `name:` in frontmatter equals the directory name, kebab-case.
 - One `SKILL.md` per skill unless more files are explicitly requested.
 - New skills start in `skills/experimental/` with `metadata.internal: true`. Promotion is manual and deliberate.
-
-Builds on Matt Pocock's
-[`writing-great-skills`](https://github.com/mattpocock/skills/blob/main/skills/productivity/writing-great-skills/SKILL.md) (MIT).
