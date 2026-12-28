@@ -22,6 +22,7 @@ npx skills add drewjs/skills --skill <name> -g
 
 - [`pr`](skills/engineering/pr/SKILL.md): write a PR body.
 - [`shift-left`](skills/engineering/shift-left/SKILL.md): run a structured engineering retro and propose earlier deterministic checks.
+- [`create-eval`](skills/engineering/create-eval/SKILL.md): build a blinded skill eval with a control arm, holdout split, and negative-control task.
 
 ### Model-invoked
 
@@ -41,7 +42,7 @@ None yet.
 ## Development
 
 - `.agents/skills/new-skill/`: scaffold a new experimental skill.
-- `.agents/skills/pr/` and `.agents/skills/shift-left/`: repo-local entry points for the public skills.
+- `.agents/skills/pr/`, `.agents/skills/shift-left/`, and `.agents/skills/create-eval/`: repo-local entry points for the public skills.
 - `.agents/skills/verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.

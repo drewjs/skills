@@ -11,6 +11,7 @@ Every PR. Free. Deterministic.
 - `evals/repo-doctor/run-tier1.sh` builds healthy and drifting fixture repos in temp dirs and checks `skills/personal/repo-doctor/scripts/audit-repo.sh`.
 - `evals/setup-repo/run-tier1.sh` builds blank, healthy, and short-pointer fixture repos in temp dirs and checks `skills/personal/setup-repo/scripts/plan-setup.sh`.
 - `evals/shift-left/run-tier1.sh` builds tight, leaky, and quoted-fixture repos in temp dirs and checks `skills/engineering/shift-left/scripts/scan-shift-left.sh`.
+- `evals/create-eval/run-tier1.sh` checks `skills/engineering/create-eval/scripts/validate-eval-spec.py` against valid, blinding-leak, holdout, negative-control, and replicates fixtures.
 - `evals/tier2-harness/run-tier1.sh` validates every `evals/*/tier2.json`, runs Tier 2 dry-run, and drives mock runners through the real CLI.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.

@@ -29,11 +29,13 @@ It is read-only. It fails unless:
 - `sources.json` is valid JSON
 - `skills/engineering/pr/SKILL.md` exists
 - `skills/engineering/shift-left/SKILL.md` exists
+- `skills/engineering/create-eval/SKILL.md` exists
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
 - `.agents/skills/shift-left/SKILL.md` resolves to the public shift-left skill
+- `.agents/skills/create-eval/SKILL.md` resolves to the public create-eval skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
-- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
+- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
 - `evals/repo-doctor/tier2.json`, `evals/setup-repo/tier2.json`, and `evals/shift-left/tier2.json` exist
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
