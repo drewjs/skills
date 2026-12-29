@@ -19,7 +19,8 @@ Return one short checked recommendation. Do not plan the work. Do not implement 
 5. Compare the tree to the snapshot, including content, file modes, and untracked files. Restore anything probes changed. If restore is impossible, say so in Evidence. Do not install packages or use the network unless the user asks.
 6. Set confidence from the evidence. Use `high` when direct probes agree with the docs and the code. Use `medium` when docs and code conflict, or a probe is indirect. Use `low` when no probe ran. A flag that works is not evidence that the flag is used.
 7. Name a concrete next command that is not already in Evidence, unless confidence is `high`. `none` is allowed only with `high`.
-8. Print one note. Write a file only when the user asks. Keep the note at or under 25 lines. Use this shape:
+8. When the idea removes or changes something that works and probes show no benefit, recommend `reject` and put the remaining unknown, such as external callers, in Next probe. Use `needs-more` only when probes cannot tell whether the idea helps. Keep any prose verdict and Recommendation the same.
+9. Print one note. Write a file only when the user asks. Keep the note at or under 25 lines. Use this shape:
 
    ```markdown
    # Research
@@ -43,7 +44,7 @@ Return one short checked recommendation. Do not plan the work. Do not implement 
    <next-command or none>
    ```
 
-9. Resolve this skill directory. A public install lives under `.agents/skills/empirical-research/`. Run the bundled checker by a path relative to that directory:
+10. Resolve this skill directory. A public install lives under `.agents/skills/empirical-research/`. Run the bundled checker by a path relative to that directory:
 
    `scripts/check-note.py <note> <target> <baseline>`
 

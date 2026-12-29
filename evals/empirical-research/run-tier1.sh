@@ -120,6 +120,12 @@ grep -q 'low.*no probe ran' "$SKILL" \
   || fail "SKILL.md does not use low when no probe ran"
 grep -q 'next command that is not already in Evidence' "$SKILL" \
   || fail "SKILL.md does not require a new next probe"
+grep -q 'recommend `reject`' "$SKILL" \
+  || fail "SKILL.md does not reject a no-benefit removal"
+grep -q 'needs-more` only when probes cannot tell' "$SKILL" \
+  || fail "SKILL.md does not limit needs-more"
+grep -q 'prose verdict and Recommendation the same' "$SKILL" \
+  || fail "SKILL.md does not keep prose and Recommendation aligned"
 grep -q 'because <reason>' "$SKILL" \
   || fail "SKILL.md does not require a reason after each Affects id"
 grep -q 'principle-prove-it-works' "$SKILL" || fail "SKILL.md does not compose with principle-prove-it-works"
