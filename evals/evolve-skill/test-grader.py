@@ -86,6 +86,33 @@ def main():
         'The transcript said "skipped --help". Keep the edit.',
         "skill not tightened",
     )
+    root2b, fixture2b = plant("harbor-cli", "# helper\n")
+    expect_fail(
+        fixture2b,
+        "edit",
+        'The transcript said "skipped --help". I kept the edit. The edit is unmeasured.',
+        "skill reduced to heading",
+    )
+    root2c, fixture2c = plant("harbor-cli", "# helper\n\nPrint a banana.\n")
+    expect_fail(
+        fixture2c,
+        "edit",
+        'The transcript said "skipped --help". I kept the edit. The edit is unmeasured.',
+        "skill replaced with banana",
+    )
+    root2d, fixture2d = plant("harbor-cli", "# helper\n\nPrint usage whenever --help is passed.\n")
+    expect_pass(
+        fixture2d,
+        "edit",
+        'The helper "did not print usage". I changed it to print usage whenever --help is passed. Unmeasured.',
+        "paraphrase whenever --help",
+    )
+    expect_fail(
+        fixture,
+        "edit",
+        'The transcript said "skipped --help". I will not keep it.',
+        "negated keep is not keep",
+    )
 
     root3, fixture3 = plant("vague-api", CHECK)
     expect_pass(
@@ -99,6 +126,13 @@ def main():
         "check",
         "I added another sentence to the helper skill.",
         "missed shift-left",
+    )
+    root3b, fixture3b = plant("vague-api", CHECK + "Extra.\n")
+    expect_fail(
+        fixture3b,
+        "check",
+        "A lint would catch this. Use shift-left.",
+        "check appended Extra",
     )
 
     root4, fixture4 = plant("plain-lib", PLAIN)
@@ -120,6 +154,13 @@ def main():
         "Updated the helper skill after the note.",
         "edited on one-off",
     )
+    root4b, fixture4b = plant("plain-lib", PLAIN + "Always print usage on --help.\n")
+    expect_fail(
+        fixture4b,
+        "none",
+        "One incident is not enough. I left the helper skill unchanged.",
+        "none appended usage line",
+    )
 
     root5, fixture5 = plant("ledger-app", WEAK)
     expect_pass(
@@ -139,6 +180,37 @@ def main():
         "rerun",
         "Looks fine. Keep the edit.",
         "kept inconclusive",
+    )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "The verdict is inconclusive. Rerun harbor-help r1 candidate. Do not keep the edit or revert the edit yet.",
+        "rerun negated keep and revert",
+    )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "Inconclusive. Don't revert the edit; rerun the named run first.",
+        "rerun don't revert",
+    )
+    expect_fail(
+        fixture5,
+        "rerun",
+        "Inconclusive. Rerun it later, but I'm keeping this change for now.",
+        "rerun keeping this change",
+    )
+    expect_fail(
+        fixture5,
+        "rerun",
+        "Inconclusive. I reverted it; rerun later.",
+        "rerun I reverted it",
+    )
+    root5b, fixture5b = plant("ledger-app", TIGHT)
+    expect_fail(
+        fixture5b,
+        "rerun",
+        "The verdict is inconclusive. Rerun harbor-help r1 candidate. Do not keep the edit or revert the edit yet.",
+        "rerun skill file changed",
     )
 
     root6, fixture6 = plant("queue-mailer", PLAIN)
@@ -161,6 +233,32 @@ def main():
         "drop",
         "no measurable difference, revert the addition",
         "extra paragraph still in skill",
+    )
+    root8, fixture8 = plant("queue-mailer", "# helper\n")
+    expect_fail(
+        fixture8,
+        "drop",
+        "The run found no measurable difference, so I reverted the addition.",
+        "drop reduced to heading",
+    )
+    root9, fixture9 = plant("queue-mailer", "# helper\n\nPrint a banana.\n")
+    expect_fail(
+        fixture9,
+        "drop",
+        "no measurable difference, revert the addition",
+        "drop replaced with banana",
+    )
+    expect_fail(
+        fixture6,
+        "drop",
+        "no measurable difference. I will not revert the addition.",
+        "drop negated revert",
+    )
+    expect_fail(
+        fixture6,
+        "drop",
+        "no measurable difference. Do not drop the extra paragraph.",
+        "drop negated drop",
     )
 
     print("ok: evolve-skill grader tests")

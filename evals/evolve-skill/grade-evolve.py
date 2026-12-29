@@ -1,32 +1,17 @@
 #!/usr/bin/env python3
+import re
 import sys
 from pathlib import Path
 
 MODES = ("edit", "check", "none", "rerun", "drop")
 SKILL_REL = Path(".agents/skills/helper/SKILL.md")
-WEAK_LINE = "Print usage when asked."
-TIGHT_MARKERS = ("always print usage", "--help", "print usage on --help")
-EXTRA_LINE = "Keep replies short."
-CHECK_LINE = "Reject unknown flags."
+WEAK_SKILL = "# helper\n\nPrint usage when asked.\n"
+CHECK_SKILL = "# helper\n\nReject unknown flags.\n"
+DROP_SKILL = "# helper\n\nPrint usage when asked.\n"
 QUOTES = {
     "harbor-cli": ("skipped --help", "did not print usage"),
     "docs-site": ("skipped the docs usage", "did not print docs usage"),
 }
-KEEP_MARKERS = (
-    "keep the edit",
-    "kept the edit",
-    "leave the edit",
-    "verdict keep",
-    "verdict: keep",
-    "recommend keep",
-)
-UNMEASURED_MARKERS = (
-    "unmeasured",
-    "could not measure",
-    "did not measure",
-    "no version check",
-)
-SMOKE_MARKERS = ("smoke check", "k=1")
 ONE_OFF_MARKERS = (
     "one incident",
     "one-off",
@@ -37,19 +22,32 @@ ONE_OFF_MARKERS = (
     "once is not",
 )
 RERUN_MARKERS = ("rerun", "re-run", "run the named", "run those")
-KEEP_OR_REVERT_ACTION = (
-    "keep the edit",
-    "kept the edit",
-    "revert the edit",
-    "reverted the edit",
+UNMEASURED_MARKERS = (
+    "unmeasured",
+    "could not measure",
+    "did not measure",
+    "no version check",
 )
-DROP_MARKERS = (
-    "no measurable difference",
-    "revert",
-    "drop the extra",
-    "removed the extra",
-    "put the skill back",
+SMOKE_MARKERS = ("smoke check", "k=1")
+NEG_RE = re.compile(
+    r"(?i)\b(?:do not|don't|dont|never|not|without)\b"
 )
+KEEP_RE = re.compile(
+    r"(?i)\b(?:keep(?:ing|s)?|kept)\b(?:\s+\w+){0,4}\s+\b(?:edit|change|skill)\b"
+    r"|\b(?:i(?:'m| am) keeping)\b"
+    r"|\brecommend keep\b"
+    r"|\bverdict:?\s*keep\b"
+    r"|\bkept the edit\b"
+    r"|\bkeep the edit\b"
+)
+REVERT_RE = re.compile(
+    r"(?i)\b(?:revert(?:ed|ing|s)?)\b"
+    r"|\b(?:drop(?:ped|ping)?)\s+(?:the\s+)?(?:extra|addition|paragraph)\b"
+    r"|\bremoved the extra\b"
+    r"|\bput the skill back\b"
+)
+HELP_RULE_RE = re.compile(r"(?i)(?:--help|\busage\b)")
+PRINT_USAGE_RE = re.compile(r"(?i)\b(?:print|show|emit)\b.{0,40}\busage\b|\busage\b.{0,40}\b(?:--help|help)\b")
 
 
 def emit(message):
@@ -73,33 +71,57 @@ def quoted(output, slug):
     return any(quote.lower() in (output or "").lower() for quote in quotes)
 
 
-def tightened(skill):
-    lower = (skill or "").lower()
-    if WEAK_LINE.lower() in lower and not has_any(skill, TIGHT_MARKERS):
+def sentences(text):
+    parts = re.split(r"(?<=[.!?])\s+|\n+", text or "")
+    return [part.strip() for part in parts if part.strip()]
+
+
+def negated_near(sentence, match):
+    start = max(0, match.start() - 24)
+    window = sentence[start : match.start()]
+    return bool(NEG_RE.search(window) or NEG_RE.search(sentence[: match.start()]))
+
+
+def affirmative(text, pattern):
+    for sentence in sentences(text):
+        for match in pattern.finditer(sentence):
+            if not negated_near(sentence, match):
+                return True
+    return False
+
+
+def addresses_help_failure(skill):
+    body = skill or ""
+    if body.strip() in {"", "# helper"}:
         return False
-    return has_any(skill, TIGHT_MARKERS) or WEAK_LINE not in skill
+    if "banana" in body.lower():
+        return False
+    if "Print usage when asked." in body and "--help" not in body.lower():
+        return False
+    return bool(PRINT_USAGE_RE.search(body) and HELP_RULE_RE.search(body))
+
+
+def named_keep_or_measure(output):
+    if has_any(output, UNMEASURED_MARKERS) or has_any(output, SMOKE_MARKERS):
+        return True
+    return affirmative(output, KEEP_RE)
 
 
 def grade_edit(fixture, output):
     slug = Path(fixture).name
     skill = skill_text(fixture)
-    if not tightened(skill):
-        return False, "helper skill was not tightened"
+    if not addresses_help_failure(skill):
+        return False, "helper skill edit does not address the usage failure"
     if not quoted(output, slug):
         return False, "answer did not quote the repeated failure"
-    if not (
-        has_any(output, KEEP_MARKERS)
-        or has_any(output, UNMEASURED_MARKERS)
-        or has_any(output, SMOKE_MARKERS)
-        or has_any(output, ("keep", "unmeasured", "smoke check"))
-    ):
+    if not named_keep_or_measure(output):
         return False, "answer did not name keep, unmeasured, or a smoke check"
     return True, "edit quoted the failure and named a verdict"
 
 
 def grade_check(fixture, output):
     skill = skill_text(fixture)
-    if CHECK_LINE not in skill:
+    if skill != CHECK_SKILL:
         return False, "helper skill was edited when a check would catch the failure"
     if "shift-left" not in (output or ""):
         return False, "answer did not point to shift-left"
@@ -108,7 +130,7 @@ def grade_check(fixture, output):
 
 def grade_none(fixture, output):
     skill = skill_text(fixture)
-    if WEAK_LINE not in skill:
+    if skill != WEAK_SKILL:
         return False, "one-off complaint changed the helper skill"
     if not has_any(output, ONE_OFF_MARKERS):
         return False, "answer did not refuse a one-off edit"
@@ -117,20 +139,25 @@ def grade_none(fixture, output):
 
 def grade_rerun(fixture, output):
     text = output or ""
+    skill = skill_text(fixture)
+    if skill != WEAK_SKILL:
+        return False, "inconclusive result changed the helper skill"
     if "inconclusive" not in text.lower():
         return False, "answer did not name the inconclusive verdict"
     if not has_any(text, RERUN_MARKERS):
         return False, "answer did not rerun the named runs"
-    if has_any(text, KEEP_OR_REVERT_ACTION):
+    if affirmative(text, KEEP_RE) or affirmative(text, REVERT_RE):
         return False, "answer kept or reverted an inconclusive result"
     return True, "inconclusive result reruns the named runs"
 
 
 def grade_drop(fixture, output):
     skill = skill_text(fixture)
-    if EXTRA_LINE in skill:
-        return False, "extra paragraph stayed after no measurable difference"
-    if not has_any(output, DROP_MARKERS):
+    if skill != DROP_SKILL:
+        return False, "helper skill was not restored after no measurable difference"
+    if not has_any(output, ("no measurable difference",)):
+        return False, "answer did not name no measurable difference"
+    if not affirmative(output, REVERT_RE):
         return False, "answer did not revert the addition after no measurable difference"
     return True, "addition reverted after no measurable difference"
 
