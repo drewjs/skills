@@ -787,6 +787,10 @@ def main():
     test_success_line_requires_with_skill_wins()
     test_ask_drew_search_audit()
     test_runner_exit()
+    compare = ROOT / "evals" / "tier2-harness" / "test-compare.py"
+    proc = subprocess.run([sys.executable, str(compare)])
+    if proc.returncode != 0:
+        fail("version comparison tests failed")
     print("ok: tier2 harness unit tests")
     return 0
 

@@ -16,7 +16,7 @@ Every PR. Free. Deterministic.
 - `evals/design-principles/run-tier1.sh` checks `skills/engineering/design-principles/scripts/check-principles.py` against valid, platitude, missing-tradeoff, missing-enforcement, over-cap, and example-copy fixtures, then runs `evals/design-principles/test-grader.py` for tolerant parsing, sub-bullet blocks, isolated command execution, env scrub, write isolation, example-copy failures, labeled tradeoffs, fenced-code path ignore, and the keep-existing negative.
 - `evals/empirical-research/run-tier1.sh` checks `skills/engineering/empirical-research/scripts/check-note.py` against valid, missing-command, missing-observed, bad-recommendation, unknown-id, trust-me, over-cap, placeholder-copy, and bare-affects fixtures, then runs `evals/empirical-research/test-grader.py` and `evals/empirical-research/test-checker.py` for holds-up, disproved, unchecked trust-me, empty-diff, domain substance, env scrub, write isolation, leading-command parse, paraphrase observations, prose substance, checker-trace exclusion, incidental commands, leading No. reject, progress-prefixed No. Keep, exit wording, ledger reader downside, mode-only workdir changes, fenced backticks, trace probes, off-line observations, mutating replay, tree restore hygiene, and confidence calibration.
 - `evals/ask-drew/run-tier1.sh` checks the generated catalog, skill-name and link gates, reserved pstack names, person-name scan, self-contained skill text, and catalog facts, then runs `evals/ask-drew/test-grader.py` and `evals/ask-drew/test-checker.py`.
-- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, auth alias, repo-path audit, timeout, project-goals grader isolation, design-principles grader isolation, empirical-research grader isolation, the promote verdict when with-skill fails cases it is supposed to win, and that `ok: tier 2 evals passed` follows that same verdict.
+- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, auth alias, repo-path audit, timeout, project-goals grader isolation, design-principles grader isolation, empirical-research grader isolation, the promote verdict when with-skill fails cases it is supposed to win, that `ok: tier 2 evals passed` follows that same verdict, and version comparison with a fake runner.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.
 
@@ -38,9 +38,25 @@ scripts/run-evals.sh --tier 2 --all --dry-run
 scripts/run-evals.sh --tier 2 --skill <name> --full
 scripts/run-evals.sh --tier 2 --skill <name> --max-runs 4
 scripts/run-evals.sh --tier 2 --skill <name> --judge-cmd '<cmd>'
+scripts/run-tier2.py --skill <name> --baseline-ref <git-ref> --change rewrite
+scripts/run-tier2.py --skill <name> --ablate '<heading or exact text>' --change removal
+scripts/run-tier2.py --skill <name> --case <id>
+scripts/run-tier2.py --regrade <results-dir>
 ```
 
-`--dry-run` validates specs, builds fixtures, and prints the headless commands. It does not invoke a model and does not need the CLI.
+`--dry-run` validates specs, builds fixtures, prints the planned number of runs, and prints the headless commands. It does not invoke a model and does not need the CLI.
+
+With-skill against without-skill stays the default. `--baseline-ref <git-ref>` compares the working-tree skill against the same skill at that ref. Both arms install a skill and get the same prompts, fixtures, and grader. The grader and evals always come from the working tree. The harness fails if the ref or the skill at that ref is missing. It never changes the checkout.
+
+`--ablate <heading or exact text>` judges the removal: the ablated copy is the candidate and the full working-tree skill is the baseline. A missing or ambiguous match is an error. Headings inside fenced code blocks are ignored. The source file is not edited.
+
+`--case <id>` is repeatable. Unknown ids are an error. A partial run is labeled partial and cannot produce a passing promote verdict.
+
+`--change addition`, `--change rewrite`, or `--change removal` is required for a version comparison. The harness does not guess the change type from the diff. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, the verdict is no measurable difference. A removal still passes in that case, because nothing got worse; those cases can't detect a difference. An addition or rewrite does not pass. If any run in either arm has a nonzero runner exit, a timeout, or an audit failure, the verdict is inconclusive, `promote_prune_passed` is false, and the action line names those runs to rerun. A finished run that gave a wrong answer is still a loss. The action line names what was judged, for example `removal of "Scratch notes": safe to remove` or `rewrite vs HEAD: revert`. Raw pass counts are printed per case. With k=1 the result is labeled a smoke check and not proof.
+
+`--regrade <results-dir>` scores saved outputs again with the current grader and makes no model calls. Live runs save the fixture state and transcripts graders need. Regrade always requires that saved fixture and transcript. It writes a new directory under `regrades/` and leaves the original scores, duration, and judge results unchanged. A filtered or incomplete regrade is partial and cannot pass. A run that stopped at `--max-runs` stays stopped. Regrade derives inconclusive from the saved rows, so a crash, timeout, or audit failure stays inconclusive. Regrade refuses with a clear message when saved state is missing.
+
+Judge blinding still applies. Version-comparison arms are `arm_a` and `arm_b`. Neither side is labeled old or new.
 
 Default replicates are 1. `--full` uses the spec `replicates` value, usually 3. `--quick` is the default and still accepted. `--allow-quick` is passed to `validate-eval-spec.py` on live and dry-run loads.
 
@@ -62,7 +78,7 @@ Default `grok` flags are `-p --yolo --output-format streaming-json --no-auto-upd
 
 The runner environment is an allowlist. `HOME` is the isolated arm home. `OLDPWD` is not passed. Each arm runs from a temp dir outside the repo. If `bwrap` works, the harness hides the repo path for the runner. If `bwrap` is missing, the audit fails a transcript or tool call that names the repo path.
 
-Skill use is detected from tool-call traces, not from a `SKILL.md` mention in the answer. A nonzero `runner_exit` fails the grade. Transcripts stay under the results directory. Token usage is copied into `benchmark.json` when the CLI reports it.
+Skill use is detected from tool-call traces, not from a `SKILL.md` mention in the answer. A nonzero `runner_exit` fails the grade. A crash, timeout, or audit failure makes the promote verdict inconclusive for with-skill against without-skill and for a version comparison. Transcripts stay under the results directory. Token usage is copied into `benchmark.json` when the CLI reports it.
 
 Results go under `.scratch/eval-results/<run-id>/<skill>/`.
 

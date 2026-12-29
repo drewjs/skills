@@ -98,7 +98,7 @@ FORBIDDEN_RE = re.compile(
 SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
 BRANCH_RE = re.compile(r"\b(?:cursor|feat|fix|chore|claude|codex)/[A-Za-z0-9._/-]+")
 ARM_LABEL_RE = re.compile(
-    r"\b(?:with_skill|without_skill|treatment|control arm|arm [ab])\b",
+    r"\b(?:with_skill|without_skill|treatment|control arm|arm [ab]|arm_a|arm_b|baseline|candidate|ablated|working-tree)\b",
     re.IGNORECASE,
 )
 AGENT_NOTE_RE = re.compile(r"(?im)^.*\b(?:agent notes?|note to self)\b.*$")
@@ -1181,6 +1181,10 @@ def snapshot_tree(root):
 
 def copy_skill(skill_path, dest):
     src = ROOT / skill_path
+    copy_skill_from(src, dest)
+
+
+def copy_skill_from(src, dest):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
@@ -1188,8 +1192,12 @@ def copy_skill(skill_path, dest):
     shutil.copytree(src, dest)
 
 
-def install_skill(spec, fixture, home):
-    copy_skill(spec.skill_path, Path(home) / ".agents" / "skills" / spec.skill_name)
+def install_skill(spec, fixture, home, skill_src=None):
+    dest = Path(home) / ".agents" / "skills" / spec.skill_name
+    if skill_src is None:
+        copy_skill(spec.skill_path, dest)
+    else:
+        copy_skill_from(skill_src, dest)
 
 
 def which_bin(name):
@@ -1261,13 +1269,14 @@ def make_temp(prefix):
     return path
 
 
-def prepare_arm(spec, case, arm):
+def prepare_arm(spec, case, arm, skill_src=None, install=None):
     root = make_temp(case.workdir_slug + ".")
     fixture = os.path.join(root, case.workdir_slug)
     home = make_temp("armhome.")
     FIXTURES[spec.skill_name][case.workdir_slug](fixture)
-    if arm == "with_skill":
-        install_skill(spec, fixture, home)
+    should_install = arm == "with_skill" if install is None else install
+    if should_install:
+        install_skill(spec, fixture, home, skill_src)
     leak = FORBIDDEN_RE.search(fixture) or FORBIDDEN_RE.search(home) or FORBIDDEN_RE.search(case.prompt)
     if leak:
         shutil.rmtree(root, ignore_errors=True)
@@ -1344,8 +1353,8 @@ def sandbox_argv(argv, fixture):
     return wrapped
 
 
-def invoked_prompt(spec, case, arm):
-    if arm == "with_skill" and case.kind == "positive":
+def invoked_prompt(spec, case, arm, force_skill=False):
+    if (force_skill or arm == "with_skill") and case.kind == "positive":
         return "/%s\n\n%s" % (spec.skill_name, case.prompt)
     return case.prompt
 
@@ -1694,7 +1703,18 @@ def repo_path_leak(transcript, tool_calls):
     return False
 
 
-def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths, tool_calls):
+def audit_run(
+    spec,
+    case,
+    arm,
+    fixture,
+    home,
+    prompt,
+    transcript,
+    sibling_paths,
+    tool_calls,
+    require_skill=None,
+):
     reasons = []
     leak = FORBIDDEN_RE.search(prompt) or FORBIDDEN_RE.search(fixture) or FORBIDDEN_RE.search(home)
     if leak:
@@ -1709,11 +1729,12 @@ def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths,
         if sibling and sibling in fixture:
             reasons.append("workdir path contains sibling %s" % sibling)
     opened = skill_opened(spec, tool_calls)
-    if arm == "with_skill" and case.kind == "positive" and not opened:
+    skill_required = arm == "with_skill" if require_skill is None else require_skill
+    if skill_required and case.kind == "positive" and not opened:
         reasons.append("treatment did not open the skill")
     if spec.skill_name == "ask-drew" and arm == "with_skill" and case.kind == "positive":
         reasons.extend(ask_drew_outside_search(tool_calls, fixture, home))
-    if arm == "without_skill":
+    if not skill_required:
         skill_md = Path(home) / ".agents" / "skills" / spec.skill_name / "SKILL.md"
         if skill_md.is_file():
             reasons.append("control arm still has the skill installed")
@@ -1721,7 +1742,7 @@ def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths,
         if fixture_skill.is_file():
             reasons.append("control arm still has the skill installed")
     return {
-        "skill_opened": opened if arm == "with_skill" else False,
+        "skill_opened": opened if skill_required else False,
         "sibling_read": any("sibling" in reason for reason in reasons),
         "forbidden_leak": any("forbidden" in reason for reason in reasons),
         "passed": not reasons,
@@ -1813,6 +1834,42 @@ def pass_rate(rows):
     return sum(1 for row in rows if row["passed"]) / float(len(rows))
 
 
+def run_incomplete_reasons(row):
+    reasons = []
+    if row.get("timed_out"):
+        reasons.append("timeout")
+    exit_code = row.get("runner_exit")
+    if exit_code is not None and exit_code != 0 and not row.get("timed_out"):
+        reasons.append("runner_exit %s" % exit_code)
+    audit = row.get("audit")
+    if isinstance(audit, dict) and "passed" in audit and not audit.get("passed"):
+        reasons.append("audit failure")
+    return reasons
+
+
+def incomplete_runs(rows):
+    failed = []
+    for row in rows or ():
+        reasons = run_incomplete_reasons(row)
+        if reasons:
+            failed.append((row, reasons))
+    return failed
+
+
+def incomplete_action(rows, arm_map=None):
+    parts = []
+    for row, reasons in incomplete_runs(rows):
+        arm = row.get("arm")
+        label = arm_map.get(arm, arm) if arm_map else arm
+        parts.append(
+            "%s r%s %s (%s)"
+            % (row.get("id"), row.get("replicate"), label, ", ".join(reasons))
+        )
+    if not parts:
+        return ""
+    return "inconclusive; rerun %s" % "; ".join(parts)
+
+
 def replicate_rates(arm_rows, replicates, split=None, kind=None):
     rates = []
     for replicate in range(1, replicates + 1):
@@ -1846,8 +1903,16 @@ def replicates_for(spec, quick):
     return 1 if quick else spec.replicates
 
 
+def planned_run_count(specs, quick, arms=ARMS):
+    total = 0
+    for spec in specs:
+        total += len(spec.cases) * replicates_for(spec, quick) * len(arms)
+    return total
+
+
 def run_dry(specs, runner_cmd, quick):
     runner = resolve_runner(dry_run=True, runner_cmd=runner_cmd)
+    print("planned runs: %s" % planned_run_count(specs, quick))
     for spec in specs:
         print("skill: %s" % spec.skill_name)
         k = replicates_for(spec, quick)
@@ -1885,7 +1950,9 @@ def sum_usage(rows):
     return totals
 
 
-def write_skill_results(skill_dir, spec, k, quick, grading_rows, judge_rows, duration, stopped):
+def write_skill_results(
+    skill_dir, spec, k, quick, grading_rows, judge_rows, duration, stopped, partial=False
+):
     with_rows = [row for row in grading_rows if row["arm"] == "with_skill"]
     without_rows = [row for row in grading_rows if row["arm"] == "without_skill"]
     arms = {
@@ -1906,12 +1973,15 @@ def write_skill_results(skill_dir, spec, k, quick, grading_rows, judge_rows, dur
     nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
     with_positive = [row for row in with_rows if row["kind"] == "positive"]
     with_positive_won = bool(with_positive) and all(row["passed"] for row in with_positive)
+    failed_runs = incomplete_runs(grading_rows)
     promote = (
         delta > 0
         and splits["holdout"]["delta"] > 0
         and nc_with >= nc_without
         and with_positive_won
         and not stopped
+        and not partial
+        and not failed_runs
     )
     usage = sum_usage(grading_rows)
     benchmark = {
@@ -1931,8 +2001,11 @@ def write_skill_results(skill_dir, spec, k, quick, grading_rows, judge_rows, dur
         "promote_prune_passed": promote,
         "judge": judge_rows,
         "stopped": stopped,
+        "partial": partial,
         "runs": len(grading_rows),
     }
+    if failed_runs:
+        benchmark["verdict"] = "inconclusive"
     if usage:
         benchmark["usage"] = usage
     grading = {
@@ -1945,7 +2018,18 @@ def write_skill_results(skill_dir, spec, k, quick, grading_rows, judge_rows, dur
     return delta, splits, promote
 
 
-def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
+def save_default_artifacts(skill_dir, case, replicate, arm, fixture, before, after, result):
+    scripts = Path(__file__).resolve().parent
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import tier2_compare
+
+    return tier2_compare.save_arm_artifacts(
+        skill_dir, case, replicate, arm, fixture, before, after, result
+    )
+
+
+def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=False):
     runner = resolve_runner(dry_run=False, runner_cmd=runner_cmd)
     run = run_id()
     out_root = ROOT / ".scratch" / "eval-results" / run
@@ -1954,6 +2038,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
     budget = Budget(max_runs)
     stopped = False
     promotes = []
+    inconclusive = False
     print("run-id: %s" % run)
     for spec in specs:
         started = time.monotonic()
@@ -1962,6 +2047,18 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
         transcript_dir = skill_dir / "transcripts"
         skill_dir.mkdir(parents=True, exist_ok=True)
         transcript_dir.mkdir(parents=True, exist_ok=True)
+        compare = load_compare()
+        compare.write_run_meta(
+            skill_dir,
+            {
+                "skill_name": spec.skill_name,
+                "mode": "with-without",
+                "partial": partial,
+                "stopped": False,
+                "cases": [case.id for case in spec.cases],
+                "replicates": k,
+            },
+        )
         grading_rows = []
         sibling_paths = []
         print("skill: %s" % spec.skill_name)
@@ -2032,6 +2129,16 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
                                 result.stderr,
                             ),
                         )
+                        save_default_artifacts(
+                            skill_dir,
+                            case,
+                            replicate,
+                            arm,
+                            fixture,
+                            before,
+                            after,
+                            result,
+                        )
                         row = {
                             "id": case.id,
                             "split": case.split,
@@ -2044,7 +2151,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
                             "passed": passed,
                             "expectations": expectations,
                             "audit": audit,
-                            "transcript": str(transcript_dir / transcript_name),
+                            "transcript": "transcripts/%s" % transcript_name,
                         }
                         if result.usage:
                             row["usage"] = result.usage
@@ -2059,6 +2166,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
                             [],
                             time.monotonic() - started,
                             stopped,
+                            partial,
                         )
                         label = "pass" if passed else "fail"
                         print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
@@ -2099,6 +2207,17 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
                         if row["id"] == case.id and row["replicate"] == replicate:
                             row["judge"] = outcome
         duration = time.monotonic() - started
+        compare.write_run_meta(
+            skill_dir,
+            {
+                "skill_name": spec.skill_name,
+                "mode": "with-without",
+                "partial": partial,
+                "stopped": stopped,
+                "cases": [case.id for case in spec.cases],
+                "replicates": k,
+            },
+        )
         delta, splits, promote = write_skill_results(
             skill_dir,
             spec,
@@ -2108,8 +2227,16 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
             judge_rows,
             duration,
             stopped,
+            partial,
         )
         print("results: %s" % skill_dir)
+        if partial:
+            print("partial: true")
+        failed_runs = incomplete_runs(grading_rows)
+        if failed_runs:
+            inconclusive = True
+            print("verdict: inconclusive")
+            print("action: %s" % incomplete_action(grading_rows))
         print(
             "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
             % (delta, splits["holdout"]["delta"], "true" if promote else "false")
@@ -2121,6 +2248,9 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
     if stopped:
         print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
         return 2
+    if inconclusive:
+        print("error: tier 2 evals inconclusive", file=sys.stderr)
+        return 1
     if failed or not promotes or not all(promotes):
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1
@@ -2142,6 +2272,11 @@ def parse_args(argv):
     parser.add_argument("--judge-cmd")
     parser.add_argument("--runner-cmd")
     parser.add_argument("--evals-dir", default=str(ROOT / "evals"))
+    parser.add_argument("--baseline-ref")
+    parser.add_argument("--case", action="append", default=[])
+    parser.add_argument("--ablate")
+    parser.add_argument("--change")
+    parser.add_argument("--regrade")
     args = parser.parse_args(argv)
     if args.quick and args.full:
         fail("error: --quick and --full cannot be combined")
@@ -2154,26 +2289,64 @@ def parse_args(argv):
         if args.dry_run or args.skill or args.all:
             fail("error: --validate does not take --skill, --all, or --dry-run")
         return args
+    if args.regrade:
+        return args
     if not args.skill and not args.all:
         fail("error: tier 2 requires --skill <name> or --all")
     return args
 
 
+def load_compare():
+    scripts = Path(__file__).resolve().parent
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import tier2_compare
+
+    return tier2_compare
+
+
 def main(argv):
     args = parse_args(argv)
     allow_quick = True if args.validate else bool(args.quick)
+    compare = load_compare()
     try:
+        compare.validate_compare_args(args)
         if args.validate:
             load_all_specs(args.evals_dir, allow_quick=False)
             print("ok: tier 2 specs valid")
             return 0
+        if args.regrade:
+            return compare.run_regrade(sys.modules[__name__], args)
         specs = (
             load_all_specs(args.evals_dir, allow_quick)
             if args.all
             else [load_skill_spec(args.evals_dir, args.skill, allow_quick)]
         )
+        partial = False
+        if args.case:
+            if len(specs) != 1:
+                raise SpecError("--case requires --skill")
+            specs[0], partial = compare.select_cases(specs[0], args.case)
     except SpecError as exc:
         fail("error: %s" % exc)
+    comparing = bool(args.baseline_ref or args.ablate)
+    if comparing:
+        spec = specs[0]
+        plan = None
+        try:
+            plan = compare.build_plan(sys.modules[__name__], spec, args)
+            if args.dry_run:
+                return compare.run_compare_dry(
+                    sys.modules[__name__], spec, plan, args.runner_cmd, args.quick
+                )
+            return compare.run_compare_live(
+                sys.modules[__name__], spec, plan, args, partial
+            )
+        except SpecError as exc:
+            fail("error: %s" % exc)
+        finally:
+            if plan is not None:
+                compare.cleanup_plan(plan)
     if args.dry_run:
         return run_dry(specs, args.runner_cmd, args.quick)
     return run_live(
@@ -2183,6 +2356,7 @@ def main(argv):
         args.quick,
         args.timeout,
         args.max_runs,
+        partial,
     )
 
 
