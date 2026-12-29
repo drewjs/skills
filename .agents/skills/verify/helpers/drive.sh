@@ -10,7 +10,7 @@ fail() {
 }
 
 feature="${1:-}"
-[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills|install-personal-skill|agents-line-cap|pstack-collision|personal-track|run-evals-tier1>"
+[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills|install-personal-skill|agents-line-cap|reserved-collision|personal-track|run-evals-tier1>"
 
 run_id="${VERIFY_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 evidence_dir="$ROOT/.scratch/verify-evidence/$run_id"
@@ -112,7 +112,7 @@ EOF
       echo "ok: AGENTS.md line cap"
     } >"$out" 2>&1
     ;;
-  pstack-collision)
+  reserved-collision)
     collide_dir="$ROOT/skills/personal/poteto-mode"
     cleanup_collision() {
       rm -rf "$collide_dir"
@@ -124,7 +124,7 @@ EOF
       cat > "$collide_dir/SKILL.md" <<'SKILL'
 ---
 name: poteto-mode
-description: Temporary colliding skill for the pstack gate.
+description: Temporary colliding skill for the reserved-name gate.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -136,12 +136,15 @@ Temporary collision probe.
 SKILL
       echo "\$ scripts/check-skills.sh"
       set +e
-      "$ROOT/scripts/check-skills.sh"
+      collide_out="$("$ROOT/scripts/check-skills.sh" 2>&1)"
       status=$?
       set -e
+      printf '%s\n' "$collide_out"
       echo "exit: $status"
       [ "$status" -ne 0 ] || fail "check-skills accepted colliding skill name poteto-mode"
-      echo "ok: pstack collision rejected"
+      printf '%s\n' "$collide_out" | grep -q "poteto-mode" || fail "collision output missing poteto-mode"
+      printf '%s\n' "$collide_out" | grep -q "pstack" || fail "collision output missing reserved source pstack"
+      echo "ok: reserved collision rejected"
       cleanup_collision
       trap - EXIT
       [ ! -e "$collide_dir" ] || fail "temporary colliding skill was not removed"

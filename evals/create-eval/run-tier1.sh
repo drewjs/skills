@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VALIDATOR="$ROOT/skills/engineering/create-eval/scripts/validate-eval-spec.py"
 SKILL="$ROOT/skills/engineering/create-eval/SKILL.md"
-RESERVED="$ROOT/pstack-reserved.txt"
+RESERVED="$ROOT/reserved.txt"
 FIXTURES="$ROOT/evals/create-eval/fixtures"
 
 fail() {
@@ -93,7 +93,7 @@ grep -q 'no-prose' "$SKILL" || fail "SKILL.md does not mention no-prose"
 grep -q 'validate-eval-spec.py' "$SKILL" || fail "SKILL.md does not mention validate-eval-spec.py"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
-grep -qx -- 'create-eval' "$RESERVED" && fail "create-eval is listed in pstack-reserved.txt"
+grep -qx -- 'create-eval' "$RESERVED" && fail "create-eval is listed in reserved.txt"
 skill_name=create-eval
 case "$skill_name" in
   principle-*) fail "create-eval matches principle-*" ;;

@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Drive this repo's skill checks, public skill list, temp-directory install, personal skill install, line cap, pstack gate, personal track, and Tier 1 evals including the Tier 2 harness.
+description: Drive this repo's skill checks, public skill list, temp-directory install, personal skill install, line cap, reserved-name gate, personal track, and Tier 1 evals including the Tier 2 harness.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -40,7 +40,7 @@ It is read-only. It fails unless:
 - `.agents/skills/design-principles/SKILL.md` resolves to the public design-principles skill
 - `.agents/skills/empirical-research/SKILL.md` resolves to the public empirical-research skill
 - `skills/personal/` exists
-- `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
+- `PRINCIPLES.md`, `reserved.txt`, and `evals/README.md` exist
 - `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
 - `evals/repo-doctor/evals.json`, `evals/setup-repo/evals.json`, `evals/shift-left/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, and `evals/empirical-research/evals.json` exist
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
@@ -56,12 +56,12 @@ Read `features/README.md`, then drive one mapped feature.
 - Temp install: `scripts/smoke-install.sh`
 - Personal install: `npx skills add . --skill repo-doctor -g` and `npx skills add . --skill setup-repo -g` into a temp HOME
 - AGENTS.md line cap
-- pstack collision gate
+- reserved-name collision gate
 - Personal track hiding
 - Tier 1 evals: `scripts/run-evals.sh`
 - Tier 2 dry-run: `scripts/run-evals.sh --tier 2 --all --dry-run`
 
-`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `pstack-collision`, `personal-track`, `run-evals-tier1`.
+`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `reserved-collision`, `personal-track`, `run-evals-tier1`.
 
 One drive at a time. Do not install into this checkout. The install smoke test uses a temp directory. The personal install uses a temp HOME.
 
@@ -91,7 +91,7 @@ Never kill processes by name. This skill starts no background server.
 .agents/skills/verify/helpers/drive.sh install-public-skills
 .agents/skills/verify/helpers/drive.sh install-personal-skill
 .agents/skills/verify/helpers/drive.sh agents-line-cap
-.agents/skills/verify/helpers/drive.sh pstack-collision
+.agents/skills/verify/helpers/drive.sh reserved-collision
 .agents/skills/verify/helpers/drive.sh personal-track
 .agents/skills/verify/helpers/drive.sh run-evals-tier1
 .agents/skills/verify/helpers/cleanup.sh

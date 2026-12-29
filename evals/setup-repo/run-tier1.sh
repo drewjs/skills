@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PLAN="$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh"
 SKILL="$ROOT/skills/personal/setup-repo/SKILL.md"
-RESERVED="$ROOT/pstack-reserved.txt"
+RESERVED="$ROOT/reserved.txt"
 
 fail() {
   echo "error: $1" >&2
@@ -174,7 +174,7 @@ grep -q 'create-verification-skill' "$SKILL" \
   || fail "SKILL.md does not mention create-verification-skill"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
-grep -qx -- 'setup-repo' "$RESERVED" && fail "setup-repo is listed in pstack-reserved.txt"
+grep -qx -- 'setup-repo' "$RESERVED" && fail "setup-repo is listed in reserved.txt"
 skill_name=setup-repo
 case "$skill_name" in
   principle-*) fail "setup-repo matches principle-*" ;;

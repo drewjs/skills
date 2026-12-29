@@ -5,7 +5,7 @@
 - Prove the real artifact. `/verify` drives `npx skills` and the repo helpers before a PR.
 - Encode a repeated rule as a check. `scripts/check-skills.sh` owns layout, README, provenance, and track rules.
 - Every skill stays measurable. Fixtures live under `evals/<skill>/`. `scripts/run-evals.sh --tier 1` runs on every PR.
-- Keep names distinct across installed stacks. `pstack-reserved.txt` and the `principle-*` prefix fail CI on a collision.
+- Keep names distinct across installed stacks. `reserved.txt` and the `principle-*` prefix fail CI on a collision.
 - Public skills live in `skills/engineering/` and `skills/misc/`. Bare `npx skills add drewjs/skills` installs only those.
 - Personal skills live in `skills/personal/` with `metadata.internal: true`. The generated `README.md` index lists them. Bare `--list` hides them. Install with `--skill <name> -g`.
 - Experimental drafts live in `skills/experimental/` with `metadata.internal: true`. Test them locally with `scripts/link-skills.sh`.

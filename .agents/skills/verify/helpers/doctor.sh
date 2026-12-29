@@ -24,7 +24,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/.agents/skills/empirical-research/SKILL.md" ] || fail "missing .agents/skills/empirical-research/SKILL.md"
 [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
 [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing PRINCIPLES.md"
-[ -f "$ROOT/pstack-reserved.txt" ] || fail "missing pstack-reserved.txt"
+[ -f "$ROOT/reserved.txt" ] || fail "missing reserved.txt"
 [ -f "$ROOT/evals/README.md" ] || fail "missing evals/README.md"
 [ -x "$ROOT/skills/engineering/shift-left/scripts/scan-shift-left.sh" ] || fail "missing executable skills/engineering/shift-left/scripts/scan-shift-left.sh"
 [ -x "$ROOT/evals/shift-left/run-tier1.sh" ] || fail "missing executable evals/shift-left/run-tier1.sh"

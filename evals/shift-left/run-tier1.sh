@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCAN="$ROOT/skills/engineering/shift-left/scripts/scan-shift-left.sh"
 SKILL="$ROOT/skills/engineering/shift-left/SKILL.md"
-RESERVED="$ROOT/pstack-reserved.txt"
+RESERVED="$ROOT/reserved.txt"
 
 fail() {
   echo "error: $1" >&2
@@ -164,7 +164,7 @@ grep -q 'no-prose' "$SKILL" || fail "SKILL.md does not mention no-prose"
 grep -q 'no-comments' "$SKILL" || fail "SKILL.md does not mention no-comments"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
-grep -qx -- 'shift-left' "$RESERVED" && fail "shift-left is listed in pstack-reserved.txt"
+grep -qx -- 'shift-left' "$RESERVED" && fail "shift-left is listed in reserved.txt"
 skill_name=shift-left
 case "$skill_name" in
   principle-*) fail "shift-left matches principle-*" ;;

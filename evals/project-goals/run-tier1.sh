@@ -6,7 +6,7 @@ CHECK="$ROOT/skills/engineering/project-goals/scripts/check-goals.py"
 GRADER="$ROOT/evals/project-goals/grade-goals.py"
 GRADER_TEST="$ROOT/evals/project-goals/test-grader.py"
 SKILL="$ROOT/skills/engineering/project-goals/SKILL.md"
-RESERVED="$ROOT/pstack-reserved.txt"
+RESERVED="$ROOT/reserved.txt"
 FIXTURES="$ROOT/evals/project-goals/fixtures"
 
 fail() {
@@ -114,7 +114,7 @@ grep -q 'tdd' "$SKILL" || fail "SKILL.md does not compose with tdd"
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock' "$SKILL" && fail "SKILL.md name-drops an author"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
-grep -qx -- 'project-goals' "$RESERVED" && fail "project-goals is listed in pstack-reserved.txt"
+grep -qx -- 'project-goals' "$RESERVED" && fail "project-goals is listed in reserved.txt"
 skill_name=project-goals
 case "$skill_name" in
   principle-*) fail "project-goals matches principle-*" ;;

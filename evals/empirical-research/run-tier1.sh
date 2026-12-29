@@ -6,7 +6,7 @@ CHECK="$ROOT/skills/engineering/empirical-research/scripts/check-note.py"
 GRADER="$ROOT/evals/empirical-research/grade-research.py"
 GRADER_TEST="$ROOT/evals/empirical-research/test-grader.py"
 SKILL="$ROOT/skills/engineering/empirical-research/SKILL.md"
-RESERVED="$ROOT/pstack-reserved.txt"
+RESERVED="$ROOT/reserved.txt"
 FIXTURES="$ROOT/evals/empirical-research/fixtures"
 
 fail() {
@@ -112,7 +112,7 @@ grep -q 'batch mode is not implemented' "$SKILL" && fail "SKILL.md still contain
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock' "$SKILL" && fail "SKILL.md name-drops an author"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
-grep -qx -- 'empirical-research' "$RESERVED" && fail "empirical-research is listed in pstack-reserved.txt"
+grep -qx -- 'empirical-research' "$RESERVED" && fail "empirical-research is listed in reserved.txt"
 skill_name=empirical-research
 case "$skill_name" in
   principle-*) fail "empirical-research matches principle-*" ;;

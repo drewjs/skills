@@ -15,7 +15,7 @@ fail() {
 command -v jq >/dev/null 2>&1 || fail "jq is required but not found on PATH"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
-. "$ROOT/scripts/pstack-gate.sh"
+. "$ROOT/scripts/reserved-gate.sh"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -26,7 +26,11 @@ ROOT_README="$ROOT/README.md"
 [ -f "$ROOT/AGENTS.md" ] || fail "missing $ROOT/AGENTS.md"
 [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing $ROOT/PRINCIPLES.md"
 [ -d "$ROOT/skills/personal" ] || fail "missing $ROOT/skills/personal"
-[ -f "$(pstack_reserved_file)" ] || fail "missing $(pstack_reserved_file)"
+[ -f "$(reserved_file)" ] || fail "missing $(reserved_file)"
+validate_reserved_file || fail "$(reserved_file) is invalid"
+assert_no_stale_reserved_token || fail "stale reserved token is still present"
+[ -x "$ROOT/scripts/test-reserved-gate.sh" ] || fail "missing executable scripts/test-reserved-gate.sh"
+"$ROOT/scripts/test-reserved-gate.sh" || fail "reserved gate tests failed"
 
 agents_lines="$(wc -l < "$ROOT/AGENTS.md" | tr -d ' ')"
 [ "$agents_lines" -le 32 ] || fail "AGENTS.md has $agents_lines lines; cap is 32"
@@ -126,9 +130,9 @@ while IFS= read -r skill_md; do
   [ "$fm_name" = "$dir_name" ] || fail "$skill_md frontmatter name '$fm_name' != directory name '$dir_name'"
 
   reserved_status=0
-  is_pstack_reserved_name "$fm_name" || reserved_status=$?
-  [ "$reserved_status" -ne 2 ] || fail "missing $(pstack_reserved_file)"
-  [ "$reserved_status" -ne 0 ] || fail "skill name '$fm_name' collides with a reserved pstack name"
+  reserved_source="$(reserved_source_for_name "$fm_name")" || reserved_status=$?
+  [ "$reserved_status" -ne 2 ] || fail "missing $(reserved_file)"
+  [ "$reserved_status" -ne 0 ] || fail "skill name '$fm_name' collides with a reserved $reserved_source name"
 
   real="$(realpath_py "$skill_md")"
   prev="$(awk -F '\t' -v n="$fm_name" '$1 == n { print $2; exit }' "$SEEN_NAMES")"
