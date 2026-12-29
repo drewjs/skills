@@ -30,7 +30,7 @@ Guidance: prove the work with a repo-local verification skill that drives the re
 
 `rank-backlog` is optional when the user wants the open work ordered. It ranks only items the repo already has, uses a goals file when one exists, and does not start the work.
 
-`independent-review` is optional after proof. A reviewer who did not write the change tries to break it. A finding blocks only when a run reproduces it. After round 2, stop and hand remaining verified findings to the user. When pstack is installed, send reviewers to `interrogate` instead.
+A review after proof is optional. When pstack is installed, send reviewers to `interrogate`. Without pstack, this repo has no review skill. Suggest a fresh agent that did not write the change.
 
 ## Measuring a skill
 
