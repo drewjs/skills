@@ -2400,6 +2400,15 @@ def tool_call_blob(call):
     return "\n".join(parts)
 
 
+def skill_open_blob(call):
+    parts = [
+        str(call.get("title") or ""),
+        json.dumps(call.get("rawInput") or call.get("raw_input") or call.get("input") or {}, sort_keys=True),
+        json.dumps(call.get("locations") or [], sort_keys=True),
+    ]
+    return "\n".join(parts)
+
+
 def skill_opened(spec, tool_calls):
     needles = [
         ".agents/skills/%s" % spec.skill_name,
@@ -2410,7 +2419,7 @@ def skill_opened(spec, tool_calls):
     if script:
         needles.append(script)
     for call in tool_calls:
-        blob = tool_call_blob(call)
+        blob = skill_open_blob(call)
         if any(needle in blob for needle in needles):
             return True
     return False
