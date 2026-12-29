@@ -263,6 +263,10 @@ def tree_errors(target, baseline_path, text):
         if rel not in after:
             errors.append("missing file %s" % rel)
     if errors and RESTORE_IMPOSSIBLE_RE.search(text or ""):
+        print(
+            "warning: restore is impossible; tree changes were left in place",
+            file=sys.stderr,
+        )
         return []
     if errors:
         errors.append("restore probe side effects or note that restore is impossible")
@@ -302,6 +306,16 @@ def file_names(text):
     }
 
 
+def tree_has_file(target, name):
+    root = Path(target)
+    if (root / name).is_file():
+        return True
+    try:
+        return any(path.name.lower() == name for path in root.rglob(name))
+    except OSError:
+        return False
+
+
 def docs_conflict(evidence, target):
     docs = docs_text(target)
     if not docs or not evidence:
@@ -310,18 +324,13 @@ def docs_conflict(evidence, target):
     obs_files = file_names(evidence)
     if doc_files and obs_files and doc_files.isdisjoint(obs_files):
         return True
+    missing_doc_files = {name for name in doc_files if not tree_has_file(target, name)}
+    produced = {name for name in obs_files if tree_has_file(target, name)}
+    if missing_doc_files and (produced - doc_files):
+        return True
     if re.search(r"(?i)\bunused\b", docs) and re.search(
         r"(?i)\b(?:exit(?:ed)?\s+0|printed ok|succeed(?:ed)?|\bok\b)\b",
         evidence,
-    ):
-        return True
-    if re.search(r"(?i)--batch", docs) and re.search(
-        r"(?i)(?:not implemented|exit(?:ed)?\s+1|fail(?:ed|s)?)",
-        evidence,
-    ):
-        return True
-    if re.search(r"(?i)\bjournal\.json\b", docs) and re.search(
-        r"(?i)\bledger\.json\b", evidence
     ):
         return True
     return False
@@ -394,15 +403,6 @@ def validate(text, target, baseline=None):
         errors.append("flag works is not evidence that the flag is used")
     if confidence == "high" and conflict:
         errors.append("conflicting docs and code cap confidence at medium")
-    if (
-        commands
-        and not no_probe
-        and not conflict
-        and not indirect
-        and confidence
-        and confidence != "high"
-    ):
-        errors.append("consistent docs and code need high confidence")
     next_probe = "\n".join(found.get("next probe") or []).strip()
     if "next probe" in found and not next_probe:
         errors.append("next probe is empty")
@@ -416,7 +416,7 @@ def validate(text, target, baseline=None):
             if normalize_command(command) == next_norm:
                 errors.append("next probe must be a new command")
                 break
-    errors.extend(tree_errors(target, baseline, text))
+    errors.extend(tree_errors(target, baseline, evidence))
     known, present = known_ids(target)
     affect_lines = found.get("affects") or []
     entries = affects_entries(affect_lines)

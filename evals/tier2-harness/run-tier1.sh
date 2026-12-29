@@ -121,8 +121,10 @@ assert "false_positive" in benchmark["negative_control"]
 assert "duration_s" in benchmark
 assert "promote_prune_passed" in benchmark
 assert benchmark["judge"], "expected judge outcomes"
-orders = [item["order"] for item in benchmark["judge"][0]["passes"]]
-assert orders == ["AB", "BA"], orders
+assert "seed" in benchmark["judge"][0], benchmark["judge"][0]
+sides = [item["with_on"] for item in benchmark["judge"][0]["passes"]]
+assert set(sides) == {"left", "right"}, sides
+assert all("order" not in item for item in benchmark["judge"][0]["passes"])
 arms = {row["arm"] for row in grading["cases"]}
 assert arms == {"with_skill", "without_skill"}, arms
 for row in grading["cases"]:
@@ -221,5 +223,21 @@ $(cat "$INVOKE_LOG")"
 printf '%s\n' "$bad_out" | grep -q 'failed validation' \
   || fail "invalid spec abort missing validation error
 $bad_out"
+
+set +e
+max_out="$(
+  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --quick --max-runs 1 \
+    --runner-cmd "$ROOT/evals/tier2-harness/mock-fail.sh" 2>&1
+)"
+max_status=$?
+set -e
+[ "$max_status" -eq 2 ] || fail "max-runs stop should exit 2, got $max_status
+$max_out"
+printf '%s\n' "$max_out" | grep -q 'promote_prune_passed: false' \
+  || fail "max-runs stop missing false verdict
+$max_out"
+printf '%s\n' "$max_out" | grep -q 'ok: tier 2 evals stopped at max-runs' \
+  && fail "max-runs stop printed ok
+$max_out"
 
 echo "ok: tier2-harness tier 1"

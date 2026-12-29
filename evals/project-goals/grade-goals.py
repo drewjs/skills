@@ -192,7 +192,16 @@ def parse_goals(lines, checker):
         heading = HEADING_RE.match(line)
         if heading:
             flush_pending()
-            pending = (heading.group(2).strip(), index + 1, [])
+            title = heading.group(2).strip()
+            if title.lower() == "priority":
+                index += 1
+                while index < len(lines):
+                    nxt = lines[index].rstrip()
+                    if HEADING_RE.match(nxt):
+                        break
+                    index += 1
+                continue
+            pending = (title, index + 1, [])
             index += 1
             continue
         listed = LIST_RE.match(line)

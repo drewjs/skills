@@ -159,10 +159,10 @@ else
   emit OPPORTUNITY missing-ci "no .github/workflows/*.yml or .github/workflows/*.yaml"
 fi
 
-if file_exists .agents/skills/verify/SKILL.md || file_exists .cursor/skills/verify/SKILL.md; then
-  emit OK missing-verify "found a repo-local verify skill"
+if file_exists .agents/skills/verify/SKILL.md || file_exists .cursor/skills/verify/SKILL.md || file_exists .agents/skills/repo-verify/SKILL.md || file_exists .cursor/skills/repo-verify/SKILL.md; then
+  emit OK missing-verify "found a repo-local verify or repo-verify skill"
 else
-  emit OPPORTUNITY missing-verify "missing .agents/skills/verify/SKILL.md and .cursor/skills/verify/SKILL.md"
+  emit OPPORTUNITY missing-verify "missing a repo-local verify or repo-verify skill"
 fi
 
 typescript_present=0

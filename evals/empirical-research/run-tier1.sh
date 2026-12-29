@@ -102,6 +102,12 @@ grep -q 'DESIGN-PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention DESIG
 grep -q '`<command>`: <observed>' "$SKILL" || fail "SKILL.md template is not a shape-only placeholder"
 grep -q 'Never present an unchecked claim as fact' "$SKILL" \
   || fail "SKILL.md does not refuse unchecked claims"
+grep -q 'Probe to disprove the idea' "$SKILL" \
+  || fail "SKILL.md does not frame probes as disproof"
+grep -q 'read-only lookup of a primary source' "$SKILL" \
+  || fail "SKILL.md does not allow read-only primary-source lookup"
+grep -q 'relevant existing skills' "$SKILL" \
+  || fail "SKILL.md does not read relevant existing skills"
 grep -q 'file modes' "$SKILL" \
   || fail "SKILL.md does not require comparing file modes"
 grep -q 'untracked files' "$SKILL" \

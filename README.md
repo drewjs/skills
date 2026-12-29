@@ -60,7 +60,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 - `skills/experimental/`: drafts. Marked internal. Never listed here.
 - `evals/`: Tier 1 fixtures, Tier 2 specs, and the eval design notes.
 - `sources.json`: pinned upstream copies for vendored skills.
-- `PRINCIPLES.md`: the three pillars and the check that enforces each rule.
+- `PRINCIPLES.md`: the repo rules and the check that enforces each one.
 - `reserved.txt`: slash-command and skill names this repo must not reuse.
 
 ## Development

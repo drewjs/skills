@@ -227,4 +227,19 @@ printf '%s\n' "$split_out" | grep -q 'does not point at AGENTS.md' \
   || fail "split fixture did not report CLAUDE.md pointer drift
 $split_out"
 
+REPO_VERIFY="$WORKDIR/repo-verify"
+cp -a "$HEALTHY" "$REPO_VERIFY"
+rm -rf "$REPO_VERIFY/.agents/skills/verify"
+mkdir -p "$REPO_VERIFY/.agents/skills/repo-verify"
+printf '%s\n' '# repo-verify' > "$REPO_VERIFY/.agents/skills/repo-verify/SKILL.md"
+set +e
+repo_verify_out="$("$AUDIT" "$REPO_VERIFY" 2>"$WORKDIR/repo-verify.err")"
+repo_verify_status=$?
+set -e
+[ "$repo_verify_status" -eq 0 ] || fail "repo-verify fixture expected exit 0, got $repo_verify_status
+$repo_verify_out"
+printf '%s\n' "$repo_verify_out" | grep -q '^PASS local-verify:' \
+  || fail "repo-verify fixture missing PASS local-verify
+$repo_verify_out"
+
 echo "ok: repo-doctor tier 1"

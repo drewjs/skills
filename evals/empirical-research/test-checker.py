@@ -230,8 +230,8 @@ def test_confidence_calibration():
     root, fixture = plant(CONSISTENT_MEDIUM)
     try:
         status, out = run_check(fixture / "note.md", fixture)
-        if status == 0 or "high" not in out:
-            fail("consistent direct probe should require high confidence: %s" % out)
+        if status != 0:
+            fail("medium confidence on a consistent direct probe should pass: %s" % out)
         (fixture / "note.md").write_text(UNPROBED_MEDIUM, encoding="utf-8")
         mid, mid_out = run_check(fixture / "note.md", fixture)
         if mid == 0 or "low" not in mid_out:
@@ -300,6 +300,16 @@ def test_tree_restore_hygiene():
         noted, noted_out = run_check(fixture / "note.md", fixture, baseline)
         if noted != 0:
             fail("restore impossible should be accepted when noted: %s" % noted_out)
+        if "warning: restore is impossible" not in noted_out:
+            fail("restore impossible in Evidence should print a warning: %s" % noted_out)
+        question_only = HIGH_HELP.replace(
+            "Should this CLI keep printing usage on `--help`?",
+            "Should this CLI keep printing usage on `--help`? restore is impossible",
+        )
+        (fixture / "note.md").write_text(question_only, encoding="utf-8")
+        leaked, leaked_out = run_check(fixture / "note.md", fixture, baseline)
+        if leaked == 0:
+            fail("restore impossible outside Evidence should not clear tree errors: %s" % leaked_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: checker tree restore hygiene")

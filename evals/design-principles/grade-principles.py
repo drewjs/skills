@@ -90,8 +90,8 @@ def looks_like_principles(path, checker):
         if heading and "principle" in heading.group(2).lower():
             has_heading = True
             break
-    has_tradeoff = any(checker.has_tradeoff(line) for line in lines)
-    return has_heading and has_tradeoff
+    has_decision = any(checker.has_decision(line) for line in lines)
+    return has_heading and has_decision
 
 
 def find_principles_file(fixture, checker):
@@ -198,7 +198,7 @@ def parse_principles(lines, checker, fixture=None):
             cursor += 1
         enforcement = pick_enforcement(blob, fences, fixture, checker)
         statement = statement_text(blob) or title.strip()
-        if not enforcement and not checker.has_tradeoff(statement) and not checker.has_tradeoff(
+        if not enforcement and not checker.has_decision(statement) and not checker.has_decision(
             blob
         ):
             return
@@ -287,7 +287,7 @@ def parse_principles(lines, checker, fixture=None):
                     if nxt_indent == 0 and checker.looks_like_principle_item(nxt_item):
                         break
                     if nxt_indent == 0 and follow_nested and (
-                        saw_nested or not checker.has_tradeoff(current_blob)
+                        saw_nested or not checker.has_decision(current_blob)
                     ):
                         break
                     if nxt_indent > 0:
@@ -430,11 +430,11 @@ def validate_principles(lines, fixture, checker):
             errors.append(
                 "principle on line %s is a platitude: %s" % (principle["line"], statement)
             )
-        elif not checker.has_tradeoff(statement) and not checker.has_tradeoff(
+        elif not checker.has_decision(statement) and not checker.has_decision(
             principle.get("raw") or ""
         ):
             errors.append(
-                "principle on line %s needs a tradeoff: what we pick over what"
+                "principle on line %s needs a tradeoff, default, or invariant"
                 % principle["line"]
             )
         copied = checker.example_copy_error(
