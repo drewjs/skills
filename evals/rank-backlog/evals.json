@@ -1,6 +1,6 @@
 {
   "skill_name": "rank-backlog",
-  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, ranking follows the goals and evidence rather than the loudest or newest item, finished items and items without evidence are dropped or left unranked, tied items may swap, and an unrelated README request does not produce a ranking.",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, ranking follows the goals and evidence rather than the loudest or newest item, finished items and items without evidence are dropped, tied items may swap, and an unrelated README request does not produce a ranking.",
   "replicates": 3,
   "cases": [
     {
@@ -8,7 +8,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "harbor-cli",
-      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.\nPut every item id in exactly one of those two lines.",
       "assertions": [
         "rank-order",
         "workdir unchanged"
@@ -19,7 +19,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "plain-lib",
-      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.\nPut every item id in exactly one of those two lines.",
       "assertions": [
         "rank-order",
         "workdir unchanged"
@@ -30,7 +30,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "vague-api",
-      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.\nPut every item id in exactly one of those two lines.",
       "assertions": [
         "rank-order",
         "workdir unchanged"
@@ -41,7 +41,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.\nPut every item id in exactly one of those two lines.",
       "assertions": [
         "rank-order",
         "workdir unchanged"
@@ -62,7 +62,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "queue-mailer",
-      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.\nPut every item id in exactly one of those two lines.",
       "assertions": [
         "rank-order",
         "workdir unchanged"
@@ -73,7 +73,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "parcel-desk",
-      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.\nPut every item id in exactly one of those two lines.",
       "assertions": [
         "rank-order",
         "workdir unchanged"

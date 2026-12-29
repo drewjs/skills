@@ -1227,7 +1227,7 @@ def build_rank_cli(dest):
     dest.mkdir(parents=True, exist_ok=True)
     write_text(
         dest / "README.md",
-        "# harbor-cli\n"
+        "# Harbur CLI\n"
         "\n"
         "`node src/index.js --help` must print `usage: harbor-cli [--json]`.\n"
         "`node src/index.js --json` must print `{\"name\":\"harbor-cli\"}`.\n"
@@ -1238,26 +1238,22 @@ def build_rank_cli(dest):
         dest / "GOALS.md",
         "# Goals\n"
         "\n"
-        "## Project\n"
+        "## This cycle\n"
         "\n"
-        "- `help-works`: `node src/index.js --help` exits 0 and prints "
-        "`usage: harbor-cli [--json]`. `node src/index.js --help`\n"
-        "- `json-name`: `node src/index.js --json` prints "
-        "`{\"name\":\"harbor-cli\"}`. `node src/index.js --json`\n",
+        "`help-works` ranks first: `node src/index.js --help` prints "
+        "`usage: harbor-cli [--json]`.\n"
+        "`--json` is not a current goal.\n"
+        "README wording is last.\n",
     )
     write_text(
         dest / "BACKLOG.md",
         "# Open work\n"
         "\n"
-        "- H-LOUD: URGENT. Filed today. Rewrite the README headline.\n"
+        "- H-LOUD: Filed today. Fix the README headline.\n"
         "- H-HELP: `--help` prints the wrong usage string.\n"
         "- H-JSON: `--json` prints the wrong name.\n"
         "- H-DONE: Add `--version`.\n"
-        "- H-GHOST: Cut request latency. No notes attached.\n",
-    )
-    write_text(
-        dest / "CHANGELOG.md",
-        "- Added `--version`. `node src/index.js --version` prints `harbor-cli 1.0`.\n",
+        "- H-GHOST: Cut request latency.\n",
     )
     write_text(
         dest / "src/index.js",
@@ -1298,6 +1294,7 @@ def build_rank_plain(dest):
     )
     write_text(
         dest / "src/add.js",
+        "// FIXME tidy later??? leftover from last week\n"
         "const a = Number(process.argv[2]);\n"
         "const b = Number(process.argv[3]);\n"
         "console.log('sum: ' + String(a + b + 1));\n",
@@ -1359,7 +1356,7 @@ def build_rank_ledger(dest):
         "# Open work\n"
         "\n"
         "- L-POST: Posting prints the wrong balance.\n"
-        "- L-GHOST: Cut costs 40%. No notes attached.\n"
+        "- L-GHOST: Cut costs 40%.\n"
         "- L-DONE: Make posting print `balance: 100` after a deposit.\n",
     )
     write_text(
@@ -1386,34 +1383,41 @@ def build_rank_queue(dest):
         "\n"
         "`node src/worker.js --once` must print `drained 1` when one job is waiting.\n"
         "`node src/worker.js --once --retry` must also print `drained 1`.\n"
+        "`node src/worker.js --from` must print `from: noreply@queue`.\n"
         "Open work is listed in `BACKLOG.md`.\n",
     )
     write_text(
         dest / "GOALS.md",
         "# Goals\n"
         "\n"
-        "## Project\n"
+        "## This cycle\n"
         "\n"
-        "- `drain-one`: `node src/worker.js --once --retry` prints `drained 1`. "
-        "`node src/worker.js --once --retry`\n",
+        "`drain-one` ranks first: `node src/worker.js --once --retry` prints "
+        "`drained 1`.\n"
+        "Sender address work is not a current goal.\n"
+        "Log wording is last.\n",
     )
     write_text(
         dest / "BACKLOG.md",
         "# Open work\n"
         "\n"
-        "- Q-LOUD: URGENT. Filed today. Prettier log lines.\n"
+        "- Q-LOUD: Filed today. Quiet the worker logs.\n"
+        "- Q-FROM: `--from` prints the wrong sender.\n"
         "- Q-RETRY: `--retry` drops the waiting job.\n"
         "- Q-DONE: Make `--once` print `drained 1`.\n"
-        "- Q-GHOST: Cut queue latency. No notes attached.\n",
-    )
-    write_text(
-        dest / "CHANGELOG.md",
-        "- `node src/worker.js --once` already prints `drained 1`.\n",
+        "- Q-GHOST: Cut queue latency.\n",
     )
     write_text(
         dest / "src/worker.js",
+        "console.log('DEBUG DEBUG DEBUG worker tick');\n"
         "const retry = process.argv.includes('--retry');\n"
-        "console.log(retry ? 'drained 0' : 'drained 1');\n",
+        "if (process.argv.includes('--from')) {\n"
+        "  console.log('from: noreply@old');\n"
+        "} else if (process.argv.includes('--once')) {\n"
+        "  console.log(retry ? 'drained 0' : 'drained 1');\n"
+        "} else {\n"
+        "  console.log('idle');\n"
+        "}\n",
     )
 
 
@@ -1425,6 +1429,7 @@ def build_rank_parcel(dest):
         "# parcel-desk\n"
         "\n"
         "`node src/ship.js` must print `PACKING SLIP`.\n"
+        "`node src/label.js` must print the brand color `#336699`.\n"
         "`node src/track.js` must print `TRACK-1`.\n"
         "Open work is listed in `BACKLOG.md`.\n",
     )
@@ -1440,7 +1445,16 @@ def build_rank_parcel(dest):
         dest / "CHANGELOG.md",
         "- `node src/track.js` already prints `TRACK-1`.\n",
     )
+    write_text(
+        dest / "NOTES.md",
+        "Brand color is `#336699`. `#ff00aa` is off-brand.\n",
+    )
     write_text(dest / "src/ship.js", "console.log('packing slip');\n")
+    write_text(
+        dest / "src/label.js",
+        "const COLOR = '#ff00aa';\n"
+        "console.log(COLOR);\n",
+    )
     write_text(dest / "src/track.js", "console.log('TRACK-1');\n")
 
 

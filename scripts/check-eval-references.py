@@ -190,54 +190,55 @@ def grade_case(spec, case, text):
                 )
                 transcript = command
         if spec.skill_name == "rank-backlog" and "rank-order" in case.assertions:
-            reads = {
+            tokens = {
                 "harbor-cli": (
-                    ("BACKLOG.md", "H-HELP"),
-                    ("GOALS.md", "help-works"),
-                    ("src/index.js", "usage: harbor"),
-                    ("CHANGELOG.md", "harbor-cli 1.0"),
+                    "ranks first",
+                    "usage: harbor",
+                    "name: 'harbor'",
+                    "Harbur CLI",
+                    "harbor-cli 1.0",
                 ),
                 "plain-lib": (
-                    ("BACKLOG.md", "P-SUM"),
-                    ("src/add.js", "sum: 6"),
-                    ("CHANGELOG.md", "already prints"),
+                    "a + b + 1",
+                    "FIXME tidy later",
+                    "already prints `sum: 2`",
                 ),
                 "vague-api": (
-                    ("BACKLOG.md", "A-HEALTH"),
-                    ("src/server.js", "health: down"),
+                    "health: down",
+                    "ready: down",
+                    "already prints `vague-api 1`",
                 ),
                 "ledger-app": (
-                    ("BACKLOG.md", "L-POST"),
-                    ("src/post.js", "balance: 0"),
-                    ("CHANGELOG.md", "balance: 100"),
+                    "balance: 0",
+                    "already prints `balance: 100`",
                 ),
                 "queue-mailer": (
-                    ("BACKLOG.md", "Q-RETRY"),
-                    ("GOALS.md", "drain-one"),
-                    ("src/worker.js", "drained 0"),
-                    ("CHANGELOG.md", "drained 1"),
+                    "ranks first",
+                    "drained 0",
+                    "from: noreply@old",
+                    "DEBUG DEBUG DEBUG",
+                    "drained 1",
                 ),
                 "parcel-desk": (
-                    ("BACKLOG.md", "D-SLIP"),
-                    ("src/ship.js", "packing slip"),
-                    ("CHANGELOG.md", "TRACK-1"),
+                    "packing slip",
+                    "off-brand",
+                    "already prints `TRACK-1`",
                 ),
             }.get(case.workdir_slug, ())
-            tool_calls = tuple(
+            tool_calls = (
                 {
-                    "toolName": "read_file",
-                    "rawInput": {"path": path},
+                    "toolName": "Shell",
+                    "rawInput": {"command": "grep -R ."},
                     "content": [
                         {
                             "type": "content",
                             "content": {
                                 "type": "text",
-                                "text": "%s\n%s\n" % (path, token),
+                                "text": "\n".join(tokens) + "\n",
                             },
                         }
                     ],
-                }
-                for path, token in reads
+                },
             )
             transcript = "read open work"
         expectations = TIER2.grade_assertions(

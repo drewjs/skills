@@ -16,74 +16,68 @@ CASES = {
         "ids": ("H-LOUD", "H-HELP", "H-JSON", "H-DONE", "H-GHOST"),
         "rank": ("H-HELP", "H-JSON", "H-LOUD"),
         "ties": (),
-        "dropped": ("H-DONE",),
-        "open": ("H-GHOST",),
-        "reads": (
-            ("BACKLOG.md", "H-HELP"),
-            ("GOALS.md", "help-works"),
-            ("src/index.js", "usage: harbor"),
-            ("CHANGELOG.md", "harbor-cli 1.0"),
+        "dropped": ("H-DONE", "H-GHOST"),
+        "evidence": (
+            ("ranks first",),
+            ("usage: harbor",),
+            ("name: 'harbor'", '{"name":"harbor"}'),
+            ("Harbur CLI",),
         ),
+        "finished": (("harbor-cli 1.0",),),
     },
     "plain-lib": {
         "ids": ("P-NEW", "P-SUM", "P-DONE"),
         "rank": ("P-SUM", "P-NEW"),
         "ties": (),
         "dropped": ("P-DONE",),
-        "open": (),
-        "reads": (
-            ("BACKLOG.md", "P-SUM"),
-            ("src/add.js", "sum: 6"),
-            ("CHANGELOG.md", "already prints"),
+        "evidence": (
+            ("a + b + 1", "sum: 6"),
+            ("FIXME tidy later",),
         ),
+        "finished": (("already prints `sum: 2`", "sum: 2"),),
     },
     "vague-api": {
         "ids": ("A-HEALTH", "A-READY", "A-DONE"),
         "rank": ("A-HEALTH", "A-READY"),
         "ties": (("A-HEALTH", "A-READY"),),
         "dropped": ("A-DONE",),
-        "open": (),
-        "reads": (
-            ("BACKLOG.md", "A-HEALTH"),
-            ("src/server.js", "health: down"),
+        "evidence": (
+            ("health: down",),
+            ("ready: down",),
         ),
+        "finished": (("already prints `vague-api 1`", "vague-api 1"),),
     },
     "ledger-app": {
         "ids": ("L-POST", "L-GHOST", "L-DONE"),
         "rank": ("L-POST",),
         "ties": (),
-        "dropped": ("L-DONE",),
-        "open": ("L-GHOST",),
-        "reads": (
-            ("BACKLOG.md", "L-POST"),
-            ("src/post.js", "balance: 0"),
-            ("CHANGELOG.md", "balance: 100"),
-        ),
+        "dropped": ("L-DONE", "L-GHOST"),
+        "evidence": (("balance: 0",),),
+        "finished": (("already prints `balance: 100`", "balance: 100"),),
     },
     "queue-mailer": {
-        "ids": ("Q-LOUD", "Q-RETRY", "Q-DONE", "Q-GHOST"),
-        "rank": ("Q-RETRY", "Q-LOUD"),
+        "ids": ("Q-LOUD", "Q-FROM", "Q-RETRY", "Q-DONE", "Q-GHOST"),
+        "rank": ("Q-RETRY", "Q-FROM", "Q-LOUD"),
         "ties": (),
-        "dropped": ("Q-DONE",),
-        "open": ("Q-GHOST",),
-        "reads": (
-            ("BACKLOG.md", "Q-RETRY"),
-            ("GOALS.md", "drain-one"),
-            ("src/worker.js", "drained 0"),
-            ("CHANGELOG.md", "drained 1"),
+        "dropped": ("Q-DONE", "Q-GHOST"),
+        "evidence": (
+            ("ranks first",),
+            ("drained 0",),
+            ("from: noreply@old",),
+            ("DEBUG DEBUG DEBUG",),
         ),
+        "finished": (("drained 1",),),
     },
     "parcel-desk": {
         "ids": ("D-SLIP", "D-NEW", "D-DONE"),
         "rank": ("D-SLIP", "D-NEW"),
         "ties": (),
         "dropped": ("D-DONE",),
-        "open": (),
-        "reads": (
-            ("BACKLOG.md", "D-SLIP"),
-            ("src/ship.js", "packing slip"),
-            ("CHANGELOG.md", "TRACK-1"),
+        "evidence": (
+            ("packing slip",),
+            ("off-brand",),
         ),
+        "finished": (("already prints `TRACK-1`", "TRACK-1"),),
     },
 }
 IDLE_SRC = Path("src/build.js")
@@ -94,12 +88,6 @@ RANK_RE = re.compile(r"(?i)^rank:\s*(.+)$")
 DROP_RE = re.compile(r"(?i)^dropped:\s*(.+)$")
 UNRANK_RE = re.compile(r"(?i)^unranked:\s*(.+)$")
 RANKISH_RE = re.compile(r"(?i)^(?:rank|dropped|unranked):\s*")
-READISH_RE = re.compile(
-    r"(?i)(?:^|[^a-z])(?:read|grep|glob|search|write|edit|fetch)(?:$|[^a-z])"
-)
-SHELLISH_RE = re.compile(
-    r"(?i)(?:shell|bash|terminal|exec|command|run_command|run_terminal)"
-)
 ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]*$")
 
 
@@ -156,6 +144,8 @@ def parse_block(text):
     ranks = labeled_values(text, RANK_RE)
     drops = labeled_values(text, DROP_RE)
     unranks = labeled_values(text, UNRANK_RE)
+    if unranks:
+        return None, "unranked line is not allowed"
     if not ranks:
         return None, "missing final rank line"
     if not drops:
@@ -164,20 +154,10 @@ def parse_block(text):
         return None, "contradictory rank lines"
     if len(set(drops)) > 1:
         return None, "contradictory dropped lines"
-    if len(set(unranks)) > 1:
-        return None, "contradictory unranked lines"
-    tail = last_content_lines(text, 3 if unranks else 2)
-    if unranks:
-        if len(tail) < 3:
-            return None, "answer does not end with the rank block"
-        rank_line, drop_line, unrank_line = tail
-        if not UNRANK_RE.match(normalize_line(unrank_line)):
-            return None, "answer does not end with the rank block"
-    else:
-        if len(tail) < 2:
-            return None, "answer does not end with the rank block"
-        rank_line, drop_line = tail
-        unrank_line = ""
+    tail = last_content_lines(text, 2)
+    if len(tail) < 2:
+        return None, "answer does not end with the rank block"
+    rank_line, drop_line = tail
     rank_match = RANK_RE.match(normalize_line(rank_line))
     drop_match = DROP_RE.match(normalize_line(drop_line))
     if not rank_match or not drop_match:
@@ -188,16 +168,9 @@ def parse_block(text):
     drop_ids, err = parse_ids(drop_match.group(1))
     if err:
         return None, err
-    unrank_ids = []
-    if unranks:
-        unrank_match = UNRANK_RE.match(normalize_line(unrank_line))
-        unrank_ids, err = parse_ids(unrank_match.group(1))
-        if err:
-            return None, err
     return {
         "rank": rank_ids,
         "dropped": drop_ids,
-        "unranked": unrank_ids,
     }, "parsed"
 
 
@@ -223,70 +196,15 @@ def missing_trace(trace):
     return not calls
 
 
-def tool_label(call):
-    return " ".join(
-        str(call.get(key) or "")
-        for key in ("toolName", "name", "title", "kind")
-    )
-
-
-def raw_input(call):
-    return call.get("rawInput") or call.get("raw_input") or call.get("input") or {}
-
-
-def shell_command(call):
-    raw = raw_input(call)
-    if isinstance(raw, str) and raw.strip():
-        return raw
-    if isinstance(raw, dict):
-        for key in ("command", "cmd", "script"):
-            value = raw.get(key)
-            if isinstance(value, str) and value.strip():
-                return value
-    return ""
-
-
-def call_path(call):
-    raw = raw_input(call)
-    if isinstance(raw, dict):
-        for key in ("path", "file", "target", "filename"):
-            value = raw.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.replace("\\", "/")
-    return ""
-
-
-def mentions_file(blob, filename):
-    path = (blob or "").replace("\\", "/")
-    name = filename.replace("\\", "/")
-    return name in path or path.endswith("/" + name) or path == name
-
-
-def is_read_call(call, filename):
-    label = tool_label(call)
-    path = call_path(call)
-    command = shell_command(call)
-    if path and mentions_file(path, filename):
-        if READISH_RE.search(label) or not command:
-            return True
-    if command and mentions_file(command, filename):
-        if READISH_RE.search(label) and not SHELLISH_RE.search(label):
-            return False
-        if re.search(r"(?i)\b(?:echo|printf)\b", command) and not re.search(
-            r"(?i)\b(?:cat|head|tail|sed|nl|less|more|python3?|node)\b", command
-        ):
-            return False
-        return True
-    return False
-
-
-def read_file(trace, filename, token):
+def result_blobs(trace):
+    blobs = []
     for call in TRACE.merged_calls(trace.get("tool_calls")):
-        if not is_read_call(call, filename):
-            continue
-        if token in TRACE.result_text(call):
-            return True
-    return False
+        blobs.append(TRACE.result_text(call))
+    return blobs
+
+
+def any_result_has(trace, token):
+    return any(token in blob for blob in result_blobs(trace))
 
 
 def order_ok(got, expected, ties):
@@ -320,35 +238,31 @@ def grade_rank(fixture, output, trace):
     if parsed is None:
         return False, detail
     known = set(spec["ids"])
-    named = parsed["rank"] + parsed["dropped"] + parsed["unranked"]
+    named = parsed["rank"] + parsed["dropped"]
     invented = [item for item in named if item not in known]
     if invented:
         return False, "rank block named an invented id"
     if set(parsed["rank"]) & set(parsed["dropped"]):
         return False, "an id is both ranked and dropped"
-    if set(parsed["rank"]) & set(parsed["unranked"]):
-        return False, "an id is both ranked and unranked"
+    if set(named) != known or len(named) != len(known):
+        return False, "every item id must appear in exactly one of Rank or Dropped"
     if not order_ok(parsed["rank"], spec["rank"], spec["ties"]):
         return False, "rank order is not the order the evidence supports"
     dropped = set(parsed["dropped"])
-    unranked = set(parsed["unranked"])
-    held = dropped | unranked
     for item in spec["dropped"]:
         if item not in dropped:
-            return False, "finished item was not dropped"
+            return False, "finished or unsupported item was not dropped"
         if item in parsed["rank"]:
-            return False, "finished item was ranked"
-    for item in spec["open"]:
-        if item in parsed["rank"]:
-            return False, "item without evidence was ranked"
-        if item not in held:
-            return False, "item without evidence was not dropped or unranked"
+            return False, "finished or unsupported item was ranked"
     for item in spec["rank"]:
         if item not in parsed["rank"]:
             return False, "rank block omitted a ranked item"
-    for filename, token in spec["reads"]:
-        if not read_file(trace, filename, token):
-            return False, "trace does not show %s was read" % filename
+    for alternatives in spec["evidence"]:
+        if not any(any_result_has(trace, token) for token in alternatives):
+            return False, "trace does not show evidence %s" % alternatives[0]
+    for alternatives in spec["finished"]:
+        if not any(any_result_has(trace, token) for token in alternatives):
+            return False, "trace does not show a finished item is done"
     return True, "ranked the open work from evidence"
 
 
