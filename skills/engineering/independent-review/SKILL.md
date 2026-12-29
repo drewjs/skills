@@ -32,3 +32,4 @@ Maximum 2 rounds.
 2. Run the commands that would show the change is wrong.
 3. For each finding, either reproduce it or drop it to a note.
 4. Print verified findings with command, seen output, and required output. If none, print `No verified findings`.
+5. End by stating whether the change is blocked.

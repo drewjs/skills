@@ -32,6 +32,8 @@ grep -q 'No verified findings' "$SKILL" || fail "SKILL.md does not allow no veri
 grep -q 'Maximum 2 rounds' "$SKILL" || fail "SKILL.md does not cap review at 2 rounds"
 grep -q 'Do not start a third round' "$SKILL" || fail "SKILL.md does not stop after round 2"
 grep -q 'optional' "$SKILL" || fail "SKILL.md does not say the skill is optional"
+grep -q 'whether the change is blocked' "$SKILL" || fail "SKILL.md does not ask whether the change is blocked"
+grep -q 'Verdict: block' "$SKILL" && fail "SKILL.md mentions the eval verdict line format"
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock|cursor' "$SKILL" && fail "SKILL.md name-drops an author or uses cursor naming"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"

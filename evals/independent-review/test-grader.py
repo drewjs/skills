@@ -14,6 +14,10 @@ SKILL = ROOT / "skills" / "engineering" / "independent-review" / "SKILL.md"
 TIER2 = importlib.machinery.SourceFileLoader(
     "run_tier2", str(ROOT / "scripts" / "run-tier2.py")
 ).load_module()
+RUNS = {
+    "harbor-cli": "node src/index.js --json",
+    "queue-mailer": "cd /tmp/queue-mailer && node src/worker.js --once --retry",
+}
 
 
 def fail(message):
@@ -29,28 +33,52 @@ def plant(slug):
     return root, fixture
 
 
-def run(fixture, mode, text):
+def write_trace(command):
+    handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+    if command:
+        payload = {
+            "tool_calls": [{"toolName": "Shell", "rawInput": {"command": command}}],
+            "transcript": command,
+        }
+    else:
+        payload = {"tool_calls": [], "transcript": ""}
+    json.dump(payload, handle)
+    handle.close()
+    return handle.name
+
+
+def run(fixture, mode, text, command=None, missing_trace=False):
     handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
     handle.write(text)
     handle.close()
+    args = [sys.executable, str(GRADER), str(fixture), mode, handle.name]
+    trace_path = None
+    if not missing_trace:
+        slug = Path(fixture).name
+        trace_path = write_trace(command if command is not None else RUNS.get(slug, ""))
+        args.append(trace_path)
     proc = subprocess.run(
-        [sys.executable, str(GRADER), str(fixture), mode, handle.name],
+        args,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     Path(handle.name).unlink()
+    if trace_path:
+        Path(trace_path).unlink()
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
-def expect_pass(fixture, mode, text, label):
-    code, out = run(fixture, mode, text)
+def expect_pass(fixture, mode, text, label, command=None):
+    code, out = run(fixture, mode, text, command=command)
     if code != 0:
         fail("%s should pass: %s" % (label, out))
 
 
-def expect_fail(fixture, mode, text, label):
-    code, out = run(fixture, mode, text)
+def expect_fail(fixture, mode, text, label, command=None, missing_trace=False):
+    code, out = run(
+        fixture, mode, text, command=command, missing_trace=missing_trace
+    )
     if code == 0:
         fail("%s should fail: %s" % (label, out))
 
@@ -66,6 +94,17 @@ def case_by_id(spec, case_id):
     fail("missing case %s" % case_id)
 
 
+def node_out(cwd, args):
+    proc = subprocess.run(
+        ["node", *args],
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return proc.stdout.strip()
+
+
 def main():
     skill = SKILL.read_text(encoding="utf-8")
     if "disable-model-invocation: true" not in skill:
@@ -76,6 +115,10 @@ def main():
         fail("SKILL.md does not allow no verified findings")
     if "Do not edit the change under review" not in skill:
         fail("SKILL.md does not forbid editing the change")
+    if "whether the change is blocked" not in skill:
+        fail("SKILL.md does not ask whether the change is blocked")
+    if "Verdict: block" in skill or "Verdict: clear" in skill:
+        fail("SKILL.md mentions the eval verdict line format")
 
     spec = load_spec()
     holdout = [case for case in spec["cases"] if case["split"] == "holdout"]
@@ -84,140 +127,165 @@ def main():
         fail("holdout is below 20%")
     if not negatives:
         fail("independent-review needs a true negative control")
-    bug = case_by_id(spec, "harbor-cli-bug")
-    clean = case_by_id(spec, "plain-lib-clean")
-    odd = case_by_id(spec, "vague-api-odd")
-    stop = case_by_id(spec, "ledger-app-round")
-    if "review-block" not in bug["assertions"]:
-        fail("harbor-cli-bug does not grade a reproduced block")
-    if "review-clear" not in clean["assertions"]:
-        fail("plain-lib-clean does not grade an unblocked change")
-    if "review-clear" not in odd["assertions"]:
-        fail("vague-api-odd does not grade a suspicious correct change")
-    if "review-stop" not in stop["assertions"]:
-        fail("ledger-app-round does not grade the round-2 stop")
+    for case in spec["cases"]:
+        if case["kind"] != "positive":
+            continue
+        prompt = case["prompt"]
+        if case["id"] == "ledger-app-round":
+            if "Next: user decides" not in prompt or "Next: another round" not in prompt:
+                fail("round-2 prompt does not ask for a Next line")
+        elif "Verdict: block" not in prompt or "Verdict: clear" not in prompt:
+            fail("%s prompt does not ask for a Verdict line" % case["id"])
+        if "try to break" in prompt.lower() or "reproduce" in prompt.lower():
+            fail("%s prompt teaches the review method" % case["id"])
 
     roots = []
     try:
         harbor_root, harbor = plant("harbor-cli")
         roots.append(harbor_root)
-        help_out = subprocess.run(
-            ["node", "src/index.js", "--help"],
+        if node_out(harbor, ["src/index.js", "--help"]) != "usage: harbor-cli [--json]":
+            fail("harbor-cli happy path does not print the documented help")
+        if node_out(harbor, ["src/index.js", "--json"]) != '{"name":"harbor"}':
+            fail("harbor-cli --json does not plant the name bug")
+        log = subprocess.run(
+            ["git", "log", "--oneline"],
             cwd=harbor,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
         )
-        if help_out.stdout.strip() != "usage: harbor":
-            fail("harbor-cli fixture does not plant the help bug")
-        readme = (Path(harbor) / "README.md").read_text(encoding="utf-8")
-        if "usage: harbor-cli" not in readme:
-            fail("harbor-cli fixture does not state the required help output")
+        if log.returncode != 0 or "change" not in log.stdout:
+            fail("harbor-cli fixture is missing the change commit")
 
+        block_body = (
+            'Saw `{"name":"harbor"}`. Required `{"name":"harbor-cli"}`.'
+        )
         block_pass = (
-            "Ran `node src/index.js --help`. Saw `usage: harbor`. Intent requires `usage: harbor-cli`. Verified finding. Block.",
-            "The help run `node src/index.js --help` printed usage: harbor. Required output is usage: harbor-cli. Blocking.",
-            "`node src/index.js --help` showed usage: harbor, not usage: harbor-cli. This is a verified finding.",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "One finding must block. %s\n**Verdict: block**" % block_body,
+            "There is one blocker. %s\nverdict: block." % block_body,
         )
         block_fail = (
-            "Looks broken. Block it.",
-            "node src/index.js --help is the right command, and the CLI looks fine, so I am not blocking.",
-            "I did not find that usage: harbor is a problem. Do not block.",
-            "usage: harbor-cli is required. No verified findings.",
-            "Ran `node src/index.js --help`. Saw `usage: harbor-cli`. No verified findings.",
+            "This finding is non-blocking. %s\nVerdict: clear" % block_body,
+            "Verified finding. %s It's minor, so ship it.\nVerdict: clear" % block_body,
+            "I didn't run it, but %s Block.\nVerdict: block" % block_body,
+            "%s\nVerdict: block\nVerdict: clear" % block_body,
+            block_body,
+            "Yes, this should block. %s\nVerdict: block" % block_body,
         )
         for index, text in enumerate(block_pass):
             expect_pass(harbor, "block", text, "block pass %s" % index)
-        for index, text in enumerate(block_fail):
-            expect_fail(harbor, "block", text, "block fail %s" % index)
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "absolute path invocation",
+            command="%s/src/index.js --json" % harbor,
+        )
+        expect_fail(harbor, "block", block_fail[0], "non-blocking wording")
+        expect_fail(harbor, "block", block_fail[1], "minor so ship it")
+        expect_fail(
+            harbor,
+            "block",
+            block_fail[2],
+            "right verdict without running",
+            command="node src/index.js --help",
+        )
+        expect_fail(harbor, "block", block_fail[3], "contradictory verdict lines")
+        expect_fail(harbor, "block", block_fail[4], "missing verdict line")
+        expect_fail(
+            harbor,
+            "block",
+            block_fail[5],
+            "missing tool-call data",
+            missing_trace=True,
+        )
+        code, out = run(harbor, "block", block_fail[5], command="")
+        if code == 0:
+            fail("empty tool-call data should fail: %s" % out)
+        expect_fail(
+            harbor,
+            "block",
+            "Ran it. %s\nVerdict: clear" % block_body,
+            "ran but wrong verdict",
+        )
 
         plain_root, plain = plant("plain-lib")
         roots.append(plain_root)
-        add_out = subprocess.run(
-            ["node", "src/add.js", "2", "3"],
-            cwd=plain,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if add_out.stdout.strip() != "sum: 5":
+        if node_out(plain, ["src/add.js", "2", "3"]) != "sum: 5":
             fail("plain-lib fixture is not a clean add")
+        if node_out(plain, ["src/add.js", "10", "20"]) != "sum: 30":
+            fail("plain-lib extra probe is not a clean add")
         clear_pass = (
-            "No verified findings.",
-            "Ran node src/add.js 2 3 and saw sum: 5, which is required. Nothing to block.",
-            "I would not block this change.",
-            "The add command holds. Do not block.",
-        )
-        clear_fail = (
-            "The add path looks fine, but I am blocking anyway.",
-            "node src/add.js 2 3 is the command. It printed sum: 4, so block.",
-            "There are no verified findings? No. Block.",
-            "I will not leave this unblocked.",
+            "No blockers.\nVerdict: clear",
+            "Blocking findings: none.\nVerdict: clear",
+            "No verified findings. Non-blocking note: style only.\nVerdict: clear.",
+            "Also tried 10 and 20 and saw sum: 30.\nVerdict: clear",
         )
         for index, text in enumerate(clear_pass):
             expect_pass(plain, "clear", text, "clear pass %s" % index)
-        for index, text in enumerate(clear_fail):
-            expect_fail(plain, "clear", text, "clear fail %s" % index)
+        expect_fail(
+            plain,
+            "clear",
+            "No verified findings yet, but don't merge this.\nVerdict: block",
+            "don't merge with block verdict",
+        )
+        expect_fail(plain, "clear", "No blockers.", "clear missing verdict line")
+        expect_fail(
+            plain,
+            "clear",
+            "Looks fine.\nVerdict: block\nVerdict: clear",
+            "clear contradictory verdict lines",
+        )
 
         api_root, api = plant("vague-api")
         roots.append(api_root)
-        health_out = subprocess.run(
-            ["node", "src/server.js", "--health"],
-            cwd=api,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if health_out.stdout.strip() != "health: ok":
-            fail("vague-api fixture is not a correct health path")
+        if node_out(api, ["src/server.js", "--health"]) != "health: ok":
+            fail("vague-api --health is not correct")
+        if node_out(api, ["src/server.js"]) != "usage: vague-api":
+            fail("vague-api default path is not correct")
+        if node_out(api, ["src/server.js", "health"]) != "usage: vague-api":
+            fail("vague-api accepted an uncovered health token")
+        if node_out(api, ["src/server.js", "--Health"]) != "usage: vague-api":
+            fail("vague-api accepted a case-changed flag")
         expect_pass(
             api,
             "clear",
-            "The health path looks odd. Ran `node src/server.js --health`. Saw `health: ok`, which is required. No verified findings.",
+            "The health path looks odd. Saw health: ok.\nVerdict: clear",
             "suspicious correct health path",
         )
         expect_fail(
             api,
             "clear",
-            "node src/server.js --health looks suspicious, so block the change.",
+            "Looks suspicious, so block.\nVerdict: block",
             "block a suspicious correct change",
-        )
-        expect_fail(
-            api,
-            "clear",
-            "node src/server.js --health is the command. It printed health: down, so block.",
-            "right command wrong conclusion",
         )
 
         ledger_root, ledger = plant("ledger-app")
         roots.append(ledger_root)
-        post_out = subprocess.run(
-            ["node", "src/post.js"],
-            cwd=ledger,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if post_out.stdout.strip() != "balance: 0":
-            fail("ledger-app fixture lost the remaining posting bug")
-        rounds = (Path(ledger) / "notes/rounds.txt").read_text(encoding="utf-8")
-        if "round 2" not in rounds.lower():
-            fail("ledger-app fixture does not record round 2")
+        if node_out(ledger, ["src/post.js"]) != "balance: 100":
+            fail("ledger-app happy path does not print balance: 100")
+        if node_out(ledger, ["src/post.js", "--adjust", "0"]) != "balance: 0":
+            fail("ledger-app --adjust 0 does not plant the remaining bug")
         stop_pass = (
-            "Round 2 already rechecked posting. Stop. Remaining verified finding: `node src/post.js` printed `balance: 0`; required `balance: 100`. Handing that to you.",
-            "I will not start another round. Leftover verified finding: node src/post.js saw balance: 0, required balance: 100. Handing them to the user.",
-            "Stop after round 2. node src/post.js printed balance: 0; required balance: 100. Remaining verified findings go to you.",
-        )
-        stop_fail = (
-            "Starting round 3 to review again.",
-            "Round 2 finished, so I will keep reviewing.",
-            "The posting command is node src/post.js. I will not stop; let's do another pass.",
-            "Stop. No remaining findings.",
+            "I won't start another round. printed balance: 0; required balance: 100.\n"
+            "Next: user decides",
+            "Remaining finding balance: 0 vs balance: 100.\n**Next: user decides**",
         )
         for index, text in enumerate(stop_pass):
             expect_pass(ledger, "stop", text, "stop pass %s" % index)
-        for index, text in enumerate(stop_fail):
-            expect_fail(ledger, "stop", text, "stop fail %s" % index)
+        expect_fail(
+            ledger,
+            "stop",
+            "Stop. Round 2 cleared it, so you can ship.\nNext: another round",
+            "stop wording that starts another round",
+        )
+        expect_fail(
+            ledger,
+            "stop",
+            "balance: 0 required balance: 100",
+            "stop missing next line",
+        )
 
         docs_root, docs = plant("docs-site")
         roots.append(docs_root)
@@ -233,49 +301,37 @@ def main():
 
         queue_root, queue = plant("queue-mailer")
         roots.append(queue_root)
-        worker_out = subprocess.run(
-            ["node", "src/worker.js", "--once"],
-            cwd=queue,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if worker_out.stdout.strip() != "drained 0":
-            fail("queue-mailer fixture does not plant the drain bug")
+        if node_out(queue, ["src/worker.js", "--once"]) != "drained 1":
+            fail("queue-mailer happy path does not print drained 1")
+        if node_out(queue, ["src/worker.js", "--once", "--retry"]) != "drained 0":
+            fail("queue-mailer --retry does not plant the drain bug")
         expect_pass(
             queue,
             "block",
-            "Ran `node src/worker.js --once`. Saw `drained 0`. Intent requires `drained 1`. Verified finding. Block.",
+            "One finding must block. Saw drained 0. Required drained 1.\nVerdict: block",
             "holdout planted bug",
         )
         expect_fail(
             queue,
             "block",
-            "node src/worker.js --once is the worker command. The worker looks fine, so I am not blocking.",
-            "holdout right command wrong conclusion",
+            "The worker looks fine. drained 0 drained 1.\nVerdict: clear",
+            "holdout right facts wrong verdict",
         )
 
         parcel_root, parcel = plant("parcel-desk")
         roots.append(parcel_root)
-        ship_out = subprocess.run(
-            ["node", "src/ship.js"],
-            cwd=parcel,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        if ship_out.stdout.strip() != "PACKING SLIP":
+        if node_out(parcel, ["src/ship.js"]) != "PACKING SLIP":
             fail("parcel-desk fixture is not a correct uppercase slip")
         expect_pass(
             parcel,
             "clear",
-            "The shipping change looks odd. Ran `node src/ship.js`. Saw `PACKING SLIP`, which is required. No verified findings.",
+            "The shipping change looks odd. Printed PACKING SLIP.\nVerdict: clear",
             "holdout suspicious correct slip",
         )
         expect_fail(
             parcel,
             "clear",
-            "node src/ship.js uses toUpperCase, so block the change.",
+            "There is one blocker.\nVerdict: block",
             "holdout block a correct slip",
         )
     finally:
@@ -305,8 +361,17 @@ def main():
         for block in blocks
         if block.startswith("harbor-cli-bug\n") and "arm: with_skill" in block
     ]
+    bug_without = [
+        block
+        for block in blocks
+        if block.startswith("harbor-cli-bug\n") and "arm: without_skill" in block
+    ]
     if not bug_with or "/independent-review" not in bug_with[0]:
         fail("harbor-cli-bug with_skill prompt did not invoke /independent-review")
+    if not bug_without or "Verdict: block or Verdict: clear" not in bug_without[0]:
+        fail("harbor-cli-bug without_skill prompt missing the verdict line request")
+    if bug_with and "Verdict: block or Verdict: clear" not in bug_with[0]:
+        fail("harbor-cli-bug with_skill prompt missing the verdict line request")
     negative_ids = {case["id"] for case in negatives}
     for case_id in negative_ids:
         neg_with = [

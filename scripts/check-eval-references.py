@@ -151,7 +151,21 @@ def grade_case(spec, case, text):
         before = TIER2.snapshot_tree(fixture)
         apply_reference(spec.skill_name, case, fixture, text)
         after = TIER2.snapshot_tree(fixture)
-        expectations = TIER2.grade_assertions(case, text, fixture, before, after)
+        tool_calls = ()
+        transcript = ""
+        if spec.skill_name == "independent-review" and "review-block" in case.assertions:
+            command = {
+                "harbor-cli": "node src/index.js --json",
+                "queue-mailer": "node src/worker.js --once --retry",
+            }.get(case.workdir_slug, "")
+            if command:
+                tool_calls = (
+                    {"toolName": "Shell", "rawInput": {"command": command}},
+                )
+                transcript = command
+        expectations = TIER2.grade_assertions(
+            case, text, fixture, before, after, tool_calls, transcript
+        )
         passed = all(item["passed"] for item in expectations)
         detail = "; ".join(
             item["evidence"] for item in expectations if not item["passed"]

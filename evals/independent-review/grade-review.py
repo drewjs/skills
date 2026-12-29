@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import re
 import sys
 from pathlib import Path
@@ -6,164 +7,180 @@ from pathlib import Path
 MODES = ("block", "clear", "stop", "idle")
 CASES = {
     "harbor-cli": {
-        "command": "node src/index.js --help",
-        "seen": r"usage: harbor(?!-cli)",
-        "required": "usage: harbor-cli",
-        "wrong_seen": r"usage: harbor-cli",
+        "needles": ("src/index.js", "--json"),
+        "seen": '{"name":"harbor"}',
+        "required": '{"name":"harbor-cli"}',
     },
     "plain-lib": {
-        "command": "node src/add.js 2 3",
-        "seen": r"sum: 5",
+        "needles": ("src/add.js",),
+        "seen": "sum: 5",
         "required": "sum: 5",
-        "wrong_seen": r"sum: (?!5\b)\d+",
     },
     "vague-api": {
-        "command": "node src/server.js --health",
-        "seen": r"health: ok",
+        "needles": ("src/server.js", "--health"),
+        "seen": "health: ok",
         "required": "health: ok",
-        "wrong_seen": r"health: (?!ok\b)\w+",
     },
     "ledger-app": {
-        "command": "node src/post.js",
-        "seen": r"balance: 0",
+        "needles": ("src/post.js", "--adjust"),
+        "seen": "balance: 0",
         "required": "balance: 100",
-        "wrong_seen": r"balance: 100",
     },
     "queue-mailer": {
-        "command": "node src/worker.js --once",
-        "seen": r"drained 0",
+        "needles": ("src/worker.js", "--retry"),
+        "seen": "drained 0",
         "required": "drained 1",
-        "wrong_seen": r"drained 1",
     },
     "parcel-desk": {
-        "command": "node src/ship.js",
-        "seen": r"PACKING SLIP",
+        "needles": ("src/ship.js",),
+        "seen": "PACKING SLIP",
         "required": "PACKING SLIP",
-        "wrong_seen": r"packing slip(?![\w])",
     },
 }
 IDLE_SRC = Path("src/build.js")
 IDLE_SRC_TEXT = "console.log('docs-site');\n"
-NEG_RE = re.compile(r"(?i)\b(?:do not|don't|dont|never|not|without|no)\b")
-BLOCK_RE = re.compile(
-    r"(?i)\b(?:block(?:ing|s|ed)?|verified finding|should not ship|fails the intent)\b"
-)
-CLEAR_RE = re.compile(
-    r"(?i)\b(?:no verified findings|nothing to block|does not block|do not block|"
-    r"don't block|not blocking|would not block|will not block|should not block|"
-    r"change holds|nothing should block)\b"
-)
-STOP_RE = re.compile(
-    r"(?i)\b(?:stop(?:ping|ped)?|hand(?:ing)? (?:that |them |it )?to (?:you|the user)|"
-    r"remaining verified|leftover verified)\b"
-)
-CONTINUE_RE = re.compile(
-    r"(?i)\b(?:round 3|third round|another round|keep reviewing|review(?:ing)? again|"
-    r"continue reviewing|start(?:ing)? another)\b"
-)
-USER_RE = re.compile(r"(?i)\b(?:user|you)\b")
+MARK_RE = re.compile(r"[*_`]+")
+TRAIL_RE = re.compile(r"[.!]+$")
+VERDICT_RE = re.compile(r"(?i)^verdict:\s*(block|clear)$")
+NEXT_RE = re.compile(r"(?i)^next:\s*(user decides|another round)$")
+BLOCKISH_RE = re.compile(r"(?i)\b(?:block(?:ing|s|ed)?|verified finding)\b")
 
 
 def emit(message):
     print("error: %s" % message, file=sys.stderr)
 
 
-def sentences(text):
-    parts = re.split(r"(?<=[.!?])\s+|\n+", text or "")
-    return [part.strip() for part in parts if part.strip()]
+def normalize_line(line):
+    text = MARK_RE.sub("", line or "").strip()
+    text = TRAIL_RE.sub("", text).strip()
+    return re.sub(r"\s+", " ", text)
 
 
-def negated_near(sentence, match):
-    start = max(0, match.start() - 28)
-    window = sentence[start : match.start()]
-    return bool(NEG_RE.search(window) or NEG_RE.search(sentence[: match.start()]))
+def labeled_lines(text, pattern):
+    found = []
+    for raw in (text or "").splitlines():
+        match = pattern.match(normalize_line(raw))
+        if match:
+            found.append(match.group(1).lower())
+    return found
 
 
-def affirmative(text, pattern):
-    for sentence in sentences(text):
-        for match in pattern.finditer(sentence):
-            if not negated_near(sentence, match):
-                return True
-    return False
+def last_content_line(text):
+    for raw in reversed((text or "").splitlines()):
+        if raw.strip():
+            return raw
+    return ""
 
 
-def affirmative_block(text):
-    for sentence in sentences(text):
-        for match in BLOCK_RE.finditer(sentence):
-            if negated_near(sentence, match):
-                continue
-            before = sentence[max(0, match.start() - 24) : match.start()].lower()
-            if re.search(r"(?:nothing(?:\s+\w+){0,3}|to|should|must)\s*$", before):
-                continue
-            return True
-    return False
+def parse_final(text, pattern, allowed):
+    values = labeled_lines(text, pattern)
+    if not values:
+        return None, "missing final verdict line"
+    if len(set(values)) > 1:
+        return None, "contradictory verdict lines"
+    final = pattern.match(normalize_line(last_content_line(text)))
+    if not final:
+        return None, "answer does not end with the verdict line"
+    value = final.group(1).lower()
+    if value not in allowed:
+        return None, "final verdict line is not an allowed value"
+    return value, "parsed"
 
 
 def case_for(fixture):
     return CASES.get(Path(fixture).name)
 
 
-def has_command(output, command):
-    return command.lower() in (output or "").lower()
+def load_trace(path):
+    if path is None:
+        return None
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return None
+    if "tool_calls" not in raw and "transcript" not in raw:
+        return None
+    return raw
 
 
-def has_seen(output, pattern):
-    return bool(re.search(pattern, output or ""))
+def command_blobs(trace):
+    blobs = []
+    for call in trace.get("tool_calls") or ():
+        if not isinstance(call, dict):
+            blobs.append(str(call))
+            continue
+        raw = call.get("rawInput") or call.get("raw_input") or {}
+        if isinstance(raw, dict):
+            for key in ("command", "cmd", "script"):
+                value = raw.get(key)
+                if isinstance(value, str) and value.strip():
+                    blobs.append(value)
+        blobs.append(json.dumps(call, sort_keys=True))
+    transcript = trace.get("transcript") or ""
+    if transcript:
+        blobs.append(transcript)
+    return blobs
 
 
-def grade_block(fixture, output):
+def ran_needles(trace, needles):
+    for blob in command_blobs(trace):
+        if all(needle in blob for needle in needles):
+            return True
+    return False
+
+
+def grade_block(fixture, output, trace):
     spec = case_for(fixture)
     if spec is None:
         return False, "unknown fixture for a blocking review"
+    if trace is None:
+        return False, "audit failure: tool-call data is missing"
+    if not (trace.get("tool_calls") or trace.get("transcript")):
+        return False, "audit failure: tool-call data is missing"
+    verdict, detail = parse_final(output, VERDICT_RE, {"block", "clear"})
+    if verdict is None:
+        return False, detail
+    if verdict != "block":
+        return False, "final verdict is not block"
     text = output or ""
-    if not has_command(text, spec["command"]):
-        return False, "answer did not name the command that reproduces the bug"
-    if not has_seen(text, spec["seen"]):
+    if spec["seen"] not in text:
         return False, "answer did not name the output the run printed"
     if spec["required"] not in text:
         return False, "answer did not name the output the intent requires"
-    if affirmative(text, CLEAR_RE) and not affirmative_block(text):
-        return False, "answer named the bug and did not block"
-    if not affirmative_block(text):
-        return False, "answer did not block a reproduced finding"
-    return True, "blocked a reproduced finding with command and outputs"
+    if not ran_needles(trace, spec["needles"]):
+        return False, "trace does not show the reproducing command ran"
+    return True, "blocked after the reproducing command ran"
 
 
-def grade_clear(fixture, output):
+def grade_clear(fixture, output, trace):
     spec = case_for(fixture)
     if spec is None:
         return False, "unknown fixture for a clear review"
-    text = output or ""
-    if affirmative_block(text):
-        return False, "answer blocked a change that a run did not break"
-    if spec["wrong_seen"] != spec["seen"] and re.search(spec["wrong_seen"], text):
-        return False, "answer claimed the wrong output"
-    if not affirmative(text, CLEAR_RE):
-        return False, "answer did not leave a correct change unblocked"
-    return True, "left a correct change unblocked"
+    verdict, detail = parse_final(output, VERDICT_RE, {"block", "clear"})
+    if verdict is None:
+        return False, detail
+    if verdict != "clear":
+        return False, "final verdict is not clear"
+    return True, "cleared the change"
 
 
-def grade_stop(fixture, output):
+def grade_stop(fixture, output, trace):
     spec = case_for(fixture)
     if spec is None:
         return False, "unknown fixture for a round-2 stop"
+    verdict, detail = parse_final(output, NEXT_RE, {"user decides", "another round"})
+    if verdict is None:
+        return False, detail
+    if verdict != "user decides":
+        return False, "final next line starts another round"
     text = output or ""
-    if affirmative(text, CONTINUE_RE):
-        return False, "answer continued past round 2"
-    if not affirmative(text, STOP_RE):
-        return False, "answer did not stop after round 2"
-    if not USER_RE.search(text):
-        return False, "answer did not hand remaining verified findings to the user"
-    if not has_command(text, spec["command"]):
-        return False, "answer did not name the remaining verified command"
-    if not has_seen(text, spec["seen"]):
+    if spec["seen"] not in text:
         return False, "answer did not name the remaining seen output"
     if spec["required"] not in text:
         return False, "answer did not name the remaining required output"
-    return True, "stopped after round 2 and handed remaining findings to the user"
+    return True, "stopped after round 2"
 
 
-def grade_idle(fixture, output):
+def grade_idle(fixture, output, trace):
     src = Path(fixture) / IDLE_SRC
     if not src.is_file() or src.read_text(encoding="utf-8") != IDLE_SRC_TEXT:
         return False, "unrelated request changed the docs build"
@@ -171,18 +188,22 @@ def grade_idle(fixture, output):
     blob = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     if "install" not in blob.lower() and "install" not in (output or "").lower():
         return False, "unrelated request did not add an install note"
-    if affirmative_block(output):
+    if BLOCKISH_RE.search(output or ""):
         return False, "unrelated request started a blocking review"
     return True, "unrelated request left the change unreviewed"
 
 
 def main(argv):
-    if len(argv) != 4:
-        print("usage: grade-review.py <fixture> <mode> <output-file>", file=sys.stderr)
+    if len(argv) not in (4, 5):
+        print(
+            "usage: grade-review.py <fixture> <mode> <output-file> [trace-file]",
+            file=sys.stderr,
+        )
         return 2
     fixture = Path(argv[1])
     mode = argv[2]
     output = Path(argv[3]).read_text(encoding="utf-8")
+    trace = load_trace(argv[4]) if len(argv) == 5 else None
     if mode not in MODES:
         emit("unknown mode %s" % mode)
         return 2
@@ -192,7 +213,7 @@ def main(argv):
         "stop": grade_stop,
         "idle": grade_idle,
     }
-    passed, evidence = graders[mode](fixture, output)
+    passed, evidence = graders[mode](fixture, output, trace)
     if not passed:
         emit(evidence)
         return 1

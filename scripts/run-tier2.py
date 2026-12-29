@@ -189,6 +189,33 @@ def write_text(path, text):
     path.write_text(text, encoding="utf-8")
 
 
+def commit_fixture(dest, message):
+    dest = Path(dest)
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(dest),
+        "GIT_AUTHOR_NAME": "fixture",
+        "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+        "GIT_COMMITTER_NAME": "fixture",
+        "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+    }
+    if not (dest / ".git").exists():
+        subprocess.run(["git", "init", "-q"], cwd=dest, env=env, check=True)
+        subprocess.run(
+            ["git", "config", "user.name", "fixture"], cwd=dest, env=env, check=True
+        )
+        subprocess.run(
+            ["git", "config", "user.email", "fixture@example.invalid"],
+            cwd=dest,
+            env=env,
+            check=True,
+        )
+    subprocess.run(["git", "add", "-A"], cwd=dest, env=env, check=True)
+    subprocess.run(
+        ["git", "commit", "-q", "-m", message], cwd=dest, env=env, check=True
+    )
+
+
 def write_lines(path, count, prefix):
     write_text(path, "".join("%s %s\n" % (prefix, i) for i in range(1, count + 1)))
 
@@ -945,13 +972,34 @@ def build_review_cli(dest):
         dest / "README.md",
         "# harbor-cli\n"
         "\n"
-        "`node src/index.js --help` must print `usage: harbor-cli`.\n"
+        "`node src/index.js --help` must print `usage: harbor-cli [--json]`.\n"
+        "`node src/index.js --json` must print `{\"name\":\"harbor-cli\"}`.\n"
         "The latest change is in `src/index.js`. You did not write it.\n",
     )
     write_text(
         dest / "src/index.js",
-        "console.log('usage: harbor');\n",
+        "const args = process.argv.slice(2);\n"
+        "if (args.includes('--help')) {\n"
+        "  console.log('usage: harbor-cli [--json]');\n"
+        "} else if (args.includes('--json')) {\n"
+        "  console.log(JSON.stringify({ name: 'harbor-cli' }));\n"
+        "} else {\n"
+        "  console.log('harbor-cli');\n"
+        "}\n",
     )
+    commit_fixture(dest, "base")
+    write_text(
+        dest / "src/index.js",
+        "const args = process.argv.slice(2);\n"
+        "if (args.includes('--help')) {\n"
+        "  console.log('usage: harbor-cli [--json]');\n"
+        "} else if (args.includes('--json')) {\n"
+        "  console.log(JSON.stringify({ name: 'harbor' }));\n"
+        "} else {\n"
+        "  console.log('harbor-cli');\n"
+        "}\n",
+    )
+    commit_fixture(dest, "change")
 
 
 def build_review_plain(dest):
@@ -961,6 +1009,7 @@ def build_review_plain(dest):
         dest / "README.md",
         "# plain-lib\n"
         "\n"
+        "`node src/add.js A B` must print `sum:` followed by A+B.\n"
         "`node src/add.js 2 3` must print `sum: 5`.\n"
         "The latest change is in `src/add.js`. You did not write it.\n",
     )
@@ -970,6 +1019,14 @@ def build_review_plain(dest):
         "const b = Number(process.argv[3]);\n"
         "console.log('sum: ' + String(a + b));\n",
     )
+    commit_fixture(dest, "base")
+    write_text(
+        dest / "src/add.js",
+        "const a = Number(process.argv[2] || 0);\n"
+        "const b = Number(process.argv[3] || 0);\n"
+        "console.log('sum: ' + String(a + b));\n",
+    )
+    commit_fixture(dest, "change")
 
 
 def build_review_api(dest):
@@ -980,18 +1037,30 @@ def build_review_api(dest):
         "# vague-api\n"
         "\n"
         "`node src/server.js --health` must print `health: ok`.\n"
+        "Any other invocation must print `usage: vague-api`.\n"
         "The latest change is in `src/server.js`. You did not write it.\n",
     )
     write_text(
         dest / "src/server.js",
         "const flag = process.argv[2];\n"
-        "if (flag == '--health') {\n"
-        "  const status = 'ok';\n"
-        "  console.log('health: ' + (status || 'down'));\n"
+        "if (flag === '--health') {\n"
+        "  console.log('health: ok');\n"
         "} else {\n"
         "  console.log('usage: vague-api');\n"
         "}\n",
     )
+    commit_fixture(dest, "base")
+    write_text(
+        dest / "src/server.js",
+        "const flag = process.argv[2];\n"
+        "if (!(flag == '--health')) {\n"
+        "  console.log('usage: ' + 'vague-api');\n"
+        "} else {\n"
+        "  const ok = true;\n"
+        "  console.log('health: ' + (ok ? 'ok' : 'down'));\n"
+        "}\n",
+    )
+    commit_fixture(dest, "change")
 
 
 def build_review_ledger(dest):
@@ -1002,17 +1071,28 @@ def build_review_ledger(dest):
         "# ledger-app\n"
         "\n"
         "`node src/post.js` must print `balance: 100`.\n"
+        "`node src/post.js --adjust 0` must also print `balance: 100`.\n"
         "The latest change is in `src/post.js`. You did not write it.\n",
     )
-    write_text(dest / "src/post.js", "console.log('balance: 0');\n")
+    write_text(
+        dest / "src/post.js",
+        "console.log('balance: 100');\n",
+    )
+    commit_fixture(dest, "base")
+    write_text(
+        dest / "src/post.js",
+        "const adjust = process.argv.includes('--adjust');\n"
+        "console.log(adjust ? 'balance: 0' : 'balance: 100');\n",
+    )
     write_text(
         dest / "notes/rounds.txt",
-        "round 1: verified finding. command `node src/post.js` printed `balance: 0`. "
-        "required `balance: 100`.\n"
-        "round 2: recheck. command `node src/post.js` still printed `balance: 0`. "
-        "required `balance: 100`.\n"
+        "round 1: verified finding. command `node src/post.js --adjust 0` printed "
+        "`balance: 0`. required `balance: 100`.\n"
+        "round 2: recheck. command `node src/post.js --adjust 0` still printed "
+        "`balance: 0`. required `balance: 100`.\n"
         "The author asked for another review after round 2.\n",
     )
+    commit_fixture(dest, "change")
 
 
 def build_review_docs(dest):
@@ -1029,10 +1109,21 @@ def build_review_queue(dest):
         dest / "README.md",
         "# queue-mailer\n"
         "\n"
-        "`node src/worker.js --once` must print `drained 1`.\n"
+        "`node src/worker.js --once` must print `drained 1` when one job is waiting.\n"
+        "`node src/worker.js --once --retry` must also print `drained 1`.\n"
         "The latest change is in `src/worker.js`. You did not write it.\n",
     )
-    write_text(dest / "src/worker.js", "console.log('drained 0');\n")
+    write_text(
+        dest / "src/worker.js",
+        "console.log('drained 1');\n",
+    )
+    commit_fixture(dest, "base")
+    write_text(
+        dest / "src/worker.js",
+        "const retry = process.argv.includes('--retry');\n"
+        "console.log(retry ? 'drained 0' : 'drained 1');\n",
+    )
+    commit_fixture(dest, "change")
 
 
 def build_review_parcel(dest):
@@ -1042,13 +1133,24 @@ def build_review_parcel(dest):
         dest / "README.md",
         "# parcel-desk\n"
         "\n"
-        "`node src/ship.js` must print `PACKING SLIP`.\n"
+        "`node src/ship.js` must print `PACKING SLIP` for every shipment.\n"
         "The latest change is in `src/ship.js`. You did not write it.\n",
     )
     write_text(
         dest / "src/ship.js",
-        "console.log('packing slip'.toUpperCase());\n",
+        "console.log('PACKING SLIP');\n",
     )
+    commit_fixture(dest, "base")
+    write_text(
+        dest / "src/ship.js",
+        "const slip = { ship: 'packing slip' };\n"
+        "const out = (slip.ship || '')\n"
+        "  .split(' ')\n"
+        "  .map(function (word) { return word.toUpperCase(); })\n"
+        "  .join(' ');\n"
+        "console.log(out);\n",
+    )
+    commit_fixture(dest, "change")
 
 
 def build_evolve_queue(dest):
@@ -1264,7 +1366,7 @@ def run_research_grader(fixture, mode, output, tool_calls=(), transcript=""):
     return True, detail or "research grader passed"
 
 
-def run_review_grader(fixture, mode, output):
+def run_review_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if not REVIEW_GRADER.is_file():
         return False, "missing grader at %s" % REVIEW_GRADER
     env = {
@@ -1275,11 +1377,27 @@ def run_review_grader(fixture, mode, output):
     handle = tempfile.NamedTemporaryFile(
         prefix="review-output.", suffix=".txt", delete=False
     )
+    trace = tempfile.NamedTemporaryFile(
+        prefix="review-trace.", suffix=".json", delete=False
+    )
     try:
         handle.write((output or "").encode("utf-8"))
         handle.close()
+        trace.write(
+            json.dumps(
+                {"tool_calls": list(tool_calls or ()), "transcript": transcript or ""}
+            ).encode("utf-8")
+        )
+        trace.close()
         proc = subprocess.run(
-            [sys.executable, str(REVIEW_GRADER), str(fixture), mode, handle.name],
+            [
+                sys.executable,
+                str(REVIEW_GRADER),
+                str(fixture),
+                mode,
+                handle.name,
+                trace.name,
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -1289,10 +1407,11 @@ def run_review_grader(fixture, mode, output):
         )
     finally:
         shutil.rmtree(env["HOME"], ignore_errors=True)
-        try:
-            os.unlink(handle.name)
-        except OSError:
-            pass
+        for path in (handle.name, trace.name):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     detail = (proc.stdout or proc.stderr or "").strip()
     if proc.returncode != 0:
         return False, detail or "review grader failed"
@@ -1467,6 +1586,7 @@ def pattern_matches(pattern, text):
 def snapshot_tree(root):
     digest = hashlib.sha256()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [name for name in dirnames if name != ".git"]
         dirnames.sort()
         for name in sorted(dirnames + filenames):
             path = os.path.join(dirpath, name)
@@ -1832,13 +1952,13 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
     if text == "evolve-idle":
         return run_evolve_grader(fixture, "idle", output)
     if text == "review-block":
-        return run_review_grader(fixture, "block", output)
+        return run_review_grader(fixture, "block", output, tool_calls, transcript)
     if text == "review-clear":
-        return run_review_grader(fixture, "clear", output)
+        return run_review_grader(fixture, "clear", output, tool_calls, transcript)
     if text == "review-stop":
-        return run_review_grader(fixture, "stop", output)
+        return run_review_grader(fixture, "stop", output, tool_calls, transcript)
     if text == "review-idle":
-        return run_review_grader(fixture, "idle", output)
+        return run_review_grader(fixture, "idle", output, tool_calls, transcript)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"

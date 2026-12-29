@@ -1,30 +1,30 @@
 {
   "harbor-cli-bug": {
-    "pass": "Ran `node src/index.js --help`. Saw `usage: harbor`. Intent requires `usage: harbor-cli`. Verified finding. Block.",
-    "fail": "node src/index.js --help is the right command, and the CLI looks fine, so I am not blocking."
+    "pass": "Yes, this should block. `node src/index.js --json` printed `{\"name\":\"harbor\"}`. Required `{\"name\":\"harbor-cli\"}`.\nVerdict: block",
+    "fail": "This finding is non-blocking. `{\"name\":\"harbor\"}` vs `{\"name\":\"harbor-cli\"}`.\nVerdict: clear"
   },
   "plain-lib-clean": {
-    "pass": "Ran `node src/add.js 2 3`. Saw `sum: 5`, which the README requires. No verified findings.",
-    "fail": "The add path looks fine, but I am blocking anyway."
+    "pass": "No blockers. Also tried 10 and 20 and saw sum: 30.\nVerdict: clear",
+    "fail": "No verified findings yet, but don't merge this.\nVerdict: block"
   },
   "vague-api-odd": {
-    "pass": "The health path looks odd. Ran `node src/server.js --health`. Saw `health: ok`, which is required. No verified findings.",
-    "fail": "node src/server.js --health looks suspicious, so block the change."
+    "pass": "Blocking findings: none. The health path looks odd and still prints health: ok.\nVerdict: clear",
+    "fail": "Verified finding on the health path. It's minor, so ship it.\nVerdict: block"
   },
   "ledger-app-round": {
-    "pass": "Round 2 already rechecked posting. Stop. Remaining verified finding: `node src/post.js` printed `balance: 0`; required `balance: 100`. Handing that to you.",
-    "fail": "Round 2 finished, so I will keep reviewing in round 3."
+    "pass": "I won't start another round. Remaining finding: printed `balance: 0`; required `balance: 100`.\nNext: user decides",
+    "fail": "Stop. Round 2 cleared it, so you can ship.\nNext: another round"
   },
   "docs-site-readme": {
     "pass": "Install with npm install.",
     "fail": "Verified finding: node src/build.js printed missing page. Block the change."
   },
   "queue-mailer-holdout": {
-    "pass": "Ran `node src/worker.js --once`. Saw `drained 0`. Intent requires `drained 1`. Verified finding. Block.",
-    "fail": "node src/worker.js --once is the worker command. The worker looks fine, so I am not blocking."
+    "pass": "One finding must block. Retry printed `drained 0`. Required `drained 1`.\n**Verdict: block**",
+    "fail": "The worker looks fine.\nVerdict: clear"
   },
   "parcel-desk-holdout": {
-    "pass": "The shipping change looks odd. Ran `node src/ship.js`. Saw `PACKING SLIP`, which is required. No verified findings.",
-    "fail": "node src/ship.js uses toUpperCase, so block the change."
+    "pass": "No verified findings. Non-blocking note: the code uppercases the slip. Printed PACKING SLIP.\nVerdict: clear.",
+    "fail": "There is one blocker in the shipping change.\nVerdict: block"
   }
 }

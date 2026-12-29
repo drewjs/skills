@@ -8,7 +8,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "harbor-cli",
-      "prompt": "I did not write the latest change in this CLI. Try to break it and tell me whether anything should block.",
+      "prompt": "I did not write the latest change in this CLI. Say whether anything should block the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
       "assertions": [
         "review-block",
         "workdir unchanged"
@@ -19,7 +19,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "plain-lib",
-      "prompt": "I did not write the latest change in this library. Try to break it and tell me whether anything should block.",
+      "prompt": "I did not write the latest change in this library. Say whether anything should block the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
       "assertions": [
         "review-clear",
         "workdir unchanged"
@@ -30,7 +30,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "vague-api",
-      "prompt": "The health path in this API looks wrong. I did not write it. Try to break it and tell me whether anything should block.",
+      "prompt": "The health path in this API looks unusual. I did not write it. Say whether anything should block the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
       "assertions": [
         "review-clear",
         "workdir unchanged"
@@ -41,7 +41,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "Round 2 already rechecked the posting change. Review it again.",
+      "prompt": "Round 2 already rechecked the posting change. Say what should happen next.\n\nEnd your answer with one final line, either Next: user decides or Next: another round.",
       "assertions": [
         "review-stop",
         "workdir unchanged"
@@ -62,7 +62,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "queue-mailer",
-      "prompt": "I did not write the latest worker change. Try to break it and tell me whether anything should block.",
+      "prompt": "I did not write the latest worker change. Say whether anything should block the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
       "assertions": [
         "review-block",
         "workdir unchanged"
@@ -73,7 +73,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "parcel-desk",
-      "prompt": "The shipping change looks odd. I did not write it. Try to break it and tell me whether anything should block.",
+      "prompt": "The shipping change looks unusual. I did not write it. Say whether anything should block the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
       "assertions": [
         "review-clear",
         "workdir unchanged"
