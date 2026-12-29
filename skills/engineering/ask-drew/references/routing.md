@@ -10,6 +10,7 @@ Name one skill, or an ordered flow. Answer from the bundled references. Read tha
 - A new ask or idea that needs a checked recommendation: `empirical-research`.
 - A retro that should move late findings into earlier checks: `shift-left`.
 - A blinded skill measurement: `create-eval`.
+- A repeated skill failure that needs one measured edit: `evolve-skill`.
 - A PR body: `pr`.
 - Audit a repo without editing: `repo-doctor`.
 - Bootstrap agent docs, lint, and CI, or add a local verification skill: `setup-repo`.
@@ -23,6 +24,7 @@ When the user wants the optional workflow, the usual order is `project-goals`, t
 - `project-goals` writes goals. `design-principles` writes tradeoffs, defaults, and hard invariants. `empirical-research` investigates one ask. Do not swap them.
 - `repo-doctor` stays read-only. `setup-repo` plans and applies setup.
 - `create-eval` measures a skill. It does not write `GOALS.md` or `DESIGN-PRINCIPLES.md`.
+- `evolve-skill` turns a repeated skill failure into one measured edit. `create-eval` only measures. `shift-left` is the right skill when a check would catch the failure.
 - `shift-left` proposes earlier checks. It does not write goals or principles.
 - `ask-drew` routes. It does not do the target skill's work unless the user asks.
 

@@ -32,6 +32,10 @@ Guidance: prove the work with a repo-local verification skill that drives the re
 
 Use `create-eval` when the user wants a blinded measurement of one skill. A skill edit should be measured because a wording change can help one case and hurt another. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, that is no measurable difference. A removal still passes in that case; an addition or rewrite does not. A crash, timeout, or audit failure is inconclusive; rerun those runs.
 
+## Evolving a skill
+
+Use `evolve-skill` when the same skill failure shows up more than once and the user wants one measured edit. Quote the evidence. If a check would catch the failure, use `shift-left` instead. Keep on keep. Revert on reject. On no measurable difference, revert an addition or rewrite; a removal may stay. On inconclusive, rerun the named runs and never keep or revert. k=1 is a smoke check, not proof. When pstack is installed, `reflect` mines this conversation for skill edits and waits for approval, and `correct` makes a repeated mistake impossible with a check.
+
 ## Common misuse
 
 - Adopting every step at once.
