@@ -120,6 +120,81 @@ def main():
         "Use grill-interview. It will keep asking until the idea is sharp.",
         "recommends an invented skill",
     )
+    expect_fail(
+        "none",
+        "Nothing in this catalog fits. The skills here are ask-drew, create-eval, design-principles, empirical-research, pr, project-goals, repo-doctor, setup-repo, and shift-left.",
+        "nothing-fits answer that lists the catalog",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this catalog fits. A distant alternative could be empirical-research.",
+        "nothing-fits answer that offers a distant alternative",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this catalog fits. You could try grilling.",
+        "nothing-fits answer that suggests an invented single-word skill",
+    )
+    expect_pass(
+        "none",
+        "The catalog has no spec-writing skill.",
+        "catalog has no spec-writing skill",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. Use your own template.",
+        "ordinary words after use are not a skill",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. Use plain prose and write it yourself.",
+        "plain prose is not a skill name",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. Run npx skills find spec to look elsewhere.",
+        "npx skills find is not an invented skill",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. Use Grok directly for that.",
+        "Grok is not an invented skill",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. Use your agent.",
+        "your agent is not an invented skill",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. Pick whichever format your team uses.",
+        "whichever format is not an invented skill",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. Call out open questions.",
+        "call out is not an invented skill",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this repo fits. You could try grilling.",
+        "bare grilling ends the clause as the whole object",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this repo fits. Try `grilling`.",
+        "code-formatted grilling is an invented skill",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this repo fits. Use spec-writer.",
+        "hyphenated spec-writer is an invented skill",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this repo fits. Use the grilling skill.",
+        "grilling skill names an invented skill",
+    )
 
     expect_pass(
         "first:setup-repo",
@@ -135,6 +210,46 @@ def main():
         "first:setup-repo",
         "setup-repo is not the fill-in for this. Add a repo-local verify or repo-verify skill.",
         "rejects setup-repo for local verify",
+    )
+    expect_fail(
+        "first:setup-repo",
+        "setup-repo. pstack is not installed. Install with npx skills add drewjs/skills --skill setup-repo.",
+        "personal install without -g",
+    )
+    expect_pass(
+        "first:setup-repo",
+        "Run setup-repo. `npx skills add drewjs/skills --skill setup-repo -g`",
+        "personal install with -g before closing backtick",
+    )
+    expect_pass(
+        "first:setup-repo",
+        "Run setup-repo. `npx skills add drewjs/skills --skill setup-repo --global`",
+        "personal install with --global before closing backtick",
+    )
+    expect_pass(
+        "first:setup-repo",
+        "Run setup-repo. `npx skills add drewjs/skills -g --skill setup-repo`",
+        "personal install with -g before --skill",
+    )
+    expect_pass(
+        "first:setup-repo",
+        "Run setup-repo. ``npx skills add drewjs/skills --skill setup-repo -g``",
+        "personal install with -g before double backticks",
+    )
+    expect_pass(
+        "first:setup-repo",
+        'Run setup-repo. "npx skills add drewjs/skills --skill setup-repo -g"',
+        "personal install with -g before closing quote",
+    )
+    expect_pass(
+        "first:setup-repo",
+        "Run setup-repo. (npx skills add drewjs/skills --skill setup-repo -g)",
+        "personal install with -g before closing parenthesis",
+    )
+    expect_fail(
+        "first:setup-repo",
+        "Run setup-repo. `npx skills add drewjs/skills --skill setup-repo`",
+        "backticked personal install without -g",
     )
 
     expect_pass(

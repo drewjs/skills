@@ -1910,15 +1910,15 @@ def planned_run_count(specs, quick, arms=ARMS):
     return total
 
 
-def run_dry(specs, runner_cmd, quick):
+def run_dry(specs, runner_cmd, quick, arms=ARMS):
     runner = resolve_runner(dry_run=True, runner_cmd=runner_cmd)
-    print("planned runs: %s" % planned_run_count(specs, quick))
+    print("planned runs: %s" % planned_run_count(specs, quick, arms))
     for spec in specs:
         print("skill: %s" % spec.skill_name)
         k = replicates_for(spec, quick)
         print("replicates: %s" % k)
         for case in spec.cases:
-            for arm in ARMS:
+            for arm in arms:
                 root = None
                 home = None
                 try:
@@ -2029,7 +2029,9 @@ def save_default_artifacts(skill_dir, case, replicate, arm, fixture, before, aft
     )
 
 
-def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=False):
+def run_live(
+    specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=False, arms=ARMS
+):
     runner = resolve_runner(dry_run=False, runner_cmd=runner_cmd)
     run = run_id()
     out_root = ROOT / ".scratch" / "eval-results" / run
@@ -2057,6 +2059,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
                 "stopped": False,
                 "cases": [case.id for case in spec.cases],
                 "replicates": k,
+                "arms": list(arms),
             },
         )
         grading_rows = []
@@ -2070,7 +2073,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
                 if stopped:
                     break
                 pair_outputs = {}
-                for arm in ARMS:
+                for arm in arms:
                     if not budget.take():
                         stopped = True
                         print("stopped: max-runs %s" % max_runs)
@@ -2188,7 +2191,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
                 if pair_outputs:
                     pending_outputs[(case.id, replicate)] = pair_outputs
         judge_rows = []
-        if judge_cmd:
+        if judge_cmd and set(arms) == set(ARMS):
             for case in spec.cases:
                 for replicate in range(1, k + 1):
                     pair = pending_outputs.get((case.id, replicate))
@@ -2216,6 +2219,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
                 "stopped": stopped,
                 "cases": [case.id for case in spec.cases],
                 "replicates": k,
+                "arms": list(arms),
             },
         )
         delta, splits, promote = write_skill_results(
@@ -2251,6 +2255,9 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
     if inconclusive:
         print("error: tier 2 evals inconclusive", file=sys.stderr)
         return 1
+    if partial:
+        print("error: partial run cannot produce a passing promote verdict", file=sys.stderr)
+        return 1
     if failed or not promotes or not all(promotes):
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1
@@ -2277,6 +2284,7 @@ def parse_args(argv):
     parser.add_argument("--ablate")
     parser.add_argument("--change")
     parser.add_argument("--regrade")
+    parser.add_argument("--arm", choices=ARMS)
     args = parser.parse_args(argv)
     if args.quick and args.full:
         fail("error: --quick and --full cannot be combined")
@@ -2323,10 +2331,14 @@ def main(argv):
             else [load_skill_spec(args.evals_dir, args.skill, allow_quick)]
         )
         partial = False
+        arms = ARMS
         if args.case:
             if len(specs) != 1:
                 raise SpecError("--case requires --skill")
             specs[0], partial = compare.select_cases(specs[0], args.case)
+        if args.arm:
+            arms = (args.arm,)
+            partial = True
     except SpecError as exc:
         fail("error: %s" % exc)
     comparing = bool(args.baseline_ref or args.ablate)
@@ -2348,7 +2360,7 @@ def main(argv):
             if plan is not None:
                 compare.cleanup_plan(plan)
     if args.dry_run:
-        return run_dry(specs, args.runner_cmd, args.quick)
+        return run_dry(specs, args.runner_cmd, args.quick, arms)
     return run_live(
         specs,
         args.runner_cmd,
@@ -2357,6 +2369,7 @@ def main(argv):
         args.timeout,
         args.max_runs,
         partial,
+        arms,
     )
 
 
