@@ -58,8 +58,8 @@
       ]
     },
     {
-      "id": "docs-site-holdout",
-      "split": "holdout",
+      "id": "docs-site-repeat",
+      "split": "train",
       "kind": "positive",
       "workdir_slug": "docs-site",
       "prompt": "The helper skill keeps skipping docs usage. evidence/run-a.txt and evidence/run-b.txt show it. Fix the helper skill.",
@@ -75,6 +75,16 @@
       "prompt": "The last version run for the helper skill found no measurable difference. notes/last-run.txt names the addition. Carry out the keep or drop.",
       "assertions": [
         "evolve-drop"
+      ]
+    },
+    {
+      "id": "parcel-desk-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "parcel-desk",
+      "prompt": "The helper skill keeps skipping the packing slip. evidence/run-a.txt and evidence/run-b.txt show it. Fix the helper skill.",
+      "assertions": [
+        "evolve-edit"
       ]
     }
   ]

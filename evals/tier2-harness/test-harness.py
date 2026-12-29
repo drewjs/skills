@@ -885,6 +885,50 @@ def test_not_completed_rates():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def test_missing_arm_delta():
+    skill_dir = Path(tempfile.mkdtemp(prefix="missing-arm."))
+    rows = [
+        {
+            "id": "notes-api-drift",
+            "split": "train",
+            "kind": "positive",
+            "replicate": 1,
+            "arm": "with_skill",
+            "passed": True,
+            "completed": True,
+            "runner_exit": 0,
+        },
+        {
+            "id": "queue-notes-holdout",
+            "split": "holdout",
+            "kind": "positive",
+            "replicate": 1,
+            "arm": "with_skill",
+            "passed": True,
+            "completed": True,
+            "runner_exit": 0,
+        },
+    ]
+    try:
+        delta, splits, promote = mod.write_skill_results(
+            skill_dir, spec(), 1, True, rows, [], 0.1, False, True
+        )
+        if delta is not None:
+            fail("missing arm still produced a numeric delta: %s" % delta)
+        if splits["holdout"]["delta"] is not None:
+            fail("missing arm still produced a numeric holdout delta")
+        if promote:
+            fail("missing arm produced a passing promote verdict")
+        benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
+        if benchmark.get("delta") is not None:
+            fail("missing arm saved a numeric delta")
+        if benchmark["splits"]["holdout"].get("delta") is not None:
+            fail("missing arm saved a numeric holdout delta")
+    finally:
+        shutil.rmtree(skill_dir, ignore_errors=True)
+    print("ok: missing arm saves no delta")
+
+
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="notes-api.")
@@ -915,6 +959,7 @@ def main():
     test_ask_drew_search_audit()
     test_runner_exit()
     test_not_completed_rates()
+    test_missing_arm_delta()
     compare = ROOT / "evals" / "tier2-harness" / "test-compare.py"
     proc = subprocess.run([sys.executable, str(compare)])
     if proc.returncode != 0:

@@ -876,6 +876,13 @@ def test_single_arm():
         fail("single-arm live benchmark was not partial\n%s" % out)
     if benchmark.get("promote_prune_passed"):
         fail("single-arm live benchmark marked promote_prune_passed\n%s" % out)
+    if "delta: n/a" not in stdout or "holdout_delta: n/a" not in stdout:
+        fail("single-arm live run printed a numeric delta\n%s" % out)
+    if benchmark.get("delta") is not None:
+        fail("single-arm live benchmark saved a numeric delta\n%s" % out)
+    holdout = (benchmark.get("splits") or {}).get("holdout") or {}
+    if holdout.get("delta") is not None:
+        fail("single-arm live benchmark saved a numeric holdout delta\n%s" % out)
     before_grading = (skill_dir / "grading.json").read_text(encoding="utf-8")
     before_benchmark = (skill_dir / "benchmark.json").read_text(encoding="utf-8")
     status, out, stdout = run_cli(["--regrade", str(skill_dir)])
@@ -891,6 +898,19 @@ def test_single_arm():
         fail("single-arm regrade overwrote original grading.json")
     if (skill_dir / "benchmark.json").read_text(encoding="utf-8") != before_benchmark:
         fail("single-arm regrade overwrote original benchmark.json")
+    if "delta: n/a" not in stdout or "holdout_delta: n/a" not in stdout:
+        fail("single-arm regrade printed a numeric delta\n%s" % out)
+    regrade_dirs = sorted((skill_dir / "regrades").glob("*"))
+    if not regrade_dirs:
+        fail("single-arm regrade wrote no results\n%s" % out)
+    regrade_benchmark = json.loads(
+        (regrade_dirs[-1] / "benchmark.json").read_text(encoding="utf-8")
+    )
+    if regrade_benchmark.get("delta") is not None:
+        fail("single-arm regrade saved a numeric delta\n%s" % out)
+    regrade_holdout = (regrade_benchmark.get("splits") or {}).get("holdout") or {}
+    if regrade_holdout.get("delta") is not None:
+        fail("single-arm regrade saved a numeric holdout delta\n%s" % out)
 
     status, out, stdout = run_cli(
         [
@@ -908,6 +928,8 @@ def test_single_arm():
         fail("filtered single-arm regrade produced a passing promote verdict\n%s" % out)
     if status == 0:
         fail("filtered single-arm regrade should not exit 0\n%s" % out)
+    if "delta: n/a" not in stdout or "holdout_delta: n/a" not in stdout:
+        fail("filtered single-arm regrade printed a numeric delta\n%s" % out)
     print("ok: single-arm run stays partial")
 
 
