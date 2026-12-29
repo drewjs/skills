@@ -10,6 +10,8 @@ CHECK = ROOT / "scripts" / "check-ask-drew.py"
 CATALOG = ROOT / "skills" / "engineering" / "ask-drew" / "references" / "catalog.md"
 PSTACK = ROOT / "skills" / "engineering" / "ask-drew" / "references" / "pstack.md"
 ROUTING = ROOT / "skills" / "engineering" / "ask-drew" / "references" / "routing.md"
+FACTS = ROOT / "skills" / "engineering" / "ask-drew" / "references" / "facts.md"
+SKILL = ROOT / "skills" / "engineering" / "ask-drew" / "SKILL.md"
 
 
 def fail(message):
@@ -46,6 +48,27 @@ def main():
     if code != 0:
         fail("checker failed on the real tree: %s" % out)
     with_restore(CATALOG, lambda text: text + "\nstale\n", "catalog")
+    with_restore(
+        SKILL,
+        lambda text: text.replace(
+            "Read a target `SKILL.md` only when that listing already showed it and the question needs more detail.",
+            "Read the target `SKILL.md` before you describe that skill.",
+        ),
+        "target file that may be missing",
+    )
+    with_restore(
+        ROUTING,
+        lambda text: text.replace(
+            "Read that skill's `SKILL.md` only when it is already in an installed skill directory and the question needs more detail.",
+            "Read that skill's `SKILL.md` before you describe it.",
+        ),
+        "target file that may be missing",
+    )
+    with_restore(
+        FACTS,
+        lambda text: text.replace("## project-goals\n", "## gone-goals\n"),
+        "missing entry for catalog skill `project-goals`",
+    )
     with_restore(ROUTING, lambda text: text + "\n- `not-a-skill`\n", "unknown skill name")
     with_restore(
         ROUTING,

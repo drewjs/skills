@@ -158,6 +158,8 @@ EOF
 [ -f "$TMP/.agents/skills/ask-drew/SKILL.md" ] || fail "bare install did not place ask-drew SKILL.md"
 [ -f "$TMP/.agents/skills/ask-drew/references/catalog.md" ] \
   || fail "bare install did not place ask-drew catalog.md"
+[ -f "$TMP/.agents/skills/ask-drew/references/facts.md" ] \
+  || fail "bare install did not place ask-drew facts.md"
 [ ! -e "$TMP/.agents/skills/repo-doctor" ] || fail "bare install leaked repo-doctor"
 [ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
 

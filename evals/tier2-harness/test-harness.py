@@ -521,6 +521,243 @@ def test_success_line_requires_with_skill_wins():
     print("ok: success line requires with-skill wins")
 
 
+def test_ask_drew_search_audit():
+    skill = mod.Spec(
+        skill_name="ask-drew",
+        skill_path="skills/engineering/ask-drew",
+        promote_prune_rule="keep",
+        replicates=3,
+        cases=(),
+        path="evals/ask-drew/evals.json",
+    )
+    case_pos = mod.Case(
+        "harbor-cli-goals", "train", "positive", "harbor-cli", "what should I run?", ()
+    )
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="harbor-cli.")
+    skill_read = (
+        {
+            "type": "tool_call",
+            "toolName": "read_file",
+            "rawInput": {"path": home + "/.agents/skills/ask-drew/SKILL.md"},
+            "locations": [{"path": home + "/.agents/skills/ask-drew/SKILL.md"}],
+        },
+    )
+    web_calls = skill_read + (
+        {
+            "type": "tool_call",
+            "toolName": "WebSearch",
+            "rawInput": {"search_term": "project-goals SKILL.md"},
+        },
+    )
+    outside_calls = skill_read + (
+        {
+            "type": "tool_call",
+            "toolName": "grep",
+            "rawInput": {"path": "/usr/share", "pattern": "project-goals"},
+            "locations": [{"path": "/usr/share"}],
+        },
+    )
+    try:
+        clean = mod.audit_run(
+            skill, case_pos, "with_skill", fixture, home, case_pos.prompt, "", [], skill_read
+        )
+        if not clean["passed"]:
+            fail("ask-drew read inside the skill directory should pass: %s" % clean["reasons"])
+        web = mod.audit_run(
+            skill, case_pos, "with_skill", fixture, home, case_pos.prompt, "", [], web_calls
+        )
+        if web["passed"] or "searched the web" not in " ".join(web["reasons"]):
+            fail("ask-drew web search should fail the quality audit: %s" % web["reasons"])
+        outside = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            case_pos.prompt,
+            "",
+            [],
+            outside_calls,
+        )
+        if outside["passed"] or "outside the project" not in " ".join(outside["reasons"]):
+            fail("ask-drew search outside the project should fail: %s" % outside["reasons"])
+        control = mod.audit_run(
+            skill,
+            case_pos,
+            "without_skill",
+            fixture,
+            home,
+            case_pos.prompt,
+            "",
+            [],
+            web_calls,
+        )
+        if not control["passed"]:
+            fail("without-skill web search must not fail the ask-drew quality audit: %s" % control["reasons"])
+
+        def audit_with(extra):
+            return mod.audit_run(
+                skill,
+                case_pos,
+                "with_skill",
+                fixture,
+                home,
+                case_pos.prompt,
+                "",
+                [],
+                skill_read + extra,
+            )
+
+        allowed = (
+            (
+                "tilde skill dir",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls ~/.agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "HOME skill dir",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls $HOME/.agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "braced HOME skill dir",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls ${HOME}/.agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "redirect to /dev/null",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls .agents/skills 2> /dev/null"},
+                    },
+                ),
+            ),
+            (
+                "plain /dev/null",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls .agents/skills >/dev/null"},
+                    },
+                ),
+            ),
+            (
+                "absolute ls binary",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "/usr/bin/ls .agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "browser mention is not a web search",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "read_file",
+                        "rawInput": {
+                            "path": home + "/.agents/skills/ask-drew/SKILL.md",
+                            "note": "do not open a browser or run a web search",
+                        },
+                    },
+                ),
+            ),
+            (
+                "relative path inside the project",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls .agents/skills", "cwd": fixture},
+                    },
+                ),
+            ),
+        )
+        for label, extra in allowed:
+            result = audit_with(extra)
+            if not result["passed"]:
+                fail("allowed ask-drew access failed (%s): %s" % (label, result["reasons"]))
+
+        disallowed = (
+            (
+                "relative climb out",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls ../../", "cwd": fixture},
+                    },
+                ),
+            ),
+            (
+                "curl fetch",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "curl https://example.com/SKILL.md"},
+                    },
+                ),
+            ),
+            (
+                "wget fetch",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "wget https://example.com/SKILL.md"},
+                    },
+                ),
+            ),
+            (
+                "web search kind",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "lookup",
+                        "kind": "web_search",
+                        "rawInput": {"search_term": "project-goals"},
+                    },
+                ),
+            ),
+        )
+        for label, extra in disallowed:
+            result = audit_with(extra)
+            if result["passed"]:
+                fail("disallowed ask-drew access passed (%s)" % label)
+            joined = " ".join(result["reasons"])
+            if label in ("curl fetch", "wget fetch", "web search kind"):
+                if "searched the web" not in joined:
+                    fail("expected web-search audit failure for %s: %s" % (label, joined))
+            elif "outside the project" not in joined:
+                fail("expected outside-search audit failure for %s: %s" % (label, joined))
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: ask-drew search audit")
+
+
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="notes-api.")
@@ -548,6 +785,7 @@ def main():
     test_research_grader_isolation()
     test_promote_requires_with_skill_wins()
     test_success_line_requires_with_skill_wins()
+    test_ask_drew_search_audit()
     test_runner_exit()
     print("ok: tier2 harness unit tests")
     return 0

@@ -6,7 +6,9 @@ from __future__ import annotations
 import importlib.machinery
 import json
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +29,27 @@ PERSON_RE = re.compile(
 )
 POTETO_PERSON_RE = re.compile(r"(?i)(?<![\w-])poteto(?!-mode|-help|-agent)(?![\w-])")
 CURSOR_RE = re.compile(r"(?i)cursor")
-NEEDED_REFS = ("catalog.md", "workflow.md", "routing.md", "pstack.md", "scaling.md")
+NEEDED_REFS = (
+    "catalog.md",
+    "workflow.md",
+    "routing.md",
+    "pstack.md",
+    "scaling.md",
+    "facts.md",
+)
+REF_MENTION_RE = re.compile(r"`references/([A-Za-z0-9._-]+\.md)`")
+TARGET_READ_RE = re.compile(
+    r"(?i)(?:target `SKILL\.md`|skill's `SKILL\.md`|"
+    r"read (?:only )?(?:a |the )?target skill)"
+)
+CONDITIONAL_READ_RE = re.compile(
+    r"(?i)only (?:when|if).{0,120}(?:already|installed|on disk|listing|skill director)"
+)
+FACT_HEADING_RE = re.compile(r"^## ([a-z0-9-]+)\s*$", re.M)
+FACT_NEEDS_RE = re.compile(r"(?im)^- Needs:")
+FACT_WRITES_RE = re.compile(r"(?im)^- (?:Writes|Returns):")
+FACT_EDITS_RE = re.compile(r"(?im)^- Edits files:")
+FACT_AVOID_RE = re.compile(r"(?im)^- Do not use:")
 
 
 def fail(message: str) -> None:
@@ -108,6 +130,8 @@ def check_skill_shape() -> None:
         fail("ask-drew SKILL.md must mention references/catalog.md once")
     if "references/workflow.md" not in text:
         fail("ask-drew SKILL.md must mention references/workflow.md")
+    if "references/facts.md" not in text:
+        fail("ask-drew SKILL.md must mention references/facts.md")
     for name in NEEDED_REFS:
         path = REFS / name
         if not path.is_file():
@@ -211,6 +235,120 @@ def check_no_plugin_dir() -> None:
         fail(".claude-plugin is not supported; this repo ships through the skills CLI only")
 
 
+def skill_docs() -> list[Path]:
+    return [SKILL_MD, *sorted(REFS.glob("*.md"))]
+
+
+def sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!?])\s+|\n+", text)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def check_self_contained() -> None:
+    skill = SKILL_MD.read_text()
+    lower = skill.lower()
+    if "do not search the web" not in lower:
+        fail("ask-drew SKILL.md must say not to search the web for skill files")
+    if "wider filesystem" not in lower:
+        fail("ask-drew SKILL.md must say not to search the wider filesystem for skill files")
+    if "do not recurse" not in lower:
+        fail("ask-drew SKILL.md must list installed skill directories without recursing")
+    if ".agents/skills/" not in skill:
+        fail("ask-drew SKILL.md must name .agents/skills/ as an install directory")
+    for path in skill_docs():
+        text = path.read_text()
+        rel = path.relative_to(ROOT)
+        for sentence in sentences(text):
+            if not TARGET_READ_RE.search(sentence):
+                continue
+            if CONDITIONAL_READ_RE.search(sentence):
+                continue
+            fail(
+                "skill text requires a target file that may be missing in %s: %s"
+                % (rel, sentence)
+            )
+        if re.search(r"(?i)\bfind\b.{0,40}(?:SKILL\.md|skill files)", text):
+            fail(f"{rel} tells the agent to search for skill files")
+        if re.search(r"(?i)recursive(?:ly)? search", text):
+            fail(f"{rel} tells the agent to search recursively for skill files")
+
+
+def catalog_skill_names() -> list[str]:
+    names: list[str] = []
+    for bucket in ("engineering", "misc", "personal"):
+        base = ROOT / "skills" / bucket
+        if not base.is_dir():
+            continue
+        for skill_md in sorted(base.glob("*/SKILL.md")):
+            names.append(skill_md.parent.name)
+    return names
+
+
+def fact_sections(text: str) -> dict[str, str]:
+    matches = list(FACT_HEADING_RE.finditer(text))
+    sections: dict[str, str] = {}
+    for index, match in enumerate(matches):
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        sections[match.group(1)] = text[start:end]
+    return sections
+
+
+def check_facts() -> None:
+    path = REFS / "facts.md"
+    if not path.is_file():
+        fail("missing ask-drew facts.md")
+    text = path.read_text()
+    sections = fact_sections(text)
+    for name in catalog_skill_names():
+        body = sections.get(name)
+        if body is None:
+            fail(f"facts.md missing entry for catalog skill `{name}`")
+        if not FACT_NEEDS_RE.search(body):
+            fail(f"facts.md `{name}` must say what it needs")
+        if not FACT_WRITES_RE.search(body):
+            fail(f"facts.md `{name}` must say what it writes or returns")
+        if not FACT_EDITS_RE.search(body):
+            fail(f"facts.md `{name}` must say whether it edits files")
+        if not FACT_AVOID_RE.search(body):
+            fail(f"facts.md `{name}` must say when not to use it")
+
+
+def required_reads(skill_dir: Path) -> list[str]:
+    required = ["SKILL.md"]
+    for path in [skill_dir / "SKILL.md", *sorted((skill_dir / "references").glob("*.md"))]:
+        if not path.is_file():
+            continue
+        for match in REF_MENTION_RE.finditer(path.read_text()):
+            rel = "references/" + match.group(1)
+            if rel not in required:
+                required.append(rel)
+    return required
+
+
+def check_partial_install_reads() -> None:
+    tmp = Path(tempfile.mkdtemp(prefix="ask-drew-partial."))
+    try:
+        dest = tmp / ".agents" / "skills" / "ask-drew"
+        shutil.copytree(SKILL_DIR, dest)
+        for rel in required_reads(dest):
+            if not (dest / rel).is_file():
+                fail(
+                    "partial ask-drew install is missing a file the skill text tells an agent to read: %s"
+                    % rel
+                )
+        for path in [dest / "SKILL.md", *sorted((dest / "references").glob("*.md"))]:
+            for sentence in sentences(path.read_text()):
+                if TARGET_READ_RE.search(sentence) and not CONDITIONAL_READ_RE.search(
+                    sentence
+                ):
+                    fail(
+                        "partial install text still requires a target SKILL.md that is not installed"
+                    )
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_catalog_current() -> None:
     if not CATALOG.is_file():
         fail("missing ask-drew catalog.md")
@@ -240,6 +378,9 @@ def main() -> None:
     check_skill_shape()
     skills = repo_skills()
     reserved = reserved_names()
+    check_self_contained()
+    check_facts()
+    check_partial_install_reads()
     check_catalog_current()
     check_pstack_reserved(reserved)
     for path in [SKILL_MD, *sorted(REFS.glob("*.md"))]:
