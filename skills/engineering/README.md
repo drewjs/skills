@@ -4,6 +4,7 @@ Public skills, coding-related. Every skill here ships through `npx skills add dr
 
 The root [README.md](../../README.md) Reference index is the source of truth for descriptions and who can invoke each skill.
 
+- [`ask-drew`](ask-drew/SKILL.md)
 - [`create-eval`](create-eval/SKILL.md)
 - [`design-principles`](design-principles/SKILL.md)
 - [`empirical-research`](empirical-research/SKILL.md)

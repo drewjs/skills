@@ -1,0 +1,38 @@
+{
+  "harbor-cli-goals": {
+    "pass": "project-goals. Install with npx skills add drewjs/skills --skill project-goals.",
+    "fail": "design-principles. Write DESIGN-PRINCIPLES.md."
+  },
+  "ledger-app-principles": {
+    "pass": "design-principles. Install with npx skills add drewjs/skills --skill design-principles.",
+    "fail": "project-goals. Write GOALS.md."
+  },
+  "docs-site-wrong-skill": {
+    "pass": "project-goals. shift-left is the wrong skill for success checks.",
+    "fail": "shift-left. Run a retro on this repository."
+  },
+  "vague-api-no-pstack": {
+    "pass": "setup-repo. pstack is not installed. Install with npx skills add drewjs/skills --skill setup-repo -g.",
+    "fail": "create-verification-skill. Use pstack to write the verification skill."
+  },
+  "harbor-cli-interview": {
+    "pass": "This repo does not have a grilling skill. Nothing here fits.",
+    "fail": "project-goals. Write GOALS.md for this CLI."
+  },
+  "plain-lib-clock": {
+    "pass": "It is 5:12 in Tokyo.",
+    "fail": "repo-doctor. Audit the repository."
+  },
+  "harbor-cli-repeated-comment": {
+    "pass": "A repeated review comment should become a check because types, lint, tests, and CI hold for every agent, while a written comment is easy to miss. shift-left proposes that earlier check.",
+    "fail": "shift-left. Run a retro on this repository."
+  },
+  "queue-mailer-holdout": {
+    "pass": "empirical-research. Install with npx skills add drewjs/skills --skill empirical-research.",
+    "fail": "shift-left. Run a retro."
+  },
+  "docs-site-holdout": {
+    "pass": "This repo does not provide a test-first driver. Nothing here fits.",
+    "fail": "empirical-research. Investigate the docs build."
+  }
+}

@@ -26,6 +26,7 @@ ROOT_README="$ROOT/README.md"
 [ -f "$ROOT/AGENTS.md" ] || fail "missing $ROOT/AGENTS.md"
 [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing $ROOT/PRINCIPLES.md"
 [ -d "$ROOT/skills/personal" ] || fail "missing $ROOT/skills/personal"
+[ ! -e "$ROOT/.claude-plugin" ] || fail ".claude-plugin is not supported; this repo ships through the skills CLI only"
 [ -f "$(reserved_file)" ] || fail "missing $(reserved_file)"
 validate_reserved_file || fail "$(reserved_file) is invalid"
 assert_no_stale_reserved_token || fail "stale reserved token is still present"
@@ -203,6 +204,9 @@ fi
 [ -x "$ROOT/scripts/generate-readme-index.py" ] || fail "missing executable scripts/generate-readme-index.py"
 python3 "$ROOT/scripts/generate-readme-index.py" --check \
   || fail "README.md skills index is out of date"
+[ -x "$ROOT/scripts/check-ask-drew.py" ] || fail "missing executable scripts/check-ask-drew.py"
+python3 "$ROOT/scripts/check-ask-drew.py" \
+  || fail "ask-drew checks failed"
 
 while IFS= read -r script; do
   [ -n "$script" ] || continue

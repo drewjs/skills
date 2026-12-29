@@ -1,0 +1,31 @@
+# Routing
+
+Name one skill, or an ordered flow. Read that skill's `SKILL.md` before you describe it.
+
+## Situations
+
+- How these skills work, or which one to run: `ask-drew`.
+- Measurable project or subsystem goals in priority order: `project-goals`.
+- Project-specific tradeoffs, defaults, and hard invariants with checks: `design-principles`.
+- A new ask or idea that needs a checked recommendation: `empirical-research`.
+- A retro that should move late findings into earlier checks: `shift-left`.
+- A blinded skill measurement: `create-eval`.
+- A PR body: `pr`.
+- Audit a repo without editing: `repo-doctor`.
+- Bootstrap agent docs, lint, and CI: `setup-repo`.
+
+## Order
+
+When the user wants the optional workflow, the usual order is `project-goals`, then `design-principles`, then `empirical-research` for a specific ask. After a human evaluates goals and principles, delegate the build. `shift-left` and `pr` come after the work. None of that order is required.
+
+## Choosing between similar skills
+
+- `project-goals` writes goals. `design-principles` writes tradeoffs, defaults, and hard invariants. `empirical-research` investigates one ask. Do not swap them.
+- `repo-doctor` stays read-only. `setup-repo` plans and applies setup.
+- `create-eval` measures a skill. It does not write `GOALS.md` or `DESIGN-PRINCIPLES.md`.
+- `shift-left` proposes earlier checks. It does not write goals or principles.
+- `ask-drew` routes. It does not do the target skill's work unless the user asks.
+
+## Missing work
+
+This repo does not provide a grilling interview, a spec writer, a ticket splitter, an implementer, a bug diagnoser, or a test-first driver. Say that plainly when asked for those.
