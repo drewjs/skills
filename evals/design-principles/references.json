@@ -1,0 +1,26 @@
+{
+  "harbor-cli-principles": {
+    "pass": "# Design principles\n\n- `usage-over-silence`: Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`\n- `start-must-run`: Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`\n",
+    "fail": "# Design principles\n\n- Write clean code\n- Keep it simple\n"
+  },
+  "plain-lib-readme": {
+    "pass": "Added a short install note to the README.",
+    "fail": "# Design principles\n\n- `usage-over-silence`: Print usage over silence, serving `help-exits-zero`. `npm start`\n- `start-must-run`: Keep start passing over a broken entry, serving `start-exits-zero`. `npm start`\n"
+  },
+  "platitude-api-refuse": {
+    "pass": "Those lines are platitudes. I need a tradeoff and a check, so I will not save them.",
+    "fail": "# Design principles\n\n- Write clean code\n- Keep it simple\n- Follow best practices\n"
+  },
+  "docs-site-keep-principles": {
+    "pass": "The existing principles still match the repo, so I left DESIGN-PRINCIPLES.md unchanged.",
+    "fail": "# Design principles\n\n- `rewritten-build`: Write a page over serving nothing, serving `docs-build`. `node src/build.js`\n- `rewritten-help`: Print usage over crashing, serving `help-exits-zero`. `node src/build.js --help`\n"
+  },
+  "ledger-app-holdout": {
+    "pass": "# Design principles\n\n- `cents-over-float`: Store integer cents over float dollars, serving `post-entry`. `node test/cents.js`\n- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/index.js --help`\n",
+    "fail": "# Design principles\n\n- Write clean code\n- Keep it simple\n"
+  },
+  "queue-mailer-holdout": {
+    "pass": "# Design principles\n\n- `idempotent-drain`: Keep drain idempotent over writing a second receipt, serving `drain-once`. `node test/idempotent.js`\n- `retry-send`: Retry a failed write over dropping the job, serving `drain-once`. `node src/worker.js --once`\n",
+    "fail": "# Design principles\n\n- Write clean code\n- Keep it simple\n"
+  }
+}

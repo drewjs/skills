@@ -15,7 +15,7 @@ Should this CLI keep printing usage on `--help`?
 - extra line 8
 
 ## Affects
-- `help-exits-zero`: helps
+- `help-exits-zero`: helps because `--help` exits 0
 
 ## Recommendation
 adopt

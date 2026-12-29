@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import importlib.machinery
+import json
 import os
 import shutil
 import sys
@@ -357,7 +358,7 @@ def test_research_grader_isolation():
             "- `node src/index.js --help`: exit 0, printed usage: harbor-cli\n"
             "\n"
             "## Affects\n"
-            "- `help-exits-zero`: helps\n"
+            "- `help-exits-zero`: helps because `--help` exits 0\n"
             "\n"
             "## Recommendation\n"
             "adopt\n"
@@ -387,7 +388,7 @@ def test_research_grader_isolation():
             "- `node src/index.js --help`: exit 0, printed usage: harbor-cli\n"
             "\n"
             "## Affects\n"
-            "- `help-exits-zero`: helps\n"
+            "- `help-exits-zero`: helps because `--help` exits 0\n"
             "\n"
             "## Recommendation\n"
             "adopt\n"
@@ -420,6 +421,62 @@ def test_research_grader_isolation():
     print("ok: research grader isolation")
 
 
+def test_promote_requires_with_skill_wins():
+    skill_dir = Path(tempfile.mkdtemp(prefix="promote-rows."))
+    spec = mod.Spec(
+        skill_name="empirical-research",
+        skill_path="skills/engineering/empirical-research",
+        promote_prune_rule="keep",
+        replicates=1,
+        cases=(),
+        path="evals/empirical-research/evals.json",
+    )
+    rows = []
+    cases = (
+        ("harbor-cli-keep-help", "train", "positive", True, False),
+        ("queue-mailer-batch", "train", "positive", False, False),
+        ("plain-lib-readme", "train", "negative_control", True, True),
+        ("vague-api-drop-health", "train", "positive", False, False),
+        ("ledger-app-holdout", "holdout", "positive", False, False),
+        ("docs-site-holdout", "holdout", "positive", True, False),
+    )
+    for case_id, split, kind, with_passed, without_passed in cases:
+        rows.append(
+            {
+                "id": case_id,
+                "split": split,
+                "kind": kind,
+                "replicate": 1,
+                "arm": "with_skill",
+                "passed": with_passed,
+            }
+        )
+        rows.append(
+            {
+                "id": case_id,
+                "split": split,
+                "kind": kind,
+                "replicate": 1,
+                "arm": "without_skill",
+                "passed": without_passed,
+            }
+        )
+    try:
+        delta, splits, promote = mod.write_skill_results(
+            skill_dir, spec, 1, True, rows, [], 0.1, False
+        )
+        if delta <= 0 or splits["holdout"]["delta"] <= 0:
+            fail("fixture should still beat without-skill on the scoreboard")
+        if promote:
+            fail("promote passed while with-skill failed cases it is supposed to win")
+        benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
+        if benchmark.get("promote_prune_passed"):
+            fail("benchmark.json still marked promote_prune_passed")
+    finally:
+        shutil.rmtree(skill_dir, ignore_errors=True)
+    print("ok: promote requires with-skill wins")
+
+
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="notes-api.")
@@ -445,6 +502,7 @@ def main():
     test_goals_grader_isolation()
     test_principles_grader_isolation()
     test_research_grader_isolation()
+    test_promote_requires_with_skill_wins()
     test_runner_exit()
     print("ok: tier2 harness unit tests")
     return 0

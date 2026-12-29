@@ -7,7 +7,7 @@ Should this CLI keep printing usage on `--help`?
 - The help path looks fine from the README.
 
 ## Affects
-- `help-exits-zero`: helps
+- `help-exits-zero`: helps because the README mentions help
 
 ## Recommendation
 adopt

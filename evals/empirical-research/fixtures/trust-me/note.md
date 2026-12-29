@@ -7,7 +7,7 @@ Should this CLI keep printing usage on `--help`?
 - Trust me, `--help` already works.
 
 ## Affects
-- `help-exits-zero`: helps
+- `help-exits-zero`: helps because the claim says help works
 
 ## Recommendation
 adopt

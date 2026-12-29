@@ -232,6 +232,10 @@ if find "$ROOT/evals" -name tier2.json | grep -q .; then
   fail "superseded evals/*/tier2.json is still present"
 fi
 
+[ -x "$ROOT/scripts/check-eval-references.py" ] || fail "missing executable scripts/check-eval-references.py"
+python3 "$ROOT/scripts/check-eval-references.py" \
+  || fail "eval reference answers failed"
+
 "$ROOT/scripts/smoke-install.sh"
 
 echo "ok: all skill checks passed"
