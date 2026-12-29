@@ -13,7 +13,8 @@ Every PR. Free. Deterministic.
 - `evals/shift-left/run-tier1.sh` builds tight, leaky, and quoted-fixture repos in temp dirs and checks `skills/engineering/shift-left/scripts/scan-shift-left.sh`.
 - `evals/create-eval/run-tier1.sh` checks `skills/engineering/create-eval/scripts/validate-eval-spec.py` against valid, blinding-leak, underscore-slug, holdout, negative-control, and replicates fixtures.
 - `evals/project-goals/run-tier1.sh` checks `skills/engineering/project-goals/scripts/check-goals.py` against valid, vague, missing-check, missing-subsystem, over-cap, and duplicate-command fixtures, then runs `evals/project-goals/test-grader.py` for tolerant parsing, isolated command execution, env scrub, and write isolation.
-- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, auth alias, repo-path audit, timeout, and project-goals grader isolation.
+- `evals/design-principles/run-tier1.sh` checks `skills/engineering/design-principles/scripts/check-principles.py` against valid, platitude, missing-tradeoff, missing-enforcement, and over-cap fixtures, then runs `evals/design-principles/test-grader.py` for tolerant parsing, isolated command execution, env scrub, and write isolation.
+- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, auth alias, repo-path audit, timeout, project-goals grader isolation, and design-principles grader isolation.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.
 

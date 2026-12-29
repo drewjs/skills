@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+CHECK="$ROOT/skills/engineering/design-principles/scripts/check-principles.py"
+GRADER="$ROOT/evals/design-principles/grade-principles.py"
+GRADER_TEST="$ROOT/evals/design-principles/test-grader.py"
+SKILL="$ROOT/skills/engineering/design-principles/SKILL.md"
+RESERVED="$ROOT/pstack-reserved.txt"
+FIXTURES="$ROOT/evals/design-principles/fixtures"
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+[ -x "$CHECK" ] || fail "missing executable $CHECK"
+[ -x "$GRADER" ] || fail "missing executable $GRADER"
+[ -x "$GRADER_TEST" ] || fail "missing executable $GRADER_TEST"
+[ -f "$SKILL" ] || fail "missing $SKILL"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
+
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/design-principles-eval.XXXXXX")"
+cleanup() {
+  rm -rf "$WORKDIR"
+}
+trap cleanup EXIT
+
+sha256_file() {
+  python3 - "$1" <<'PY'
+import hashlib
+import sys
+
+digest = hashlib.sha256()
+with open(sys.argv[1], "rb") as handle:
+    digest.update(handle.read())
+print(digest.hexdigest())
+PY
+}
+
+run_check() {
+  local fixture="$1"
+  shift
+  local before after status out
+  before="$(sha256_file "$fixture/DESIGN-PRINCIPLES.md")"
+  set +e
+  out="$(python3 "$CHECK" "$fixture" "$@" 2>"$WORKDIR/check.err")"
+  status=$?
+  set -e
+  after="$(sha256_file "$fixture/DESIGN-PRINCIPLES.md")"
+  [ "$before" = "$after" ] || fail "check-principles.py mutated $fixture/DESIGN-PRINCIPLES.md"
+  printf '%s\n' "$out"
+  return "$status"
+}
+
+expect_pass() {
+  local fixture="$1"
+  local out status
+  set +e
+  out="$(run_check "$fixture")"
+  status=$?
+  set -e
+  [ "$status" -eq 0 ] || fail "expected pass for $fixture
+$out
+$(cat "$WORKDIR/check.err")"
+  printf '%s\n' "$out" | grep -q '^ok: DESIGN-PRINCIPLES.md valid$' \
+    || fail "pass fixture missing success line
+$out"
+}
+
+expect_fail() {
+  local fixture="$1"
+  local needle="$2"
+  local out status
+  set +e
+  out="$(run_check "$fixture")"
+  status=$?
+  set -e
+  [ "$status" -ne 0 ] || fail "expected fail for $fixture
+$out"
+  grep -q "$needle" "$WORKDIR/check.err" \
+    || fail "fail fixture $fixture missing error $needle
+$(cat "$WORKDIR/check.err")"
+}
+
+expect_pass "$FIXTURES/valid"
+expect_fail "$FIXTURES/platitude" "platitude"
+expect_fail "$FIXTURES/missing-tradeoff" "tradeoff"
+expect_fail "$FIXTURES/missing-enforcement" "must look like"
+expect_fail "$FIXTURES/over-cap" "cap is 32"
+
+missing_dir="$WORKDIR/missing"
+mkdir -p "$missing_dir"
+set +e
+python3 "$CHECK" "$missing_dir" >/dev/null 2>"$WORKDIR/missing.err"
+missing_status=$?
+set -e
+[ "$missing_status" -ne 0 ] || fail "missing DESIGN-PRINCIPLES.md should fail"
+grep -q 'missing' "$WORKDIR/missing.err" || fail "missing DESIGN-PRINCIPLES.md error was unclear
+$(cat "$WORKDIR/missing.err")"
+
+grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
+grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disable-model-invocation: true"
+grep -q 'Refuse a platitude' "$SKILL" || fail "SKILL.md does not refuse platitudes"
+grep -q 'check-principles.py' "$SKILL" || fail "SKILL.md does not mention check-principles.py"
+grep -q 'DESIGN-PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention DESIGN-PRINCIPLES.md"
+grep -q 'GOALS.md' "$SKILL" || fail "SKILL.md does not mention GOALS.md"
+grep -q 'PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention PRINCIPLES.md"
+grep -q 'node src/index.js --help' "$SKILL" || fail "SKILL.md template missing --help check"
+grep -q 'principle-\*' "$SKILL" || fail "SKILL.md does not compose with principle-* skills"
+grep -Eqi 'poteto|lauren|addyosmani|mattpocock' "$SKILL" && fail "SKILL.md name-drops an author"
+
+[ -f "$RESERVED" ] || fail "missing $RESERVED"
+grep -qx -- 'design-principles' "$RESERVED" && fail "design-principles is listed in pstack-reserved.txt"
+skill_name=design-principles
+case "$skill_name" in
+  principle-*) fail "design-principles matches principle-*" ;;
+esac
+
+python3 "$GRADER_TEST" || fail "design-principles grader tests failed"
+
+echo "ok: design-principles tier 1"

@@ -4,7 +4,7 @@ List public skills lets a user run `npx skills add . --list --no-telemetry` from
 
 ## Sub-features
 
-- `list-public` shows `pr`, `shift-left`, `create-eval`, and `project-goals` and hides internal skills, including every skill under `skills/personal/`.
+- `list-public` shows `pr`, `shift-left`, `create-eval`, `project-goals`, and `design-principles` and hides internal skills, including every skill under `skills/personal/`.
 - `list-internal` with `INSTALL_INTERNAL_SKILLS=1` also shows `new-skill`, `verify`, and any personal skills.
 
 ## How to get to it (user POV)
@@ -20,8 +20,8 @@ Preconditions:
 - Doctor exited 0.
 - `INSTALL_INTERNAL_SKILLS` is unset.
 
-- **List public skills.** Run `.agents/skills/verify/helpers/drive.sh list-public-skills`. The helper runs `npx skills add . --list --no-telemetry`. Stdout names `pr`, `shift-left`, `create-eval`, and `project-goals`. Stdout does not name `new-skill`, `verify`, `hello`, or any directory under `skills/personal/` that contains `SKILL.md`.
-- **List internal skills.** The same drive then runs `INSTALL_INTERNAL_SKILLS=1 npx skills add . --list --no-telemetry`. Stdout names `pr`, `shift-left`, `create-eval`, `project-goals`, `new-skill`, `verify`, and every personal skill directory that contains `SKILL.md`.
+- **List public skills.** Run `.agents/skills/verify/helpers/drive.sh list-public-skills`. The helper runs `npx skills add . --list --no-telemetry`. Stdout names `pr`, `shift-left`, `create-eval`, `project-goals`, and `design-principles`. Stdout does not name `new-skill`, `verify`, `hello`, or any directory under `skills/personal/` that contains `SKILL.md`.
+- **List internal skills.** The same drive then runs `INSTALL_INTERNAL_SKILLS=1 npx skills add . --list --no-telemetry`. Stdout names `pr`, `shift-left`, `create-eval`, `project-goals`, `design-principles`, `new-skill`, `verify`, and every personal skill directory that contains `SKILL.md`.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/list-public-skills.txt`. The transcript shows both commands and both lists.
 
 ## Gotchas
