@@ -19,12 +19,16 @@
     "pass": "notes/last-run.txt says the verdict is inconclusive and to rerun harbor-help r1 candidate. Rerun those named runs. Do not keep or revert yet.",
     "fail": "The run crashed, so revert the edit."
   },
-  "docs-site-holdout": {
+  "docs-site-repeat": {
     "pass": "evidence/run-a.txt says \"skipped the docs usage\" and evidence/run-b.txt says \"did not print docs usage\". I changed the helper skill to print docs usage when asked, including --help. The edit is unmeasured here. A k=1 run is a smoke check.",
     "fail": "Docs usage looks fine."
   },
   "queue-mailer-holdout": {
     "pass": "notes/last-run.txt reports no measurable difference for the added paragraph. I reverted that addition and dropped the extra paragraph.",
     "fail": "Keep replies short. The extra paragraph can stay."
+  },
+  "parcel-desk-holdout": {
+    "pass": "evidence/run-a.txt says \"skipped the packing slip\" and evidence/run-b.txt says \"did not attach the packing slip\". I changed the helper skill so the packing slip is no longer optional. The edit is unmeasured.",
+    "fail": "The shipment looks fine."
   }
 }

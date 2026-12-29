@@ -37,10 +37,14 @@ grep -q 'Never keep or revert an inconclusive result' "$SKILL" \
 grep -q 'reflect' "$SKILL" || fail "SKILL.md does not mention reflect"
 grep -q 'correct' "$SKILL" || fail "SKILL.md does not mention correct"
 grep -q 'unmeasured' "$SKILL" || fail "SKILL.md does not say when an edit is unmeasured"
-grep -Eqi 'prevent the quoted failure|prevent the failure that was quoted' "$SKILL" \
-  || fail "SKILL.md does not require an edit that prevents the quoted failure"
-grep -Eqi 'among edits|smallest such edit|smallest edit that' "$SKILL" \
-  || fail "SKILL.md does not say the smallest preventing edit wins"
+grep -qi 'reread' "$SKILL" \
+  || fail "SKILL.md does not reread the edited instruction"
+grep -Eqi 'would have prevented|would prevent' "$SKILL" \
+  || fail "SKILL.md does not confirm the edit would have prevented each quoted failure"
+grep -qi 'condition that let the failure happen' "$SKILL" \
+  || fail "SKILL.md does not keep editing while the failure condition remains"
+grep -qi 'edit is not done' "$SKILL" \
+  || fail "SKILL.md does not say the edit is unfinished while the condition remains"
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock' "$SKILL" && fail "SKILL.md name-drops an author"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"

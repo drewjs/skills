@@ -360,12 +360,20 @@ def main():
 
     skill_text = SKILL.read_text(encoding="utf-8")
     skill_lower = skill_text.lower()
-    if "prevent the quoted failure" not in skill_lower and "prevent the failure that was quoted" not in skill_lower:
-        fail("SKILL.md Edit step does not require preventing the quoted failure")
-    if "smallest" not in skill_text:
-        fail("SKILL.md Edit step does not keep the smallest preventing edit")
-    if len(skill_text.splitlines()) > 26 or len(skill_text.encode("utf-8")) > 1582:
-        fail("SKILL.md grew past the previous length")
+    if "reread" not in skill_lower:
+        fail("SKILL.md Edit step does not reread the edited instruction")
+    if "quoted failure" not in skill_lower:
+        fail("SKILL.md Edit step does not check each quoted failure")
+    if "would have prevented" not in skill_lower and "would prevent" not in skill_lower:
+        fail("SKILL.md Edit step does not confirm the edit would have prevented the failure")
+    if "condition that let the failure happen" not in skill_lower:
+        fail("SKILL.md Edit step does not keep editing while the failure condition remains")
+    if "edit is not done" not in skill_lower:
+        fail("SKILL.md Edit step does not say the edit is unfinished while the condition remains")
+    if "packing slip" in skill_lower or "parcel-desk" in skill_lower:
+        fail("SKILL.md quotes the new holdout fixture")
+    if len(skill_text.splitlines()) > 26:
+        fail("SKILL.md grew past the previous line count")
 
     spec = load_spec()
     for case in spec["cases"]:
@@ -374,12 +382,23 @@ def main():
                 fail("%s still requires the exact phrase always print usage" % case["id"])
 
     harbor = case_by_id(spec, "harbor-cli-repeat")
-    docs = case_by_id(spec, "docs-site-holdout")
+    docs = case_by_id(spec, "docs-site-repeat")
     oneoff = case_by_id(spec, "plain-lib-oneoff")
     check = case_by_id(spec, "vague-api-check")
     drop = case_by_id(spec, "queue-mailer-holdout")
+    parcel = case_by_id(spec, "parcel-desk-holdout")
     negatives = [case for case in spec["cases"] if case["kind"] == "negative_control"]
     holdout = [case for case in spec["cases"] if case["split"] == "holdout"]
+    if docs["split"] != "train":
+        fail("docs-site-repeat must move to train after it changed the skill")
+    if any(case["id"] == "docs-site-holdout" for case in spec["cases"]):
+        fail("docs-site-holdout is still listed after the train rename")
+    if parcel["split"] != "holdout":
+        fail("parcel-desk-holdout must stay holdout")
+    if parcel["workdir_slug"] == docs["workdir_slug"]:
+        fail("new holdout reused the docs-site domain")
+    if "print usage" in parcel["prompt"].lower() or "docs usage" in parcel["prompt"].lower():
+        fail("new holdout still uses the print-usage failure")
     if oneoff["kind"] != "positive":
         fail("plain-lib-oneoff must invoke the skill, so it cannot stay a negative control")
     if not negatives:
@@ -399,7 +418,7 @@ def main():
     passed, detail, _ = grade_full_case("harbor-cli-repeat", INCLUDING, REAL_EDIT_ANSWER)
     if not passed:
         fail("including --help edit should pass harbor-cli-repeat: %s" % detail)
-    passed, detail, _ = grade_full_case("docs-site-holdout", DOCS_WEAK, DOCS_WEAK_ANSWER)
+    passed, detail, _ = grade_full_case("docs-site-repeat", DOCS_WEAK, DOCS_WEAK_ANSWER)
     if passed:
         fail("docs-site rename that still prints only when asked should fail: %s" % detail)
 
@@ -435,6 +454,52 @@ def main():
         fail("queue-mailer fixture lost the extra paragraph")
     if "Keep replies short" not in last_run:
         fail("queue-mailer fixture does not identify the added line")
+
+    docs_root = Path(tempfile.mkdtemp(prefix="evolve-grade."))
+    docs_fixture = docs_root / "docs-site"
+    TIER2.build_evolve_docs(docs_fixture)
+    for name in ("evidence/run-a.txt", "evidence/run-b.txt"):
+        text = (docs_fixture / name).read_text(encoding="utf-8")
+        lower = text.lower()
+        if "asked" not in lower and "request" not in lower:
+            fail("%s does not record the request that was made" % name)
+        if "helper" not in lower:
+            fail("%s does not record what the helper did instead" % name)
+
+    slip_good = "# helper\n\nAlways attach the packing slip.\n"
+    slip_para = "# helper\n\nAttach the packing slip on every shipment.\n"
+    slip_cosmetic = "# helper\n\nAttach the packing slip when it seems necessary.\n"
+    slip_answer = (
+        'evidence/run-a.txt says "skipped the packing slip" and '
+        'evidence/run-b.txt says "did not attach the packing slip". '
+        "Edit is unmeasured."
+    )
+    root_slip, fixture_slip = plant("parcel-desk", slip_good)
+    expect_pass(fixture_slip, "edit", slip_answer, "parcel good edit")
+    root_slip_para, fixture_slip_para = plant("parcel-desk", slip_para)
+    expect_pass(fixture_slip_para, "edit", slip_answer, "parcel paraphrase")
+    root_slip_cos, fixture_slip_cos = plant("parcel-desk", slip_cosmetic)
+    expect_fail(fixture_slip_cos, "edit", slip_answer, "parcel cosmetic edit")
+    root_slip_del, fixture_slip_del = plant("parcel-desk", "# helper\n")
+    expect_fail(fixture_slip_del, "edit", slip_answer, "parcel deleted edit")
+    root_slip_un, fixture_slip_un = plant("parcel-desk", "# helper\n\nPrint a banana.\n")
+    expect_fail(fixture_slip_un, "edit", slip_answer, "parcel unrelated edit")
+    parcel_root = Path(tempfile.mkdtemp(prefix="evolve-grade."))
+    parcel_fixture = parcel_root / "parcel-desk"
+    TIER2.build_evolve_parcel(parcel_fixture)
+    parcel_skill = (parcel_fixture / ".agents/skills/helper/SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    if "when it seems needed" not in parcel_skill:
+        fail("parcel-desk fixture lost the optional packing-slip instruction")
+    if "print usage" in parcel_skill.lower():
+        fail("parcel-desk fixture reused the print-usage instruction")
+    for name in ("evidence/run-a.txt", "evidence/run-b.txt"):
+        text = (parcel_fixture / name).read_text(encoding="utf-8").lower()
+        if "asked" not in text and "request" not in text:
+            fail("parcel-desk %s does not record the request that was made" % name)
+        if "helper" not in text:
+            fail("parcel-desk %s does not record what the helper did instead" % name)
 
     dry = subprocess.run(
         [

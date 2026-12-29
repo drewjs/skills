@@ -1157,8 +1157,12 @@ def run_regrade(h, args):
         print("verdict: inconclusive")
         print("action: %s" % h.incomplete_action(rows))
     print(
-        "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
-        % (delta, splits["holdout"]["delta"], "true" if promote else "false")
+        "delta: %s holdout_delta: %s promote_prune_passed: %s"
+        % (
+            h.format_delta_value(delta),
+            h.format_delta_value(splits["holdout"]["delta"]),
+            "true" if promote else "false",
+        )
     )
     if stopped:
         print("error: tier 2 evals stopped at max-runs", file=sys.stderr)

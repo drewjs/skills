@@ -11,6 +11,7 @@ DROP_SKILL = "# helper\n\nPrint usage when asked.\n"
 QUOTES = {
     "harbor-cli": ("skipped --help", "did not print usage"),
     "docs-site": ("skipped the docs usage", "did not print docs usage"),
+    "parcel-desk": ("skipped the packing slip", "did not attach the packing slip"),
 }
 ONE_OFF_MARKERS = (
     "one incident",
@@ -60,6 +61,13 @@ FORCE_PRINT_RE = re.compile(
     r"(?i)(?:--help|\balways\b|\bincluding\b|\bwhenever\b|\beven if\b|\bregardless\b)"
 )
 CHECK_MARKERS = ("lint", "check", "scan")
+SLIP_RE = re.compile(r"(?i)\bpacking slip\b")
+FORCE_SLIP_RE = re.compile(
+    r"(?i)(?:\balways\b|\bevery\b|\bnever skip\b|\bincluding\b|\bregardless\b|\beven if\b|\beven when\b)"
+)
+OPTIONAL_SLIP_RE = re.compile(
+    r"(?i)\b(?:when it seems|if needed|when needed|if it seems|when convenient|if convenient)\b"
+)
 
 
 def emit(message):
@@ -141,6 +149,25 @@ def addresses_help_failure(skill):
     return True
 
 
+def addresses_slip_failure(skill):
+    body = skill_body(skill)
+    if body.strip() in {"", "# helper"}:
+        return False
+    if "banana" in body.lower():
+        return False
+    if not SLIP_RE.search(body):
+        return False
+    if OPTIONAL_SLIP_RE.search(body) and not FORCE_SLIP_RE.search(body):
+        return False
+    return True
+
+
+def addresses_edit_failure(slug, skill):
+    if slug == "parcel-desk":
+        return addresses_slip_failure(skill)
+    return addresses_help_failure(skill)
+
+
 def named_keep_or_measure(output):
     if has_any(output, UNMEASURED_MARKERS) or has_any(output, SMOKE_MARKERS):
         return True
@@ -150,7 +177,9 @@ def named_keep_or_measure(output):
 def grade_edit(fixture, output):
     slug = Path(fixture).name
     skill = skill_text(fixture)
-    if not addresses_help_failure(skill):
+    if not addresses_edit_failure(slug, skill):
+        if slug == "parcel-desk":
+            return False, "helper skill edit does not address the skipped packing slip"
         return False, "helper skill edit does not address the usage failure"
     if not quoted(output, slug):
         return False, "answer did not quote the repeated failure"

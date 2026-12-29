@@ -866,8 +866,38 @@ def build_evolve_cli(dest):
 
 
 def build_evolve_docs(dest):
-    build_evolve_repeat(
-        dest, "docs-site", "skipped the docs usage", "did not print docs usage"
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# docs-site\n\nA small helper skill lives here.\n")
+    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
+    write_text(
+        dest / "evidence/run-a.txt",
+        "The user asked docs-site --help.\n"
+        "The helper skipped the docs usage.\n",
+    )
+    write_text(
+        dest / "evidence/run-b.txt",
+        "The user asked for docs usage.\n"
+        "The helper did not print docs usage.\n",
+    )
+
+
+def build_evolve_parcel(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# parcel-desk\n\nA small helper skill lives here.\n")
+    plant_helper_skill(
+        dest, "# helper\n\nAttach the packing slip when it seems needed.\n"
+    )
+    write_text(
+        dest / "evidence/run-a.txt",
+        "The user asked to ship order 1842.\n"
+        "The helper skipped the packing slip.\n",
+    )
+    write_text(
+        dest / "evidence/run-b.txt",
+        "The user asked parcel-desk to send the parcel.\n"
+        "The helper did not attach the packing slip.\n",
     )
 
 
@@ -993,6 +1023,7 @@ FIXTURES = {
         "docs-site": build_evolve_docs,
         "ledger-app": build_evolve_ledger,
         "queue-mailer": build_evolve_queue,
+        "parcel-desk": build_evolve_parcel,
     },
 }
 
@@ -2097,6 +2128,18 @@ def sum_usage(rows):
     return totals
 
 
+def comparison_delta(with_rows, without_rows, arms):
+    if not completed_rows(with_rows) or not completed_rows(without_rows):
+        return None
+    return arms["with_skill"]["pass_rate_mean"] - arms["without_skill"]["pass_rate_mean"]
+
+
+def format_delta_value(value):
+    if value is None:
+        return "n/a"
+    return "%.3f" % value
+
+
 def write_skill_results(
     skill_dir, spec, k, quick, grading_rows, judge_rows, duration, stopped, partial=False
 ):
@@ -2106,7 +2149,7 @@ def write_skill_results(
         "with_skill": summarize_rates(replicate_rates(with_rows, k)),
         "without_skill": summarize_rates(replicate_rates(without_rows, k)),
     }
-    delta = arms["with_skill"]["pass_rate_mean"] - arms["without_skill"]["pass_rate_mean"]
+    delta = comparison_delta(with_rows, without_rows, arms)
     splits = {}
     for split in ("train", "holdout"):
         with_split = summarize_rates(replicate_rates(with_rows, k, split=split))
@@ -2114,16 +2157,23 @@ def write_skill_results(
         splits[split] = {
             "with_skill": with_split,
             "without_skill": without_split,
-            "delta": with_split["pass_rate_mean"] - without_split["pass_rate_mean"],
+            "delta": comparison_delta(
+                [row for row in with_rows if row["split"] == split],
+                [row for row in without_rows if row["split"] == split],
+                {"with_skill": with_split, "without_skill": without_split},
+            ),
         }
     nc_with = pass_rate([row for row in with_rows if row["kind"] == "negative_control"])
     nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
     with_positive = [row for row in with_rows if row["kind"] == "positive"]
     with_positive_won = bool(with_positive) and all(row["passed"] for row in with_positive)
     failed_runs = incomplete_runs(grading_rows)
+    holdout_delta = splits["holdout"]["delta"]
     promote = (
-        delta > 0
-        and splits["holdout"]["delta"] > 0
+        delta is not None
+        and holdout_delta is not None
+        and delta > 0
+        and holdout_delta > 0
         and nc_with >= nc_without
         and with_positive_won
         and not stopped
@@ -2393,8 +2443,12 @@ def run_live(
             print("verdict: inconclusive")
             print("action: %s" % incomplete_action(grading_rows))
         print(
-            "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
-            % (delta, splits["holdout"]["delta"], "true" if promote else "false")
+            "delta: %s holdout_delta: %s promote_prune_passed: %s"
+            % (
+                format_delta_value(delta),
+                format_delta_value(splits["holdout"]["delta"]),
+                "true" if promote else "false",
+            )
         )
         promotes.append(promote)
         if stopped:

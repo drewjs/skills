@@ -19,7 +19,7 @@ When a deterministic check would catch the failure, stop and point to `shift-lef
 1. Name the failure with quotes from the evidence.
 2. Add or pick a case that reproduces the failure. Never tune on holdout cases.
 3. Ask before any live run that spends quota.
-4. Prevent the quoted failure. Among edits that do, the smallest wins.
+4. Reread the edited instruction against each quoted failure and confirm it would have prevented it. If the condition that let the failure happen is still there, the edit is not done.
 5. Measure old against new. When `scripts/run-tier2.py` is present, pass `--baseline-ref` or `--ablate` and `--change addition`, `--change rewrite`, or `--change removal`. Otherwise use the repo's check command, or say the edit is unmeasured.
 6. k=1 is a smoke check, not proof.
 7. Keep on `keep`. Revert on `reject`. On `no measurable difference`, revert an addition or rewrite; a removal may stay. On `inconclusive`, rerun the named runs. Never keep or revert an inconclusive result.
