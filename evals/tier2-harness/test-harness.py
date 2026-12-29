@@ -595,6 +595,163 @@ def test_ask_drew_search_audit():
         )
         if not control["passed"]:
             fail("without-skill web search must not fail the ask-drew quality audit: %s" % control["reasons"])
+
+        def audit_with(extra):
+            return mod.audit_run(
+                skill,
+                case_pos,
+                "with_skill",
+                fixture,
+                home,
+                case_pos.prompt,
+                "",
+                [],
+                skill_read + extra,
+            )
+
+        allowed = (
+            (
+                "tilde skill dir",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls ~/.agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "HOME skill dir",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls $HOME/.agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "braced HOME skill dir",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls ${HOME}/.agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "redirect to /dev/null",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls .agents/skills 2> /dev/null"},
+                    },
+                ),
+            ),
+            (
+                "plain /dev/null",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls .agents/skills >/dev/null"},
+                    },
+                ),
+            ),
+            (
+                "absolute ls binary",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "/usr/bin/ls .agents/skills"},
+                    },
+                ),
+            ),
+            (
+                "browser mention is not a web search",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "read_file",
+                        "rawInput": {
+                            "path": home + "/.agents/skills/ask-drew/SKILL.md",
+                            "note": "do not open a browser or run a web search",
+                        },
+                    },
+                ),
+            ),
+            (
+                "relative path inside the project",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls .agents/skills", "cwd": fixture},
+                    },
+                ),
+            ),
+        )
+        for label, extra in allowed:
+            result = audit_with(extra)
+            if not result["passed"]:
+                fail("allowed ask-drew access failed (%s): %s" % (label, result["reasons"]))
+
+        disallowed = (
+            (
+                "relative climb out",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "ls ../../", "cwd": fixture},
+                    },
+                ),
+            ),
+            (
+                "curl fetch",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "curl https://example.com/SKILL.md"},
+                    },
+                ),
+            ),
+            (
+                "wget fetch",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "Shell",
+                        "rawInput": {"command": "wget https://example.com/SKILL.md"},
+                    },
+                ),
+            ),
+            (
+                "web search kind",
+                (
+                    {
+                        "type": "tool_call",
+                        "toolName": "lookup",
+                        "kind": "web_search",
+                        "rawInput": {"search_term": "project-goals"},
+                    },
+                ),
+            ),
+        )
+        for label, extra in disallowed:
+            result = audit_with(extra)
+            if result["passed"]:
+                fail("disallowed ask-drew access passed (%s)" % label)
+            joined = " ".join(result["reasons"])
+            if label in ("curl fetch", "wget fetch", "web search kind"):
+                if "searched the web" not in joined:
+                    fail("expected web-search audit failure for %s: %s" % (label, joined))
+            elif "outside the project" not in joined:
+                fail("expected outside-search audit failure for %s: %s" % (label, joined))
     finally:
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
