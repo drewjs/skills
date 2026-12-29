@@ -14,7 +14,7 @@ usage() {
   exit 1
 }
 
-. "$ROOT/scripts/pstack-gate.sh"
+. "$ROOT/scripts/reserved-gate.sh"
 
 tier=1
 skill=""
@@ -93,31 +93,32 @@ run_tier1_baseline() {
   [ -f "$ROOT/AGENTS.md" ] || fail "missing AGENTS.md"
   [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing PRINCIPLES.md"
   [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
-  [ -f "$(pstack_reserved_file)" ] || fail "missing $(pstack_reserved_file)"
-  grep -qx -- "poteto-mode" "$(pstack_reserved_file)" || fail "pstack-reserved.txt missing poteto-mode"
+  [ -f "$(reserved_file)" ] || fail "missing $(reserved_file)"
+  validate_reserved_file || fail "$(reserved_file) is invalid"
+  reserved_source_for_name "poteto-mode" >/dev/null || fail "reserved.txt missing poteto-mode"
 
   agents_lines="$(wc -l < "$ROOT/AGENTS.md" | tr -d ' ')"
   [ "$agents_lines" -le 32 ] || fail "AGENTS.md has $agents_lines lines; cap is 32"
 
   reserved_status=0
-  is_pstack_reserved_name "poteto-mode" || reserved_status=$?
-  [ "$reserved_status" -eq 0 ] || fail "pstack gate did not reserve poteto-mode"
+  is_reserved_name "poteto-mode" || reserved_status=$?
+  [ "$reserved_status" -eq 0 ] || fail "reserved gate did not reserve poteto-mode"
 
   reserved_status=0
-  is_pstack_reserved_name "principle-prove-it-works" || reserved_status=$?
-  [ "$reserved_status" -eq 0 ] || fail "pstack gate did not reserve principle-* names"
+  is_reserved_name "principle-prove-it-works" || reserved_status=$?
+  [ "$reserved_status" -eq 0 ] || fail "reserved gate did not reserve principle-* names"
 
   reserved_status=0
-  is_pstack_reserved_name "pr" || reserved_status=$?
-  [ "$reserved_status" -ne 0 ] || fail "pstack gate reserved public skill pr"
+  is_reserved_name "pr" || reserved_status=$?
+  [ "$reserved_status" -ne 0 ] || fail "reserved gate reserved public skill pr"
 
   local skill_md name
   while IFS= read -r skill_md; do
     [ -n "$skill_md" ] || continue
     name="$(basename "$(dirname "$skill_md")")"
     reserved_status=0
-    is_pstack_reserved_name "$name" || reserved_status=$?
-    [ "$reserved_status" -ne 0 ] || fail "skill name '$name' collides with a reserved pstack name"
+    reserved_source="$(reserved_source_for_name "$name")" || reserved_status=$?
+    [ "$reserved_status" -ne 0 ] || fail "skill name '$name' collides with a reserved $reserved_source name"
   done < <(find "$ROOT/skills" -name SKILL.md)
 
   echo "ok: tier 1 baseline"

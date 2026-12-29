@@ -20,7 +20,7 @@ Keep this file at or under 32 lines.
 
 - Every public and personal skill appears in the generated `README.md` index. Experimental drafts do not. Public skills are not internal.
 - Personal, experimental, and repo-local skills set `metadata.internal: true`, except a symlink to a public skill.
-- No skill name matches `pstack-reserved.txt` or a `principle-*` prefix.
+- No skill name matches `reserved.txt` or a `principle-*` prefix.
 - Every `sources.json` entry has matching `dest/SOURCE.json` and `dest/LICENSE`.
 
 ## Workflow

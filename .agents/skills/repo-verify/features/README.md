@@ -5,8 +5,8 @@ This directory is the maintained source for verifying the user-facing behavior o
 ## Baseline preconditions
 
 - Work from the repository root.
-- Run `.agents/skills/verify/helpers/launch.sh` and require `ready`.
-- Run `.agents/skills/verify/helpers/doctor.sh` and require exit 0.
+- Run `.agents/skills/repo-verify/helpers/launch.sh` and require `ready`.
+- Run `.agents/skills/repo-verify/helpers/doctor.sh` and require exit 0.
 - Keep `INSTALL_INTERNAL_SKILLS` unset unless a step sets it.
 - Do not install skills into this checkout.
 
@@ -14,7 +14,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Start every recipe from the baseline state unless its preconditions say otherwise.
 - Treat every command as literal.
-- Run drives through `.agents/skills/verify/helpers/drive.sh <feature>`.
+- Run drives through `.agents/skills/repo-verify/helpers/drive.sh <feature>`.
 - Keep proof artifacts under `.scratch/verify-evidence/`. Cleanup does not remove them.
 
 ## Proof and skip reporting
@@ -41,6 +41,6 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Install public skills](./install-public-skills.md) covers a temp-directory bare `-y` install of `pr`, `shift-left`, `create-eval`, `project-goals`, `design-principles`, and `empirical-research`.
 - [Install personal skill](./install-personal-skill.md) covers a temp-HOME global install of `repo-doctor` and `setup-repo`.
 - [AGENTS.md line cap](./agents-line-cap.md) covers the 32-line `AGENTS.md` cap.
-- [pstack collision gate](./pstack-collision.md) covers reserved-name rejection.
+- [Reserved-name collision gate](./reserved-collision.md) covers reserved-name rejection.
 - [Personal track](./personal-track.md) covers `skills/personal/repo-doctor`, `skills/personal/setup-repo`, and CLI hiding while public `--list` still names `pr`, `shift-left`, `create-eval`, `project-goals`, `design-principles`, and `empirical-research`.
 - [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`, `evals/repo-doctor/run-tier1.sh`, `evals/setup-repo/run-tier1.sh`, `evals/shift-left/run-tier1.sh`, `evals/create-eval/run-tier1.sh`, `evals/project-goals/run-tier1.sh`, `evals/design-principles/run-tier1.sh`, `evals/empirical-research/run-tier1.sh`, and `evals/tier2-harness/run-tier1.sh`.

@@ -7,7 +7,7 @@ GRADER="$ROOT/evals/design-principles/grade-principles.py"
 GRADER_TEST="$ROOT/evals/design-principles/test-grader.py"
 CHECKER_TEST="$ROOT/evals/design-principles/test-checker.py"
 SKILL="$ROOT/skills/engineering/design-principles/SKILL.md"
-RESERVED="$ROOT/pstack-reserved.txt"
+RESERVED="$ROOT/reserved.txt"
 FIXTURES="$ROOT/evals/design-principles/fixtures"
 
 fail() {
@@ -119,7 +119,7 @@ grep -q 'principle-\*' "$SKILL" || fail "SKILL.md does not compose with principl
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock' "$SKILL" && fail "SKILL.md name-drops an author"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
-grep -qx -- 'design-principles' "$RESERVED" && fail "design-principles is listed in pstack-reserved.txt"
+grep -qx -- 'design-principles' "$RESERVED" && fail "design-principles is listed in reserved.txt"
 skill_name=design-principles
 case "$skill_name" in
   principle-*) fail "design-principles matches principle-*" ;;

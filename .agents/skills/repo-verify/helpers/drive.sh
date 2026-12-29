@@ -10,7 +10,7 @@ fail() {
 }
 
 feature="${1:-}"
-[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills|install-personal-skill|agents-line-cap|pstack-collision|personal-track|run-evals-tier1>"
+[ -n "$feature" ] || fail "usage: drive.sh <check-skills|list-public-skills|install-public-skills|install-personal-skill|agents-line-cap|reserved-collision|personal-track|run-evals-tier1>"
 
 run_id="${VERIFY_RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 evidence_dir="$ROOT/.scratch/verify-evidence/$run_id"
@@ -59,7 +59,7 @@ case "$feature" in
       printf '%s\n' "$public_out" | grep -q "project-goals" || fail "public list missing project-goals"
       printf '%s\n' "$public_out" | grep -q "design-principles" || fail "public list missing design-principles"
       printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
-      for leaked in new-skill verify hello; do
+      for leaked in new-skill repo-verify hello; do
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
           fail "public list leaked $leaked"
         fi
@@ -81,7 +81,7 @@ EOF
       printf '%s\n' "$internal_out"
       echo "exit: $internal_status"
       [ "$internal_status" -eq 0 ] || exit "$internal_status"
-      for name in pr shift-left create-eval project-goals design-principles empirical-research new-skill verify; do
+      for name in pr shift-left create-eval project-goals design-principles empirical-research new-skill repo-verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
       while IFS= read -r name; do
@@ -112,7 +112,7 @@ EOF
       echo "ok: AGENTS.md line cap"
     } >"$out" 2>&1
     ;;
-  pstack-collision)
+  reserved-collision)
     collide_dir="$ROOT/skills/personal/poteto-mode"
     cleanup_collision() {
       rm -rf "$collide_dir"
@@ -124,7 +124,7 @@ EOF
       cat > "$collide_dir/SKILL.md" <<'SKILL'
 ---
 name: poteto-mode
-description: Temporary colliding skill for the pstack gate.
+description: Temporary colliding skill for the reserved-name gate.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -136,12 +136,15 @@ Temporary collision probe.
 SKILL
       echo "\$ scripts/check-skills.sh"
       set +e
-      "$ROOT/scripts/check-skills.sh"
+      collide_out="$("$ROOT/scripts/check-skills.sh" 2>&1)"
       status=$?
       set -e
+      printf '%s\n' "$collide_out"
       echo "exit: $status"
       [ "$status" -ne 0 ] || fail "check-skills accepted colliding skill name poteto-mode"
-      echo "ok: pstack collision rejected"
+      printf '%s\n' "$collide_out" | grep -q "poteto-mode" || fail "collision output missing poteto-mode"
+      printf '%s\n' "$collide_out" | grep -q "pstack" || fail "collision output missing reserved source pstack"
+      echo "ok: reserved collision rejected"
       cleanup_collision
       trap - EXIT
       [ ! -e "$collide_dir" ] || fail "temporary colliding skill was not removed"

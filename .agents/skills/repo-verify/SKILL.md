@@ -1,28 +1,28 @@
 ---
-name: verify
-description: Drive this repo's skill checks, public skill list, temp-directory install, personal skill install, line cap, pstack gate, personal track, and Tier 1 evals including the Tier 2 harness.
+name: repo-verify
+description: Drive this repo's skill checks, public skill list, temp-directory install, personal skill install, line cap, reserved-name gate, personal track, and Tier 1 evals including the Tier 2 harness.
 disable-model-invocation: true
 metadata:
   internal: true
 ---
 
-# verify
+# repo-verify
 
 This repo is a skills aggregator. Users run `npx skills add`. There is no long-running server.
 
-Work from the repository root. Helpers live in `.agents/skills/verify/helpers/` and are executable.
+Work from the repository root. Helpers live in `.agents/skills/repo-verify/helpers/` and are executable.
 
 ## Launch
 
 1. Confirm you are at the repository root (`sources.json` and `scripts/check-skills.sh` exist).
-2. Run `.agents/skills/verify/helpers/launch.sh`.
+2. Run `.agents/skills/repo-verify/helpers/launch.sh`.
 3. Ready means the helper prints `ready` and exits 0. That helper checks `git`, `jq`, `python3`, `node`, and `npx`, then runs `npx --yes skills --help`.
 
 There is no process to keep alive. Each drive is a short CLI command.
 
 ## Doctor
 
-Run `.agents/skills/verify/helpers/doctor.sh`.
+Run `.agents/skills/repo-verify/helpers/doctor.sh`.
 
 It is read-only. It fails unless:
 
@@ -40,7 +40,7 @@ It is read-only. It fails unless:
 - `.agents/skills/design-principles/SKILL.md` resolves to the public design-principles skill
 - `.agents/skills/empirical-research/SKILL.md` resolves to the public empirical-research skill
 - `skills/personal/` exists
-- `PRINCIPLES.md`, `pstack-reserved.txt`, and `evals/README.md` exist
+- `PRINCIPLES.md`, `reserved.txt`, and `evals/README.md` exist
 - `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
 - `evals/repo-doctor/evals.json`, `evals/setup-repo/evals.json`, `evals/shift-left/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, and `evals/empirical-research/evals.json` exist
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
@@ -56,12 +56,12 @@ Read `features/README.md`, then drive one mapped feature.
 - Temp install: `scripts/smoke-install.sh`
 - Personal install: `npx skills add . --skill repo-doctor -g` and `npx skills add . --skill setup-repo -g` into a temp HOME
 - AGENTS.md line cap
-- pstack collision gate
+- reserved-name collision gate
 - Personal track hiding
 - Tier 1 evals: `scripts/run-evals.sh`
 - Tier 2 dry-run: `scripts/run-evals.sh --tier 2 --all --dry-run`
 
-`.agents/skills/verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `pstack-collision`, `personal-track`, `run-evals-tier1`.
+`.agents/skills/repo-verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `reserved-collision`, `personal-track`, `run-evals-tier1`.
 
 One drive at a time. Do not install into this checkout. The install smoke test uses a temp directory. The personal install uses a temp HOME.
 
@@ -75,7 +75,7 @@ Pass means the real CLI or script succeeded and the observable result matches th
 
 ## Cleanup
 
-Run `.agents/skills/verify/helpers/cleanup.sh`.
+Run `.agents/skills/repo-verify/helpers/cleanup.sh`.
 
 Cleanup removes temp install directories created by the run. It does not delete `.scratch/verify-evidence/`. After cleanup, the evidence files from the drive must still exist.
 
@@ -84,15 +84,15 @@ Never kill processes by name. This skill starts no background server.
 ## Helpers
 
 ```bash
-.agents/skills/verify/helpers/launch.sh
-.agents/skills/verify/helpers/doctor.sh
-.agents/skills/verify/helpers/drive.sh check-skills
-.agents/skills/verify/helpers/drive.sh list-public-skills
-.agents/skills/verify/helpers/drive.sh install-public-skills
-.agents/skills/verify/helpers/drive.sh install-personal-skill
-.agents/skills/verify/helpers/drive.sh agents-line-cap
-.agents/skills/verify/helpers/drive.sh pstack-collision
-.agents/skills/verify/helpers/drive.sh personal-track
-.agents/skills/verify/helpers/drive.sh run-evals-tier1
-.agents/skills/verify/helpers/cleanup.sh
+.agents/skills/repo-verify/helpers/launch.sh
+.agents/skills/repo-verify/helpers/doctor.sh
+.agents/skills/repo-verify/helpers/drive.sh check-skills
+.agents/skills/repo-verify/helpers/drive.sh list-public-skills
+.agents/skills/repo-verify/helpers/drive.sh install-public-skills
+.agents/skills/repo-verify/helpers/drive.sh install-personal-skill
+.agents/skills/repo-verify/helpers/drive.sh agents-line-cap
+.agents/skills/repo-verify/helpers/drive.sh reserved-collision
+.agents/skills/repo-verify/helpers/drive.sh personal-track
+.agents/skills/repo-verify/helpers/drive.sh run-evals-tier1
+.agents/skills/repo-verify/helpers/cleanup.sh
 ```

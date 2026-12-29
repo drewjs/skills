@@ -26,7 +26,7 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Run Tier 1.** Run `.agents/skills/verify/helpers/drive.sh run-evals-tier1`. The helper runs `scripts/run-evals.sh`. Exit code `0` and stdout contain `ok: repo-doctor tier 1`, `ok: setup-repo tier 1`, `ok: shift-left tier 1`, `ok: create-eval tier 1`, `ok: project-goals tier 1`, `ok: design-principles tier 1`, `ok: empirical-research tier 1`, `ok: tier2-harness tier 1`, and `ok: tier 1 evals passed`.
+- **Run Tier 1.** Run `.agents/skills/repo-verify/helpers/drive.sh run-evals-tier1`. The helper runs `scripts/run-evals.sh`. Exit code `0` and stdout contain `ok: repo-doctor tier 1`, `ok: setup-repo tier 1`, `ok: shift-left tier 1`, `ok: create-eval tier 1`, `ok: project-goals tier 1`, `ok: design-principles tier 1`, `ok: empirical-research tier 1`, `ok: tier2-harness tier 1`, and `ok: tier 1 evals passed`.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/run-evals-tier1.txt`. The transcript shows the command, `ok: tier 1 baseline`, `ok: repo-doctor tier 1`, `ok: setup-repo tier 1`, `ok: shift-left tier 1`, `ok: create-eval tier 1`, `ok: project-goals tier 1`, `ok: design-principles tier 1`, `ok: empirical-research tier 1`, `ok: tier2-harness tier 1`, and the final ok line.
 
 ## Gotchas

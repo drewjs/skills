@@ -1,6 +1,6 @@
 # Repo checks
 
-Repo checks let a maintainer run `scripts/check-skills.sh` and see whether skills, provenance, tracks, the pstack gate, the `AGENTS.md` line cap, shell and Python syntax, and the install smoke test still hold.
+Repo checks let a maintainer run `scripts/check-skills.sh` and see whether skills, provenance, tracks, the reserved-name gate, the `AGENTS.md` line cap, shell and Python syntax, and the install smoke test still hold.
 
 ## Sub-features
 
@@ -19,7 +19,7 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Run checks.** Run `.agents/skills/verify/helpers/drive.sh check-skills`. The helper runs `scripts/check-skills.sh`. Exit code `0` and stdout contain `ok: all skill checks passed`.
+- **Run checks.** Run `.agents/skills/repo-verify/helpers/drive.sh check-skills`. The helper runs `scripts/check-skills.sh`. Exit code `0` and stdout contain `ok: all skill checks passed`.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/check-skills.txt`. The transcript shows the command, the smoke-install success line, and the final ok line.
 
 ## Gotchas
