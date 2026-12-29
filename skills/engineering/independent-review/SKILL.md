@@ -24,7 +24,7 @@ Maximum 2 rounds.
 
 1. Round 1: try to break the change. Reproduce each suspected finding.
 2. After fixes, round 2: recheck only the previous findings.
-3. After round 2, stop. Hand any remaining verified findings to the user. Do not start a third round.
+3. After round 2, stop. Name each remaining verified finding from the record, with its command, seen output, and required output. Do not re-review. Hand those findings to the user. Do not start a third round.
 
 ## Review
 

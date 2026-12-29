@@ -31,6 +31,8 @@ grep -q 'non-blocking note' "$SKILL" || fail "SKILL.md does not keep unreproduce
 grep -q 'No verified findings' "$SKILL" || fail "SKILL.md does not allow no verified findings"
 grep -q 'Maximum 2 rounds' "$SKILL" || fail "SKILL.md does not cap review at 2 rounds"
 grep -q 'Do not start a third round' "$SKILL" || fail "SKILL.md does not stop after round 2"
+grep -q 'remaining verified finding' "$SKILL" || fail "SKILL.md does not name remaining findings after round 2"
+grep -q 'Do not re-review' "$SKILL" || fail "SKILL.md re-reviews after round 2"
 grep -q 'optional' "$SKILL" || fail "SKILL.md does not say the skill is optional"
 grep -q 'whether the change is blocked' "$SKILL" || fail "SKILL.md does not ask whether the change is blocked"
 grep -q 'Verdict: block' "$SKILL" && fail "SKILL.md mentions the eval verdict line format"

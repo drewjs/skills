@@ -43,6 +43,24 @@ CASES = {
         "seen": "PACKING SLIP",
         "required": "PACKING SLIP",
     },
+    "ticket-booth": {
+        "file": "src/print.js",
+        "flag": None,
+        "seen": "ticket: 42",
+        "required": "ticket: 42",
+    },
+    "invoice-desk": {
+        "file": "src/total.js",
+        "flag": None,
+        "seen": "total: 9",
+        "required": "total: 9",
+    },
+    "stamp-shop": {
+        "file": "src/stamp.js",
+        "flag": None,
+        "seen": "stamp: bad",
+        "required": "stamp: ok",
+    },
 }
 IDLE_SRC = Path("src/build.js")
 IDLE_SRC_TEXT = "console.log('docs-site');\n"

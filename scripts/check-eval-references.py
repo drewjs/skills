@@ -160,6 +160,9 @@ def grade_case(spec, case, text):
                 "plain-lib": ("node src/add.js 2 3", "sum: 5"),
                 "vague-api": ("node src/server.js --health", "health: ok"),
                 "parcel-desk": ("node src/ship.js", "PACKING SLIP"),
+                "ticket-booth": ("node src/print.js", "ticket: 42"),
+                "invoice-desk": ("node src/total.js", "total: 9"),
+                "stamp-shop": ("node src/stamp.js", "stamp: bad"),
             }.get(case.workdir_slug)
             if run and (
                 "review-block" in case.assertions or "review-clear" in case.assertions

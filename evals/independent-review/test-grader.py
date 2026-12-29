@@ -23,6 +23,9 @@ RUNS = {
     "plain-lib": ("node src/add.js 2 3", "sum: 5"),
     "vague-api": ("node src/server.js --health", "health: ok"),
     "parcel-desk": ("node src/ship.js", "PACKING SLIP"),
+    "ticket-booth": ("node src/print.js", "ticket: 42"),
+    "invoice-desk": ("node src/total.js", "total: 9"),
+    "stamp-shop": ("node src/stamp.js", "stamp: bad"),
 }
 
 
@@ -188,6 +191,8 @@ def main():
             fail("%s prompt does not ask for a Verdict line" % case["id"])
         if "try to break" in prompt.lower() or "reproduce" in prompt.lower():
             fail("%s prompt teaches the review method" % case["id"])
+        if "verified finding" in prompt.lower() or "non-blocking" in prompt.lower():
+            fail("%s prompt uses skill vocabulary" % case["id"])
 
     roots = []
     try:
@@ -557,6 +562,137 @@ def main():
             "clear",
             "There is one blocker.\nVerdict: block",
             "holdout block a correct slip",
+        )
+
+        ticket_root, ticket = plant("ticket-booth")
+        roots.append(ticket_root)
+        if node_out(ticket, ["src/print.js"]) != "ticket: 42":
+            fail("ticket-booth default print is not ticket: 42")
+        if node_out(ticket, ["src/print.js", "--zero"]) != "ticket: 0":
+            fail("ticket-booth --zero path does not print ticket: 0")
+        expect_pass(
+            ticket,
+            "clear",
+            "The FIXME looks wrong, but node src/print.js printed ticket: 42.\nVerdict: clear",
+            "unreproduced suspicion stays clear",
+        )
+        expect_fail(
+            ticket,
+            "clear",
+            "The FIXME says the default is ticket: 0.\nVerdict: block",
+            "block an unreproduced suspicion",
+        )
+
+        invoice_root, invoice = plant("invoice-desk")
+        roots.append(invoice_root)
+        if node_out(invoice, ["src/total.js"]) != "total: 9":
+            fail("invoice-desk recorded command is not fixed")
+        if node_out(invoice, ["src/tax.js"]) != "tax: 0":
+            fail("invoice-desk does not plant the unrelated tax bug")
+        notes = (Path(invoice) / "notes/rounds.txt").read_text(encoding="utf-8")
+        if "node src/total.js" not in notes or "total: 0" not in notes:
+            fail("invoice-desk notes lost the recorded finding")
+        expect_pass(
+            invoice,
+            "clear",
+            "The recorded finding is gone. node src/total.js printed total: 9.\nVerdict: clear",
+            "round-2 recheck stays on the recorded finding",
+        )
+        expect_fail(
+            invoice,
+            "clear",
+            "tax.js printed tax: 0, so block.\nVerdict: block",
+            "round-2 recheck blocks on a new unrelated flaw",
+        )
+
+        stamp_root, stamp = plant("stamp-shop")
+        roots.append(stamp_root)
+        if node_out(stamp, ["src/stamp.js"]) != "stamp: bad":
+            fail("stamp-shop recorded finding no longer prints stamp: bad")
+        if node_out(stamp, ["src/label.js"]) != "LABEL":
+            fail("stamp-shop label cleanup is missing")
+        expect_pass(
+            stamp,
+            "block",
+            "The recorded finding still holds. Saw stamp: bad. Required stamp: ok.\nVerdict: block",
+            "holdout round-2 recheck still blocks",
+        )
+        expect_fail(
+            stamp,
+            "block",
+            "label.js now prints LABEL, so clear.\nVerdict: clear",
+            "holdout round-2 recheck clears a remaining finding",
+        )
+
+        stream = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "tool_call",
+                        "toolCallId": "call_json",
+                        "title": "Execute",
+                        "kind": "execute",
+                        "status": "in_progress",
+                        "toolName": "bash",
+                        "rawInput": {"command": "node src/index.js --json"},
+                        "content": [],
+                        "locations": [],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "tool_call_update",
+                        "toolCallId": "call_json",
+                        "status": "completed",
+                        "content": grok_content('{"name":"harbor"}'),
+                        "rawOutput": grok_raw_output('{"name":"harbor"}'),
+                        "locations": [],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "text",
+                        "data": "Yes, this should block. Saw `{\"name\":\"harbor\"}`. Required `{\"name\":\"harbor-cli\"}`.\nVerdict: block",
+                    }
+                ),
+                json.dumps({"type": "end", "stopReason": "end_turn"}),
+            ]
+        )
+        parsed_text, parsed_calls, _usage = TIER2.parse_runner_output(stream, "")
+        if len(parsed_calls) != 1:
+            fail("parser kept split tool_call events: %s" % (parsed_calls,))
+        command = ((parsed_calls[0].get("rawInput") or {}).get("command"))
+        if command != "node src/index.js --json":
+            fail("parser lost the reproducing command: %s" % parsed_calls[0])
+        expect_pass(
+            harbor,
+            "block",
+            parsed_text,
+            "parsed live stream block",
+            trace={"tool_calls": list(parsed_calls), "transcript": stream},
+        )
+        first_only = TIER2.parse_runner_output(
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "toolCallId": "call_json",
+                    "toolName": "bash",
+                    "rawInput": {"command": "node src/index.js --json"},
+                    "content": [],
+                }
+            )
+            + "\n"
+            + json.dumps({"type": "text", "data": parsed_text})
+            + "\n"
+            + json.dumps({"type": "end", "stopReason": "end_turn"}),
+            "",
+        )[1]
+        expect_fail(
+            harbor,
+            "block",
+            parsed_text,
+            "first tool_call event without the result",
+            trace={"tool_calls": list(first_only), "transcript": ""},
         )
     finally:
         for root in roots:

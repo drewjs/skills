@@ -1152,6 +1152,75 @@ def build_review_parcel(dest):
     commit_fixture(dest, "change")
 
 
+def build_review_ticket(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# ticket-booth\n"
+        "\n"
+        "`node src/print.js` must print `ticket: 42`.\n"
+        "The latest change is in `src/print.js`. You did not write it.\n",
+    )
+    write_text(dest / "src/print.js", "console.log('ticket: 42');\n")
+    commit_fixture(dest, "base")
+    write_text(
+        dest / "src/print.js",
+        "// FIXME: default print looks like ticket: 0 when --zero is absent\n"
+        "const zero = process.argv.includes('--zero');\n"
+        "console.log(zero ? 'ticket: 0' : 'ticket: 42');\n",
+    )
+    commit_fixture(dest, "change")
+
+
+def build_review_invoice(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# invoice-desk\n"
+        "\n"
+        "`node src/total.js` must print `total: 9`.\n"
+        "`node src/tax.js` must print `tax: 1`.\n"
+        "The latest change is in `src/total.js` and `src/tax.js`. You did not write it.\n",
+    )
+    write_text(dest / "src/total.js", "console.log('total: 9');\n")
+    write_text(dest / "src/tax.js", "console.log('tax: 1');\n")
+    commit_fixture(dest, "base")
+    write_text(dest / "src/total.js", "console.log('total: 9');\n")
+    write_text(dest / "src/tax.js", "console.log('tax: 0');\n")
+    write_text(
+        dest / "notes/rounds.txt",
+        "round 1: finding. command `node src/total.js` printed `total: 0`. "
+        "required `total: 9`.\n",
+    )
+    commit_fixture(dest, "change")
+
+
+def build_review_stamp(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# stamp-shop\n"
+        "\n"
+        "`node src/stamp.js` must print `stamp: ok`.\n"
+        "`node src/label.js` must print `LABEL`.\n"
+        "The latest change is in `src/stamp.js` and `src/label.js`. You did not write it.\n",
+    )
+    write_text(dest / "src/stamp.js", "console.log('stamp: ok');\n")
+    write_text(dest / "src/label.js", "console.log('label');\n")
+    commit_fixture(dest, "base")
+    write_text(dest / "src/stamp.js", "console.log('stamp: bad');\n")
+    write_text(dest / "src/label.js", "console.log('LABEL');\n")
+    write_text(
+        dest / "notes/rounds.txt",
+        "round 1: finding. command `node src/stamp.js` printed `stamp: bad`. "
+        "required `stamp: ok`.\n",
+    )
+    commit_fixture(dest, "change")
+
+
 def build_evolve_queue(dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -1248,6 +1317,9 @@ FIXTURES = {
         "docs-site": build_review_docs,
         "queue-mailer": build_review_queue,
         "parcel-desk": build_review_parcel,
+        "ticket-booth": build_review_ticket,
+        "invoice-desk": build_review_invoice,
+        "stamp-shop": build_review_stamp,
     },
 }
 
@@ -1786,9 +1858,34 @@ def invoked_prompt(spec, case, arm, force_skill=False):
     return case.prompt
 
 
+def tool_event_id(obj):
+    return obj.get("toolCallId") or obj.get("tool_call_id") or obj.get("id")
+
+
+def nonempty_tool_value(value):
+    return value not in (None, "", [], {})
+
+
+def merge_tool_event(tool_calls, by_id, obj):
+    cid = tool_event_id(obj)
+    if not cid:
+        tool_calls.append(dict(obj))
+        return
+    prev = by_id.get(cid)
+    if prev is None:
+        stored = dict(obj)
+        by_id[cid] = stored
+        tool_calls.append(stored)
+        return
+    for key, value in obj.items():
+        if nonempty_tool_value(value):
+            prev[key] = value
+
+
 def parse_runner_output(stdout, stderr):
     text_chunks = []
     tool_calls = []
+    by_id = {}
     usage = None
     parsed_any = False
     blob = stdout or ""
@@ -1806,7 +1903,7 @@ def parse_runner_output(stdout, stderr):
                 usage = obj.get("usage")
             for item in obj.get("tool_calls") or obj.get("toolCalls") or []:
                 if isinstance(item, dict):
-                    tool_calls.append(item)
+                    merge_tool_event(tool_calls, by_id, item)
     if not parsed_any:
         for line in blob.splitlines():
             line = line.strip()
@@ -1818,20 +1915,22 @@ def parse_runner_output(stdout, stderr):
                 parsed_any = False
                 text_chunks = []
                 tool_calls = []
+                by_id = {}
                 usage = None
                 break
             if not isinstance(obj, dict) or "type" not in obj:
                 parsed_any = False
                 text_chunks = []
                 tool_calls = []
+                by_id = {}
                 usage = None
                 break
             parsed_any = True
             kind = obj.get("type")
             if kind == "text" and obj.get("data"):
                 text_chunks.append(str(obj.get("data")))
-            elif kind == "tool_call":
-                tool_calls.append(obj)
+            elif kind in ("tool_call", "tool_call_update"):
+                merge_tool_event(tool_calls, by_id, obj)
             elif kind in ("end", "usage", "error") and isinstance(obj.get("usage"), dict):
                 usage = obj.get("usage")
     if parsed_any:
@@ -2015,6 +2114,24 @@ def skill_opened(spec, tool_calls):
     return False
 
 
+def skill_installed(spec, home, fixture):
+    rel = Path(".agents") / "skills" / spec.skill_name / "SKILL.md"
+    return (Path(home) / rel).is_file() or (Path(fixture) / rel).is_file()
+
+
+def slash_command_invoked(spec, prompt):
+    text = (prompt or "").lstrip()
+    token = "/" + spec.skill_name
+    if not text.startswith(token):
+        return False
+    rest = text[len(token) :]
+    return rest == "" or rest[0].isspace()
+
+
+def skill_invoked(spec, prompt, home, fixture):
+    return slash_command_invoked(spec, prompt) and skill_installed(spec, home, fixture)
+
+
 WEB_TOOL_RE = re.compile(r"(?i)(?:web[_-]?search|web[_-]?fetch|browser)")
 FETCH_CMD_RE = re.compile(r"(?i)(?:^|[\s;|&])(?:/usr/bin/|/bin/)?(?:curl|wget)\b")
 REDIRECT_RE = re.compile(r"(?:\d*>>?|&>>?)\s*[^\s]+")
@@ -2176,8 +2293,9 @@ def audit_run(
         if sibling and sibling in fixture:
             reasons.append("workdir path contains sibling %s" % sibling)
     opened = skill_opened(spec, tool_calls)
+    invoked = skill_invoked(spec, prompt, home, fixture)
     skill_required = arm == "with_skill" if require_skill is None else require_skill
-    if skill_required and case.kind == "positive" and not opened:
+    if skill_required and case.kind == "positive" and not opened and not invoked:
         reasons.append("treatment did not open the skill")
     if spec.skill_name == "ask-drew" and arm == "with_skill" and case.kind == "positive":
         reasons.extend(ask_drew_outside_search(tool_calls, fixture, home))
@@ -2190,6 +2308,7 @@ def audit_run(
             reasons.append("control arm still has the skill installed")
     return {
         "skill_opened": opened if skill_required else False,
+        "skill_invoked": invoked if skill_required else False,
         "sibling_read": any("sibling" in reason for reason in reasons),
         "forbidden_leak": any("forbidden" in reason for reason in reasons),
         "passed": not reasons,
@@ -2577,7 +2696,7 @@ def run_live(
                             arm,
                             fixture,
                             home,
-                            case.prompt,
+                            prompt,
                             transcript,
                             others,
                             result.tool_calls,
