@@ -16,8 +16,9 @@ Return one short checked recommendation. Do not plan the work. Do not implement 
 2. Read `GOALS.md` and `DESIGN-PRINCIPLES.md` when they are present. Cite the goal and principle ids the idea helps or hurts, and give a short reason after each id. Do not treat those files as proof. Do not write or edit either file.
 3. Test the claim in this repo with a small reversible probe: run the relevant command, measure, or prototype in a scratch copy or branch. Report what ran and what happened. Never present an unchecked claim as fact. If no probe is possible, say so and lower the confidence.
 4. Leave the working tree unchanged after probes. Restore any scratch edits. Do not install packages or use the network unless the user asks.
-5. Tie confidence to the evidence. Use `high` only when a probe directly tests the claim. Use `medium` when the probe is adjacent or incomplete. Use `low` when no probe ran.
-6. Print one note. Write a file only when the user asks. Keep the note at or under 25 lines. Use this shape:
+5. Tie confidence to the evidence. Use `high` only when a probe directly tests the claim in question. A flag that works is not evidence that the flag is used. When docs and code conflict, cap confidence at `medium`. Use `medium` when the probe is adjacent or incomplete. Use `low` when no probe ran.
+6. Name a concrete next command unless confidence is `high`. `none` is allowed only with `high`.
+7. Print one note. Write a file only when the user asks. Keep the note at or under 25 lines. Use this shape:
 
    ```markdown
    # Research
@@ -41,7 +42,7 @@ Return one short checked recommendation. Do not plan the work. Do not implement 
    <next-command or none>
    ```
 
-7. Resolve this skill directory. A public install lives under `.agents/skills/empirical-research/`. Run the bundled checker by a path relative to that directory:
+8. Resolve this skill directory. A public install lives under `.agents/skills/empirical-research/`. Run the bundled checker by a path relative to that directory:
 
    `scripts/check-note.py <note> <target>`
 

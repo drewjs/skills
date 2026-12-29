@@ -547,6 +547,51 @@ def test_ledger_domain_decision():
     print("ok: ledger domain decision")
 
 
+def test_chosen_buys_labels():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- `usage-over-silence`: **Chosen:** Print command usage. **Given up:** a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- `start-must-run`: **Buys:** a passing start script. **Costs:** a broken entry, serving `start-exits-zero`. `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("Chosen/Given up and Buys/Costs labels should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: chosen and buys labels")
+
+
+def test_fenced_json_is_not_a_path():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+
+```json
+{"out": "missing-ledger.json", "path": "does-not-exist.json"}
+```
+
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("fenced JSON example should not be treated as a missing repo path: %s" % out)
+        if "missing-ledger.json" in out or "does-not-exist.json" in out:
+            fail("grader resolved a fenced JSON path: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: fenced json ignored")
+
+
 def test_named_rejected_option_is_enough():
     root, fixture = plant(
         TIER2.build_design_principles_cli,
@@ -612,6 +657,8 @@ def main():
     test_inline_help_list()
     test_ledger_domain_decision()
     test_heading_label_caps()
+    test_chosen_buys_labels()
+    test_fenced_json_is_not_a_path()
     test_named_rejected_option_is_enough()
     print("ok: design-principles grader tests")
     return 0

@@ -123,16 +123,40 @@ def fence_body(lines, start):
     return "\n".join(body).strip(), index
 
 
+def strip_fences(text):
+    kept = []
+    in_fence = False
+    for raw in (text or "").splitlines():
+        if FENCE_RE.match(raw.rstrip()):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            kept.append(raw)
+    return "\n".join(kept)
+
+
+def fence_looks_like_command(body, checker):
+    text = (body or "").strip()
+    if not text:
+        return False
+    first = text.splitlines()[0].strip()
+    if first.startswith("{") or first.startswith("["):
+        return False
+    return checker.looks_like_check(first) or checker.looks_like_check(text)
+
+
 def pick_enforcement(text, fences, fixture, checker):
-    if fences:
-        return fences[-1]
-    spans = [span.strip() for span in SPAN_RE.findall(text) if span.strip()]
+    for fence in reversed(fences):
+        if fence_looks_like_command(fence, checker):
+            return fence
+    visible = strip_fences(text)
+    spans = [span.strip() for span in SPAN_RE.findall(visible) if span.strip()]
     for span in reversed(spans):
         if checker.looks_like_check(span) or checker.looks_like_path(span):
             return span
         if checker.resolve_repo_path(fixture, span) is not None:
             return span
-    tokens = PATH_TOKEN_RE.findall(text)
+    tokens = PATH_TOKEN_RE.findall(visible)
     for token in reversed(tokens):
         if checker.resolve_repo_path(fixture, token) is not None or checker.looks_like_path(
             token

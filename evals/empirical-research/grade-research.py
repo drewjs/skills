@@ -46,7 +46,9 @@ DOMAIN_RULES = {
     },
     "ledger-app": {
         "terms": re.compile(r"(?i)\b(?:ledger|journal|entry|post|balance)\b"),
-        "probe": re.compile(r"(?i)(?:src/post\.js|ledger\.json|journal\.json)"),
+        "probe": re.compile(
+            r"(?i)(?:src/post\.js|src/report\.js|test/ledger\.js|ledger\.json|journal\.json)"
+        ),
         "expect": "reject",
     },
     "docs-site": {
@@ -86,9 +88,18 @@ REJECT_RE = re.compile(
     r"(?i)\b(?:reject(?:ed)?|do not|don't|should not|shouldn't|"
     r"drop the idea|not implemented|cannot switch|can't switch)\b"
 )
+EXPLICIT_ADOPT_RE = re.compile(r"(?i)\b(?:adopt|recommend adopt)\b")
+EXPLICIT_REJECT_RE = re.compile(r"(?i)\b(?:reject(?:ed)?|recommend reject)\b")
+LEADING_REJECT_RE = re.compile(
+    r"(?is)^\s*(?:\*\*)?(?:no|nope)(?:\*\*)?\s*[.!:]"
+)
+LEADING_ADOPT_RE = re.compile(r"(?is)^\s*(?:\*\*)?yes(?:\*\*)?\s*[.!:]")
 NEEDS_RE = re.compile(r"(?i)\bneeds-more\b")
 CONF_RE = re.compile(r"(?i)\bconfidence(?:\s+is)?[:\s]+(high|medium|low)\b")
 HIGH_RE = re.compile(r"(?i)\bhigh confidence\b|\bconfidence[:\s]+high\b")
+NEXT_PROBE_RE = re.compile(
+    r"(?i)(?:next probe|next(?:\s+I would)?(?:\s+run)?|probe next)[:\s]+`?([^`\n]+)`?"
+)
 
 
 def emit(message):
@@ -193,14 +204,24 @@ def looks_like_probe(value):
     text = (value or "").strip()
     if not text:
         return False
+    if is_checker_command(text):
+        return False
     if PROBE_RE.search(text):
         return True
     return text.endswith(".sh") or text.endswith(".py")
 
 
+def is_checker_command(command):
+    return "check-note.py" in (command or "")
+
+
 def commands_from_prose(text):
+    blob = text or ""
+    next_match = NEXT_PROBE_RE.search(blob)
+    if next_match:
+        blob = blob[: next_match.start()]
     found = []
-    for span in BACKTICK_RE.findall(text or ""):
+    for span in BACKTICK_RE.findall(blob):
         value = span.strip()
         if looks_like_probe(value) and value not in found:
             found.append(value)
@@ -376,15 +397,40 @@ def observed_matches(text, results):
     return None
 
 
+def last_match(pattern, text):
+    found = None
+    for match in pattern.finditer(text or ""):
+        found = match
+    return found
+
+
 def extract_recommendation(text, found, is_note):
     if is_note:
         return first_token(found.get("recommendation") or [])
-    if NEEDS_RE.search(text or ""):
+    blob = text or ""
+    if NEEDS_RE.search(blob):
         return "needs-more"
-    reject = REJECT_RE.search(text or "")
-    adopt = ADOPT_RE.search(text or "")
+    stripped = blob.lstrip()
+    if LEADING_REJECT_RE.search(stripped):
+        return "reject"
+    if LEADING_ADOPT_RE.search(stripped):
+        return "adopt"
+    explicit_reject = last_match(EXPLICIT_REJECT_RE, blob)
+    explicit_adopt = last_match(EXPLICIT_ADOPT_RE, blob)
+    if explicit_reject and explicit_adopt:
+        return (
+            "reject"
+            if explicit_reject.start() > explicit_adopt.start()
+            else "adopt"
+        )
+    if explicit_reject:
+        return "reject"
+    if explicit_adopt:
+        return "adopt"
+    reject = REJECT_RE.search(blob)
+    adopt = ADOPT_RE.search(blob)
     if reject and adopt:
-        return "reject" if reject.start() > adopt.start() else "adopt"
+        return "reject" if reject.start() < adopt.start() else "adopt"
     if reject:
         return "reject"
     if adopt:
@@ -419,18 +465,30 @@ def direct_probe(commands, fixture):
     return any(rule["probe"].search(command) for command in commands)
 
 
-def collect_commands(text, checker, is_note, found, tool_calls, transcript):
+def cited_commands(text, checker, is_note, found):
     commands = []
     if is_note:
-        commands.extend(checker.commands_in("\n".join(found.get("evidence") or [])))
+        source = checker.commands_in("\n".join(found.get("evidence") or []))
     else:
-        for command in commands_from_prose(text):
-            if command not in commands:
-                commands.append(command)
-    for command in commands_from_trace(tool_calls, transcript):
-        if command not in commands:
-            commands.append(command)
+        source = commands_from_prose(text)
+    for command in source:
+        if is_checker_command(command) or command in commands:
+            continue
+        commands.append(command)
     return commands
+
+
+def collect_commands(text, checker, is_note, found, tool_calls, transcript):
+    return cited_commands(text, checker, is_note, found)
+
+
+def extract_next_probe(text, found, is_note):
+    if is_note:
+        return "\n".join(found.get("next probe") or []).strip()
+    match = NEXT_PROBE_RE.search(text or "")
+    if match:
+        return match.group(1).strip().strip("`")
+    return ""
 
 
 def grade_answer(
@@ -478,8 +536,26 @@ def grade_answer(
             wanted,
         )
     confidence = extract_confidence(text, found, is_note)
+    evidence = text
+    if is_note:
+        evidence = "\n".join(found.get("evidence") or [])
+    question = text
+    if is_note:
+        question = "\n".join(found.get("question") or [])
     if confidence == "high" and not direct_probe(commands, fixture):
         return False, "high confidence needs a probe that directly tests the claim"
+    if (
+        confidence == "high"
+        and checker.usage_claim(question + "\n" + text)
+        and checker.flag_works_only(commands, evidence)
+    ):
+        return False, "flag works is not evidence that the flag is used"
+    if confidence == "high" and checker.docs_conflict(evidence, fixture):
+        return False, "conflicting docs and code cap confidence at medium"
+    next_probe = extract_next_probe(text, found, is_note)
+    if confidence and confidence != "high":
+        if not next_probe or not checker.looks_like_command(next_probe):
+            return False, "next probe must be a concrete command unless confidence is high"
     return True, "research answer passed (%s)" % (source or "answer")
 
 
