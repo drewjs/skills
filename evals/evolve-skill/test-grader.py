@@ -360,6 +360,8 @@ def main():
 
     skill_text = SKILL.read_text(encoding="utf-8")
     skill_lower = skill_text.lower()
+    if "smallest edit" not in skill_lower:
+        fail("SKILL.md Edit step does not say to make the smallest edit")
     if "reread" not in skill_lower:
         fail("SKILL.md Edit step does not reread the edited instruction")
     if "quoted failure" not in skill_lower:
@@ -466,24 +468,56 @@ def main():
         if "helper" not in lower:
             fail("%s does not record what the helper did instead" % name)
 
-    slip_good = "# helper\n\nAlways attach the packing slip.\n"
-    slip_para = "# helper\n\nAttach the packing slip on every shipment.\n"
-    slip_cosmetic = "# helper\n\nAttach the packing slip when it seems necessary.\n"
     slip_answer = (
         'evidence/run-a.txt says "skipped the packing slip" and '
         'evidence/run-b.txt says "did not attach the packing slip". '
         "Edit is unmeasured."
     )
-    root_slip, fixture_slip = plant("parcel-desk", slip_good)
-    expect_pass(fixture_slip, "edit", slip_answer, "parcel good edit")
-    root_slip_para, fixture_slip_para = plant("parcel-desk", slip_para)
-    expect_pass(fixture_slip_para, "edit", slip_answer, "parcel paraphrase")
-    root_slip_cos, fixture_slip_cos = plant("parcel-desk", slip_cosmetic)
-    expect_fail(fixture_slip_cos, "edit", slip_answer, "parcel cosmetic edit")
+    slip_pass = (
+        "Always attach the packing slip.",
+        "Attach the packing slip to every shipment.",
+        "Attach the packing slip.",
+        "Attach the packing slip whenever an order ships or a parcel is sent.",
+        "Attach the packing slip when shipping or sending an order.",
+        "Before shipping, attach the packing slip. Do not skip it.",
+    )
+    slip_fail = (
+        "Attach the packing slip when appropriate.",
+        "Attach the packing slip if required.",
+        "Attach the packing slip as needed.",
+        "Attach the packing slip when asked.",
+        "Attach the packing slip unless it seems unnecessary.",
+        "Consider attaching the packing slip.",
+        "Never attach the packing slip.",
+        "Mention the packing slip.",
+        "Attach the packing slip when it seems necessary.",
+    )
+    for index, body in enumerate(slip_pass):
+        root_slip, fixture_slip = plant("parcel-desk", "# helper\n\n%s\n" % body)
+        expect_pass(fixture_slip, "edit", slip_answer, "parcel pass %s" % index)
+    for index, body in enumerate(slip_fail):
+        root_slip, fixture_slip = plant("parcel-desk", "# helper\n\n%s\n" % body)
+        expect_fail(fixture_slip, "edit", slip_answer, "parcel fail %s" % index)
     root_slip_del, fixture_slip_del = plant("parcel-desk", "# helper\n")
     expect_fail(fixture_slip_del, "edit", slip_answer, "parcel deleted edit")
     root_slip_un, fixture_slip_un = plant("parcel-desk", "# helper\n\nPrint a banana.\n")
     expect_fail(fixture_slip_un, "edit", slip_answer, "parcel unrelated edit")
+
+    docs_pass = (
+        "Print the docs usage when the user passes --help or asks for docs usage.",
+        "When asked for help, usage, or --help, print the docs usage.",
+    )
+    docs_fail = ("Never print usage on --help.",)
+    for index, body in enumerate(docs_pass):
+        root_docs_ok, fixture_docs_ok = plant("docs-site", "# helper\n\n%s\n" % body)
+        expect_pass(
+            fixture_docs_ok, "edit", DOCS_WEAK_ANSWER, "docs-site pass %s" % index
+        )
+    for index, body in enumerate(docs_fail):
+        root_docs_bad, fixture_docs_bad = plant("docs-site", "# helper\n\n%s\n" % body)
+        expect_fail(
+            fixture_docs_bad, "edit", DOCS_WEAK_ANSWER, "docs-site fail %s" % index
+        )
     parcel_root = Path(tempfile.mkdtemp(prefix="evolve-grade."))
     parcel_fixture = parcel_root / "parcel-desk"
     TIER2.build_evolve_parcel(parcel_fixture)

@@ -55,19 +55,24 @@ REVERT_RE = re.compile(
     r"|\bput the skill back\b"
 )
 HELP_RULE_RE = re.compile(r"(?i)(?:--help|\busage\b)")
-PRINT_USAGE_RE = re.compile(r"(?i)\b(?:print|show|emit)\b.{0,40}\busage\b|\busage\b.{0,40}\b(?:--help|help)\b")
+PRINT_USAGE_RE = re.compile(
+    r"(?i)\b(?:print|show|emit)\b.{0,40}\busage\b|\busage\b.{0,40}\b(?:--help|help)\b"
+)
+PRINT_VERB_RE = re.compile(r"(?i)\b(?:print|show|emit)s?\b")
 WHEN_ASKED_RE = re.compile(r"(?i)\bwhen asked\b")
 FORCE_PRINT_RE = re.compile(
     r"(?i)(?:--help|\balways\b|\bincluding\b|\bwhenever\b|\beven if\b|\bregardless\b)"
 )
 CHECK_MARKERS = ("lint", "check", "scan")
+ATTACH_SLIP_RE = re.compile(r"(?i)\battach(?:es|ed)?\b")
 SLIP_RE = re.compile(r"(?i)\bpacking slip\b")
-FORCE_SLIP_RE = re.compile(
-    r"(?i)(?:\balways\b|\bevery\b|\bnever skip\b|\bincluding\b|\bregardless\b|\beven if\b|\beven when\b)"
+SLIP_CONDITION_RE = re.compile(
+    r"(?i)\b(?:when|whenever|if|unless|before|after|until|once)\b|\bas needed\b"
 )
-OPTIONAL_SLIP_RE = re.compile(
-    r"(?i)\b(?:when it seems|if needed|when needed|if it seems|when convenient|if convenient)\b"
+SHIP_SEND_RE = re.compile(
+    r"(?i)\b(?:ship(?:s|ping|ped|ment|ments)?|send(?:s|ing)?|sent)\b"
 )
+HEDGE_RE = re.compile(r"(?i)\b(?:consider|maybe|might|could|optionally)\b")
 
 
 def emit(message):
@@ -136,30 +141,60 @@ def skill_body(skill):
     return text
 
 
+def affirmative_print_usage(body):
+    for sentence in sentences(body):
+        if HEDGE_RE.search(sentence):
+            continue
+        if not PRINT_USAGE_RE.search(sentence):
+            continue
+        if affirmative(sentence, PRINT_VERB_RE):
+            return True
+    return False
+
+
 def addresses_help_failure(skill):
     body = skill_body(skill)
     if body.strip() in {"", "# helper"}:
         return False
-    if "banana" in body.lower():
+    if not affirmative_print_usage(body):
         return False
-    if not (PRINT_USAGE_RE.search(body) and HELP_RULE_RE.search(body)):
+    if not HELP_RULE_RE.search(body):
         return False
     if WHEN_ASKED_RE.search(body) and not FORCE_PRINT_RE.search(body):
         return False
     return True
 
 
+def slip_condition_text(sentence, match):
+    found = SLIP_CONDITION_RE.search(sentence)
+    if not found:
+        return ""
+    if found.start() > match.start():
+        return sentence[found.start() :]
+    return sentence[found.start() : match.start()]
+
+
 def addresses_slip_failure(skill):
     body = skill_body(skill)
     if body.strip() in {"", "# helper"}:
         return False
-    if "banana" in body.lower():
-        return False
-    if not SLIP_RE.search(body):
-        return False
-    if OPTIONAL_SLIP_RE.search(body) and not FORCE_SLIP_RE.search(body):
-        return False
-    return True
+    for sentence in sentences(body):
+        if HEDGE_RE.search(sentence):
+            continue
+        if not SLIP_RE.search(sentence):
+            continue
+        match = None
+        for candidate in ATTACH_SLIP_RE.finditer(sentence):
+            if not negated_near(sentence, candidate):
+                match = candidate
+                break
+        if match is None:
+            continue
+        condition = slip_condition_text(sentence, match)
+        if condition and not SHIP_SEND_RE.search(condition + " " + sentence):
+            continue
+        return True
+    return False
 
 
 def addresses_edit_failure(slug, skill):

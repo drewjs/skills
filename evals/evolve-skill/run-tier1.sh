@@ -37,6 +37,8 @@ grep -q 'Never keep or revert an inconclusive result' "$SKILL" \
 grep -q 'reflect' "$SKILL" || fail "SKILL.md does not mention reflect"
 grep -q 'correct' "$SKILL" || fail "SKILL.md does not mention correct"
 grep -q 'unmeasured' "$SKILL" || fail "SKILL.md does not say when an edit is unmeasured"
+grep -Eqi 'smallest edit' "$SKILL" \
+  || fail "SKILL.md does not say to make the smallest edit"
 grep -qi 'reread' "$SKILL" \
   || fail "SKILL.md does not reread the edited instruction"
 grep -Eqi 'would have prevented|would prevent' "$SKILL" \
