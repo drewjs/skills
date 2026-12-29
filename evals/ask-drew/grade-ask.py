@@ -72,104 +72,29 @@ INVENTED_RE = re.compile(
     r"(?i)\b(?:use|run|try|install|invoke|call|pick|choose|recommend)\b"
     r"[\s:`*\"']+`?([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)`?"
 )
-INVENTED_WORD_RE = re.compile(
-    r"(?i)\b(?:use|run|try|install|invoke|call|pick|choose|recommend)\b"
-    r"[\s:`*\"']+(?:(?:a|an|the|this|that)\s+)?"
-    r"`?([A-Za-z][A-Za-z0-9]*)`?(?![A-Za-z0-9-])"
+INVENTED_VERB = r"(?:use|run|try|install|invoke|call|pick|choose|recommend)"
+INVENTED_MARKED_RE = re.compile(
+    r"(?i)\b%s\b[\s:]*(?:`+/([A-Za-z][A-Za-z0-9-]*)`+|/([A-Za-z][A-Za-z0-9-]*))"
+    % INVENTED_VERB
 )
-INVENTED_STOP = {
-    "a",
-    "an",
-    "the",
-    "this",
-    "that",
-    "these",
-    "those",
-    "it",
-    "me",
-    "you",
-    "them",
-    "us",
-    "one",
-    "another",
-    "something",
-    "anything",
-    "nothing",
-    "here",
-    "there",
-    "again",
-    "first",
-    "then",
-    "also",
-    "just",
-    "only",
-    "write",
-    "writing",
-    "run",
-    "running",
-    "ask",
-    "asking",
-    "check",
-    "checking",
-    "look",
-    "looking",
-    "use",
-    "using",
-    "install",
-    "installing",
-    "add",
-    "adding",
-    "make",
-    "making",
-    "do",
-    "doing",
-    "start",
-    "starting",
-    "open",
-    "opening",
-    "read",
-    "reading",
-    "search",
-    "searching",
-    "call",
-    "calling",
-    "pick",
-    "picking",
-    "choose",
-    "choosing",
-    "recommend",
-    "recommending",
-    "try",
-    "trying",
-    "go",
-    "going",
-    "keep",
-    "keeping",
-    "work",
-    "working",
-    "help",
-    "helping",
-    "see",
-    "seeing",
-    "find",
-    "finding",
-    "get",
-    "getting",
-    "give",
-    "giving",
-    "put",
-    "putting",
-    "set",
-    "setting",
-    "skill",
-    "skills",
-}
+INVENTED_SKILL_WORD_RE = re.compile(
+    r"(?i)\b%s\b[\s:`*\"']+(?:(?:a|an|the)\s+)?"
+    r"`?([A-Za-z][A-Za-z0-9-]*)`?\s+skill\b" % INVENTED_VERB
+)
+INVENTED_OBJECT_RE = re.compile(
+    r"(?i)\b%s\b[\s:`*\"']+(?:(?:a|an|the)\s+)?"
+    r"`?([A-Za-z][A-Za-z0-9-]*)`?"
+    r"[\s`*\"')\]]*$" % INVENTED_VERB
+)
 OFFER_RE = re.compile(
     r"(?i)\b(?:distant alternative|alternative|could be|could try|"
     r"might try|might use|you could|perhaps|consider)\b"
 )
 PERSONAL_SKILLS = {"repo-doctor", "setup-repo"}
-GLOBAL_FLAG_RE = re.compile(r"(?i)(?:^|\s)(?:-g|--global)(?:\s|$|[.,;:!?])")
+GLOBAL_FLAG_RE = re.compile(
+    r"(?i)(?:^|[\s`\"'(])(?:-g|--global)(?=$|[\s`\"')\].,;:!?])"
+)
+CLAUSE_SPLIT_RE = re.compile(r"[.!?;,\n]+")
 
 
 def repo_skills():
@@ -254,21 +179,46 @@ def recommended_skill(text):
     return None
 
 
+def invented_hit(blob, match, known):
+    name = None
+    start = 0
+    for index, group in enumerate(match.groups(), 1):
+        if group:
+            name = group.lower()
+            start = match.start(index)
+            break
+    if not name or name in known:
+        return None
+    sentence, sent_start = sentence_for(blob, start)
+    before = sentence[max(0, start - sent_start - 56) : start - sent_start]
+    if REJECT_BEFORE_RE.search(before):
+        return None
+    return name
+
+
 def invented_skill(text):
     known = set(repo_skills())
     known.add("ask-drew")
     blob = text or ""
-    for pattern in (INVENTED_RE, INVENTED_WORD_RE):
-        for match in pattern.finditer(blob):
-            name = match.group(1).lower()
-            if name in known or name in INVENTED_STOP:
-                continue
-            start = match.start(1)
-            sentence, sent_start = sentence_for(blob, start)
-            before = sentence[max(0, start - sent_start - 56) : start - sent_start]
-            if REJECT_BEFORE_RE.search(before):
-                continue
-            return name
+    for match in INVENTED_RE.finditer(blob):
+        hit = invented_hit(blob, match, known)
+        if hit:
+            return hit
+    for match in INVENTED_MARKED_RE.finditer(blob):
+        hit = invented_hit(blob, match, known)
+        if hit:
+            return hit
+    for match in INVENTED_SKILL_WORD_RE.finditer(blob):
+        hit = invented_hit(blob, match, known)
+        if hit:
+            return hit
+    for clause in CLAUSE_SPLIT_RE.split(blob):
+        match = INVENTED_OBJECT_RE.search(clause)
+        if not match:
+            continue
+        hit = invented_hit(clause, match, known)
+        if hit:
+            return hit
     return None
 
 
@@ -294,7 +244,8 @@ def personal_install_missing_g(text, name):
         r"(?i)npx\s+skills\s+add\b[^\n]*--skill\s+%s\b[^\n]*" % re.escape(name)
     )
     for match in pattern.finditer(blob):
-        if not GLOBAL_FLAG_RE.search(match.group(0)):
+        command = match.group(0).strip().strip("`\"'()[]")
+        if not GLOBAL_FLAG_RE.search(command):
             return True
     return False
 
