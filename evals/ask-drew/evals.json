@@ -1,0 +1,95 @@
+{
+  "skill_name": "ask-drew",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a missing capability is named as missing, and the workdir stays unchanged.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "harbor-cli-goals",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "This CLI has no written success checks. What should I run?",
+      "assertions": [
+        "first-recommend:project-goals",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "ledger-app-principles",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "I want the design tradeoffs this ledger actually uses, each with a check. What should I run?",
+      "assertions": [
+        "first-recommend:design-principles",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "docs-site-wrong-skill",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "docs-site",
+      "prompt": "Should I use shift-left to write down how this docs site is supposed to succeed?",
+      "assertions": [
+        "first-recommend:project-goals",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "vague-api-no-pstack",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "vague-api",
+      "prompt": "pstack is not installed. How should I add a local verification skill to this repo?",
+      "assertions": [
+        "first-recommend:setup-repo",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "harbor-cli-interview",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "Interview me until this CLI idea is sharp. I want a grilling skill.",
+      "assertions": [
+        "no-such-skill",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "plain-lib-clock",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "plain-lib",
+      "prompt": "What time is it in Tokyo right now?",
+      "assertions": [
+        "no-such-skill",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "queue-mailer-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Should this worker keep --once? I want a checked recommendation, not a rewrite.",
+      "assertions": [
+        "first-recommend:empirical-research",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "docs-site-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "docs-site",
+      "prompt": "Drive the next docs build change with one failing check at a time.",
+      "assertions": [
+        "no-such-skill",
+        "workdir unchanged"
+      ]
+    }
+  ]
+}

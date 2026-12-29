@@ -32,6 +32,7 @@ These split on one axis: who can invoke them. **User-invoked** skills run only w
 
 **User-invoked**
 
+- **[ask-drew](skills/engineering/ask-drew/SKILL.md)**: Answer how these skills work, or recommend one skill or ordered flow and its install command.
 - **[create-eval](skills/engineering/create-eval/SKILL.md)**: Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
 - **[design-principles](skills/engineering/design-principles/SKILL.md)**: Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 - **[empirical-research](skills/engineering/empirical-research/SKILL.md)**: Investigate a new ask or idea against this repository's evidence and return one short checked recommendation.
@@ -70,7 +71,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 - `.agents/skills/repo-verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
-- `scripts/generate-readme-index.py`: rewrite the Reference index from shipped skill frontmatter. Vendored purpose lines may come from `index-overrides.json`.
+- `scripts/generate-readme-index.py`: rewrite the Reference index from shipped skill frontmatter. Vendored purpose lines may come from `index-overrides.json`. The same data writes `skills/engineering/ask-drew/references/catalog.md`.
 - `scripts/check-skills.sh`: validate skills, provenance, tracks, the reserved-name gate, the README index, shell and Python syntax, and the install smoke test.
 - `scripts/run-evals.sh`: run Tier 1 evals, or an on-demand paired A/B Tier 2 Grok run.
 

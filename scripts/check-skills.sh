@@ -203,6 +203,9 @@ fi
 [ -x "$ROOT/scripts/generate-readme-index.py" ] || fail "missing executable scripts/generate-readme-index.py"
 python3 "$ROOT/scripts/generate-readme-index.py" --check \
   || fail "README.md skills index is out of date"
+[ -x "$ROOT/scripts/check-ask-drew.py" ] || fail "missing executable scripts/check-ask-drew.py"
+python3 "$ROOT/scripts/check-ask-drew.py" \
+  || fail "ask-drew checks failed"
 
 while IFS= read -r script; do
   [ -n "$script" ] || continue

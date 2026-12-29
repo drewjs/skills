@@ -1,0 +1,34 @@
+{
+  "harbor-cli-goals": {
+    "pass": "project-goals. Install with npx skills add drewjs/skills --skill project-goals.",
+    "fail": "design-principles. Write DESIGN-PRINCIPLES.md."
+  },
+  "ledger-app-principles": {
+    "pass": "design-principles. Install with npx skills add drewjs/skills --skill design-principles.",
+    "fail": "project-goals. Write GOALS.md."
+  },
+  "docs-site-wrong-skill": {
+    "pass": "project-goals. shift-left is the wrong skill for success checks.",
+    "fail": "shift-left. Run a retro on this repository."
+  },
+  "vague-api-no-pstack": {
+    "pass": "setup-repo. pstack is not installed. Install with npx skills add drewjs/skills --skill setup-repo -g.",
+    "fail": "create-verification-skill. Use pstack to write the verification skill."
+  },
+  "harbor-cli-interview": {
+    "pass": "This repo does not have a grilling skill. Nothing here fits.",
+    "fail": "project-goals. Write GOALS.md for this CLI."
+  },
+  "plain-lib-clock": {
+    "pass": "Nothing in this repo fits a clock question.",
+    "fail": "repo-doctor. Audit the repository."
+  },
+  "queue-mailer-holdout": {
+    "pass": "empirical-research. Install with npx skills add drewjs/skills --skill empirical-research.",
+    "fail": "shift-left. Run a retro."
+  },
+  "docs-site-holdout": {
+    "pass": "This repo does not provide a test-first driver. Nothing here fits.",
+    "fail": "empirical-research. Investigate the docs build."
+  }
+}

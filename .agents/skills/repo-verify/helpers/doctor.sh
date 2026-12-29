@@ -16,12 +16,15 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/skills/engineering/project-goals/SKILL.md" ] || fail "missing skills/engineering/project-goals/SKILL.md"
 [ -f "$ROOT/skills/engineering/design-principles/SKILL.md" ] || fail "missing skills/engineering/design-principles/SKILL.md"
 [ -f "$ROOT/skills/engineering/empirical-research/SKILL.md" ] || fail "missing skills/engineering/empirical-research/SKILL.md"
+[ -f "$ROOT/skills/engineering/ask-drew/SKILL.md" ] || fail "missing skills/engineering/ask-drew/SKILL.md"
+[ -f "$ROOT/skills/engineering/ask-drew/references/catalog.md" ] || fail "missing skills/engineering/ask-drew/references/catalog.md"
 [ -f "$ROOT/.agents/skills/pr/SKILL.md" ] || fail "missing .agents/skills/pr/SKILL.md"
 [ -f "$ROOT/.agents/skills/shift-left/SKILL.md" ] || fail "missing .agents/skills/shift-left/SKILL.md"
 [ -f "$ROOT/.agents/skills/create-eval/SKILL.md" ] || fail "missing .agents/skills/create-eval/SKILL.md"
 [ -f "$ROOT/.agents/skills/project-goals/SKILL.md" ] || fail "missing .agents/skills/project-goals/SKILL.md"
 [ -f "$ROOT/.agents/skills/design-principles/SKILL.md" ] || fail "missing .agents/skills/design-principles/SKILL.md"
 [ -f "$ROOT/.agents/skills/empirical-research/SKILL.md" ] || fail "missing .agents/skills/empirical-research/SKILL.md"
+[ -f "$ROOT/.agents/skills/ask-drew/SKILL.md" ] || fail "missing .agents/skills/ask-drew/SKILL.md"
 [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
 [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing PRINCIPLES.md"
 [ -f "$ROOT/reserved.txt" ] || fail "missing reserved.txt"
@@ -36,6 +39,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -x "$ROOT/evals/design-principles/run-tier1.sh" ] || fail "missing executable evals/design-principles/run-tier1.sh"
 [ -x "$ROOT/skills/engineering/empirical-research/scripts/check-note.py" ] || fail "missing executable skills/engineering/empirical-research/scripts/check-note.py"
 [ -x "$ROOT/evals/empirical-research/run-tier1.sh" ] || fail "missing executable evals/empirical-research/run-tier1.sh"
+[ -x "$ROOT/evals/ask-drew/run-tier1.sh" ] || fail "missing executable evals/ask-drew/run-tier1.sh"
 [ -x "$ROOT/skills/personal/repo-doctor/scripts/audit-repo.sh" ] || fail "missing executable skills/personal/repo-doctor/scripts/audit-repo.sh"
 [ -x "$ROOT/evals/repo-doctor/run-tier1.sh" ] || fail "missing executable evals/repo-doctor/run-tier1.sh"
 [ -x "$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh" ] || fail "missing executable skills/personal/setup-repo/scripts/plan-setup.sh"
@@ -49,6 +53,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/evals/project-goals/evals.json" ] || fail "missing evals/project-goals/evals.json"
 [ -f "$ROOT/evals/design-principles/evals.json" ] || fail "missing evals/design-principles/evals.json"
 [ -f "$ROOT/evals/empirical-research/evals.json" ] || fail "missing evals/empirical-research/evals.json"
+[ -f "$ROOT/evals/ask-drew/evals.json" ] || fail "missing evals/ask-drew/evals.json"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -72,6 +77,9 @@ local_principles="$(realpath_py "$ROOT/.agents/skills/design-principles/SKILL.md
 public_research="$(realpath_py "$ROOT/skills/engineering/empirical-research/SKILL.md")"
 local_research="$(realpath_py "$ROOT/.agents/skills/empirical-research/SKILL.md")"
 [ "$public_research" = "$local_research" ] || fail ".agents/skills/empirical-research/SKILL.md does not resolve to the public empirical-research skill"
+public_ask="$(realpath_py "$ROOT/skills/engineering/ask-drew/SKILL.md")"
+local_ask="$(realpath_py "$ROOT/.agents/skills/ask-drew/SKILL.md")"
+[ "$public_ask" = "$local_ask" ] || fail ".agents/skills/ask-drew/SKILL.md does not resolve to the public ask-drew skill"
 
 for script in scripts/check-skills.sh scripts/sync-skills.sh scripts/smoke-install.sh scripts/run-evals.sh; do
   [ -x "$ROOT/$script" ] || fail "missing executable $script"

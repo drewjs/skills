@@ -1,0 +1,25 @@
+---
+name: ask-drew
+description: Answer how these skills work, or recommend one skill or ordered flow and its install command.
+disable-model-invocation: true
+---
+
+# ask-drew
+
+Answer the question, or recommend one skill or an ordered flow plus its install command.
+
+The workflow in `references/workflow.md` is optional. Never treat it as required.
+
+1. Check which skills are installed. Look in `.agents/skills/` and the user skill directories.
+2. Read only the matching file under `references/` and the target `SKILL.md` before you describe that skill.
+3. If the question is how something works, answer from those files. This skill is self-contained.
+4. If the question is what to run, name the skill or ordered flow first. Prefer an installed skill. Give the install command for any recommended skill that is missing.
+5. Public install: `npx skills add drewjs/skills --skill <name>`. Personal install: `npx skills add drewjs/skills --skill <name> -g`.
+6. If nothing in this repo fits, say that plainly. Do not invent a skill.
+7. Do not start the recommended work unless the user asks you to run it.
+
+Use `references/catalog.md` for the skill list. Use `references/routing.md` to choose among similar skills. Use `references/pstack.md` when the question mentions pstack. Use `references/scaling.md` for solo work, a small team, many agents, or quota care.
+
+Keep the answer short. Lead with the skill name or with a plain statement that nothing fits.
+
+Read `references/catalog.md` when you need the current skill list. Do not invent a skill that is absent from that catalog.

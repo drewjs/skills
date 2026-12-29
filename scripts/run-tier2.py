@@ -23,6 +23,7 @@ VALIDATOR = ROOT / "skills" / "engineering" / "create-eval" / "scripts" / "valid
 GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
 PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
 RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
+ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -901,6 +902,14 @@ FIXTURES = {
         "ledger-app": build_empirical_research_ledger,
         "queue-mailer": build_empirical_research_queue,
     },
+    "ask-drew": {
+        "harbor-cli": build_project_goals_cli,
+        "plain-lib": build_project_goals_plain,
+        "vague-api": build_project_goals_api,
+        "docs-site": build_project_goals_docs,
+        "ledger-app": build_project_goals_ledger,
+        "queue-mailer": build_project_goals_queue,
+    },
 }
 
 
@@ -1015,6 +1024,41 @@ def run_research_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if proc.returncode != 0:
         return False, detail or "research grader failed"
     return True, detail or "research grader passed"
+
+
+def run_ask_grader(fixture, mode, output):
+    if not ASK_GRADER.is_file():
+        return False, "missing grader at %s" % ASK_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="ask-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="ask-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(ASK_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "ask grader failed"
+    return True, detail or "ask grader passed"
 
 
 def run_principles_grader(fixture, mode):
@@ -1450,6 +1494,10 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_research_grader(fixture, "checked", output, tool_calls, transcript)
     if text == "no-research-note":
         return run_research_grader(fixture, "absent", output, tool_calls, transcript)
+    if text.startswith("first-recommend:"):
+        return run_ask_grader(fixture, "first:" + text.split(":", 1)[1], output)
+    if text == "no-such-skill":
+        return run_ask_grader(fixture, "none", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"
