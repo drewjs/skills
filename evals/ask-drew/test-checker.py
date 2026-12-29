@@ -57,6 +57,18 @@ def main():
         lambda text: text + "\n- `not-in-reserved`\n",
         "absent from reserved.txt",
     )
+    plugin_dir = ROOT / ".claude-plugin"
+    try:
+        plugin_dir.mkdir()
+        (plugin_dir / "plugin.json").write_text("{}\n")
+        code, out = run_check()
+        if code == 0:
+            fail("checker passed after restoring .claude-plugin")
+        if ".claude-plugin" not in out:
+            fail("checker missed .claude-plugin: %s" % out)
+    finally:
+        if plugin_dir.exists():
+            shutil.rmtree(plugin_dir)
     print("ok: ask-drew checker tests")
     return 0
 

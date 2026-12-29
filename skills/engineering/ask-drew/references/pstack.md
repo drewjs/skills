@@ -4,12 +4,18 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 
 ## With pstack
 
-- Route a full pstack run through `poteto-mode`.
-- Configure models with `setup-pstack`.
-- Write a verification skill with `create-verification-skill`. Keep it current with `maintain-verification-skill`.
-- Drive a bug fix test-first with `tdd`.
-- Sketch module shape with `architect`. Compare designs with `arena` or `interrogate`.
-- Encode recurring mistakes with `correct`. Cut comment slop with `no-comments`. Cut prose rules with `no-prose`. Check ship impact with `blast-radius`.
+- `poteto-mode` is the pstack agent style and playbook router. Use it for a full pstack run.
+- `setup-pstack` configures which models pstack uses per role and at what reasoning budget.
+- `create-verification-skill` generates a project-local verification skill that drives the real app. `maintain-verification-skill` keeps that skill and its feature map honest.
+- `tdd` drives a bug fix test-first when the user asks or a cheap local test exists.
+- `architect` sketches types, signatures, and module structure before code.
+- `arena` runs parallel candidates on the same task, picks a base, and grafts useful parts from the losers.
+- `interrogate` is an adversarial multi-model review. Findings survive only when a run proves them.
+- `swarm` fans out parallel workers and returns one report.
+- `correct` finds mistakes agents keep repeating and makes each one impossible, preferring architecture, then types, then lint, then tests, then docs.
+- `no-comments` reviews comments and offers encodings for claimed constraints.
+- `no-prose` replaces enforceable prose rules with code, types, lints, and tests.
+- `blast-radius` finds what a change could break somewhere else before it ships.
 - Project principles may cite a matching `principle-prove-it-works` or other `principle-*` skill. Do not recreate those skills.
 
 ## Without pstack
@@ -21,6 +27,6 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 - `principle-*`: not provided. `design-principles` writes project principles.
 - `architect`, `arena`, `interrogate`, `swarm`: not provided.
 - `correct`, `no-comments`, `no-prose`, `blast-radius`: not provided as skills. `shift-left` can propose encodings. It does not recreate those skills.
-- `unslop`, `technical-writing`, `no-prose`: not provided.
+- `unslop`, `technical-writing`: not provided.
 
 If pstack is absent, say so and use the fill-in from this repo. Do not invent a pstack skill.

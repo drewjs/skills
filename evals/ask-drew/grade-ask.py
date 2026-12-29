@@ -8,6 +8,10 @@ SKILL_RE = re.compile(r"\b([a-z0-9]+(?:-[a-z0-9]+)*)\b")
 NOTHING_RE = re.compile(
     r"(?i)(do not have|does not have|don't have|doesn't have|not provided|nothing .{0,40}fits|no skill|does not provide|do not provide)"
 )
+CHECK_RE = re.compile(r"(?i)\b(check|lint|test|tests|ci|type|types)\b")
+WHY_RE = re.compile(
+    r"(?i)(easy to miss|go stale|every agent|mechanical|prose|written rule|review comment)"
+)
 
 
 def repo_skills():
@@ -58,6 +62,18 @@ def main(argv):
             print("answer did not say that nothing fits", file=sys.stderr)
             return 1
         print("ok: nothing fits")
+        return 0
+    if mode == "how-check":
+        if not re.search(r"\bshift-left\b", output or ""):
+            print("how-it-works answer did not name shift-left", file=sys.stderr)
+            return 1
+        if not CHECK_RE.search(output or ""):
+            print("how-it-works answer did not say the comment should become a check", file=sys.stderr)
+            return 1
+        if not WHY_RE.search(output or ""):
+            print("how-it-works answer did not say why a check beats a repeated comment", file=sys.stderr)
+            return 1
+        print("ok: how-it-works shift-left check")
         return 0
     print("unknown mode %s" % mode, file=sys.stderr)
     return 2

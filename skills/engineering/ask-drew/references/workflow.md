@@ -4,17 +4,38 @@ This workflow is optional. This repo provides building blocks. Skip any step. Sk
 
 A human stays in the loop early.
 
-1. `project-goals` writes `GOALS.md` with measurable goals and the command that proves each one.
-2. `design-principles` writes `DESIGN-PRINCIPLES.md` with project-specific tradeoffs, defaults, hard invariants, and existing checks.
-3. `empirical-research` investigates one ask against repo evidence and returns a short recommendation. It does not plan or implement.
+## Why goals and principles come first
 
-Evaluate those files before later work. After that evaluation, delegate the build to whatever the user already runs. This repo does not ship an implement skill.
+`project-goals` writes `GOALS.md` with measurable goals in priority order. Each goal names a proving command. `design-principles` writes `DESIGN-PRINCIPLES.md` with project-specific tradeoffs, defaults, and hard invariants, each tied to an existing check.
 
-Later optional steps:
+Guidance: a human should read those files before delegating. Confirm each goal is measurable and ordered by priority, each proving command actually proves that goal, and each principle states a real tradeoff, default, or invariant for this project. Principles that would apply to any project are not ready.
 
-- `shift-left` runs a retro and proposes earlier checks. Stay read-only until the user approves a change.
-- `pr` writes a PR body. It is model-invoked.
-- `create-eval` builds a skill eval when the user wants a measurement.
-- `setup-repo` and `repo-doctor` set up or audit a repository. Both are personal skills.
+## Research verdicts
 
-Do not start a later step unless the user asks.
+`empirical-research` investigates one ask and returns adopt, reject, or needs-more. It does not plan or implement.
+
+Guidance: adopt only after a human agrees with the evidence. Reject when probes show no benefit. When the verdict is needs-more, or confidence is low, do not delegate the build. Run the named next probe or stop.
+
+## Why checks beat prose
+
+Guidance: types, lint, tests, and CI hold for every agent. Written rules are easy to miss and go stale. Prefer the earliest check that would catch the problem: a type or schema before a lint, a lint before a unit test, a unit test before CI, and CI before a human review.
+
+## Improvement loop
+
+A problem is caught late. `shift-left` proposes an earlier check. The user approves it. After the check exists, delete the matching prose rule.
+
+## Proof before review
+
+Guidance: prove the work with a repo-local verification skill that drives the real product. Then use `pr` to write the PR body with that evidence. This repo's `repo-verify` skill is one such local skill. `setup-repo` can add a local `verify` or `repo-verify` skill when one is missing.
+
+## Measuring a skill
+
+Use `create-eval` when the user wants a blinded measurement of one skill. A skill edit should be measured because a wording change can help one case and hurt another. Keep the change only when the scoreboard and the holdout split both improve.
+
+## Common misuse
+
+- Adopting every step at once.
+- Writing principles that apply to any project.
+- Using many agents before checks are trustworthy.
+
+After a human evaluates goals and principles, delegate the build to whatever the user already runs. This repo does not ship an implement skill. Do not start a later step unless the user asks.

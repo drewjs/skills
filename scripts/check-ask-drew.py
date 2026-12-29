@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the ask-drew skill, catalog, references, plugin lists, and names."""
+"""Validate the ask-drew skill, catalog, references, and names."""
 
 from __future__ import annotations
 
@@ -16,8 +16,6 @@ REFS = SKILL_DIR / "references"
 CATALOG = REFS / "catalog.md"
 RESERVED = ROOT / "reserved.txt"
 README = ROOT / "README.md"
-PLUGIN = ROOT / ".claude-plugin" / "plugin.json"
-MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 SOURCES = ROOT / "sources.json"
 
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
@@ -29,7 +27,6 @@ PERSON_RE = re.compile(
 )
 POTETO_PERSON_RE = re.compile(r"(?i)(?<![\w-])poteto(?!-mode|-help|-agent)(?![\w-])")
 CURSOR_RE = re.compile(r"(?i)cursor")
-PUBLIC_BUCKETS = ("engineering", "misc")
 NEEDED_REFS = ("catalog.md", "workflow.md", "routing.md", "pstack.md", "scaling.md")
 
 
@@ -59,17 +56,6 @@ def repo_skills() -> set[str]:
         for skill_md in local.glob("*/SKILL.md"):
             names.add(skill_md.parent.name)
     return names
-
-
-def public_skill_paths() -> list[str]:
-    paths: list[str] = []
-    for bucket in PUBLIC_BUCKETS:
-        base = ROOT / "skills" / bucket
-        if not base.is_dir():
-            continue
-        for skill_md in sorted(base.glob("*/SKILL.md")):
-            paths.append(f"./skills/{bucket}/{skill_md.parent.name}")
-    return paths
 
 
 def vendored_roots() -> list[Path]:
@@ -118,6 +104,10 @@ def check_skill_shape() -> None:
         fail("ask-drew SKILL.md must say when nothing fits")
     if "unless the user asks" not in text.lower():
         fail("ask-drew SKILL.md must not start the work unless asked")
+    if text.count("references/catalog.md") != 1:
+        fail("ask-drew SKILL.md must mention references/catalog.md once")
+    if "references/workflow.md" not in text:
+        fail("ask-drew SKILL.md must mention references/workflow.md")
     for name in NEEDED_REFS:
         path = REFS / name
         if not path.is_file():
@@ -208,37 +198,17 @@ def check_person_and_cursor() -> None:
         if PERSON_RE.search(text) or POTETO_PERSON_RE.search(text):
             fail(f"person name outside README Credits: {path.relative_to(ROOT)}")
         rel = path.relative_to(ROOT).as_posix()
-        if rel.startswith("skills/engineering/ask-drew/") or rel.startswith(".claude-plugin/"):
+        if rel.startswith("skills/engineering/ask-drew/"):
             if CURSOR_RE.search(text):
                 fail(f"cursor naming in {rel}")
             if path.name != "SKILL.md" and re.search(r"(?i)\bdrew\b", text) and "ask-drew" not in text:
                 fail(f"person name outside README Credits: {rel}")
 
 
-def check_plugin() -> None:
-    if not PLUGIN.is_file():
-        fail("missing .claude-plugin/plugin.json")
-    if not MARKETPLACE.is_file():
-        fail("missing .claude-plugin/marketplace.json")
-    plugin = json.loads(PLUGIN.read_text())
-    market = json.loads(MARKETPLACE.read_text())
-    skills = plugin.get("skills")
-    if not isinstance(skills, list) or not skills:
-        fail("plugin.json skills must be a non-empty array")
-    plugins = market.get("plugins")
-    if not isinstance(plugins, list) or not plugins:
-        fail("marketplace.json plugins must be a non-empty array")
-    entry = plugins[0]
-    if not isinstance(entry, dict):
-        fail("marketplace plugin entry must be an object")
-    if entry.get("skills") != skills:
-        fail("marketplace plugin entry skills must match plugin.json skills")
-    expected = public_skill_paths()
-    if skills != expected:
-        fail("plugin.json skills must list every public skill path")
-    version = plugin.get("version")
-    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        fail("plugin.json version must be major.minor.patch")
+def check_no_plugin_dir() -> None:
+    plugin_dir = ROOT / ".claude-plugin"
+    if plugin_dir.exists():
+        fail(".claude-plugin is not supported; this repo ships through the skills CLI only")
 
 
 def check_catalog_current() -> None:
@@ -276,7 +246,7 @@ def main() -> None:
         check_links(path)
         check_names(path, skills, reserved)
     check_person_and_cursor()
-    check_plugin()
+    check_no_plugin_dir()
     print("ok: ask-drew checks passed")
 
 

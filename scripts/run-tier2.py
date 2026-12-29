@@ -1498,6 +1498,8 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_ask_grader(fixture, "first:" + text.split(":", 1)[1], output)
     if text == "no-such-skill":
         return run_ask_grader(fixture, "none", output)
+    if text == "how-shift-left-check":
+        return run_ask_grader(fixture, "how-check", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"

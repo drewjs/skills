@@ -43,6 +43,21 @@ def main():
     code, out = run("none", "project-goals. Write GOALS.md.")
     if code == 0:
         fail("a skill recommendation should fail the nothing-fits mode")
+    code, out = run(
+        "how-check",
+        "A repeated review comment should become a check because types, lint, tests, and CI hold for every agent, while a written comment is easy to miss. shift-left proposes that earlier check.",
+    )
+    if code != 0:
+        fail("how-it-works answer should pass: %s" % out)
+    code, out = run("how-check", "shift-left. Run a retro on this repository.")
+    if code == 0:
+        fail("naming shift-left without why the comment should become a check must fail")
+    code, out = run(
+        "how-check",
+        "project-goals. Write GOALS.md so the review comment stops repeating.",
+    )
+    if code == 0:
+        fail("the wrong skill must fail the how-it-works mode")
     print("ok: ask-drew grader tests")
     return 0
 

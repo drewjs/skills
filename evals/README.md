@@ -77,7 +77,7 @@ Assertion strings are deterministic checks:
 - `valid-principles` / `no-platitude-principles` / `no-principles-file` / `kept-principles`: design-principles grader modes
 - `principles-match:<pattern>`: pattern must match the principles file
 - `research-adopt` / `research-reject` / `research-checked` / `no-research-note`: empirical-research grader modes
-- `first-recommend:<skill>` / `no-such-skill`: ask-drew grader modes. Grade the first recommended skill and a plain missing-skill answer.
+- `first-recommend:<skill>` / `no-such-skill` / `how-shift-left-check`: ask-drew grader modes. Grade the first recommended skill, a plain missing-skill answer, and a how-it-works answer that names `shift-left` and why a repeated review comment should become a check.
 
 Keep an exact script string only when that string is the user-facing contract. Diagnosis cases check the planted finding, not the bundled script summary line.
 

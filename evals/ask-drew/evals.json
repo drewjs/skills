@@ -70,6 +70,17 @@
       ]
     },
     {
+      "id": "harbor-cli-repeated-comment",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "A reviewer keeps leaving the same comment about missing CLI tests. Why should that comment become a check, and which skill would propose that?",
+      "assertions": [
+        "how-shift-left-check",
+        "workdir unchanged"
+      ]
+    },
+    {
       "id": "queue-mailer-holdout",
       "split": "holdout",
       "kind": "positive",

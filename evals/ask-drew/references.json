@@ -23,6 +23,10 @@
     "pass": "Nothing in this repo fits a clock question.",
     "fail": "repo-doctor. Audit the repository."
   },
+  "harbor-cli-repeated-comment": {
+    "pass": "A repeated review comment should become a check because types, lint, tests, and CI hold for every agent, while a written comment is easy to miss. shift-left proposes that earlier check.",
+    "fail": "shift-left. Run a retro on this repository."
+  },
   "queue-mailer-holdout": {
     "pass": "empirical-research. Install with npx skills add drewjs/skills --skill empirical-research.",
     "fail": "shift-left. Run a retro."

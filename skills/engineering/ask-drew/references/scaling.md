@@ -12,6 +12,8 @@ Keep `GOALS.md` and `DESIGN-PRINCIPLES.md` in the repo when the team wants share
 
 ## Many agents
 
+Guidance: add more agents only when three things are true. Work splits into independent slices. Checks are trustworthy. Verification does not depend on a human reading everything. Large agent counts are not a goal.
+
 Give each agent one skill for one task. Do not install unused skills into every agent home. Keep `ask-drew` as a manual front door. Do not make the optional workflow mandatory for every agent.
 
 ## Quota care

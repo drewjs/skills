@@ -18,8 +18,8 @@ The workflow in `references/workflow.md` is optional. Never treat it as required
 6. If nothing in this repo fits, say that plainly. Do not invent a skill.
 7. Do not start the recommended work unless the user asks you to run it.
 
-Use `references/catalog.md` for the skill list. Use `references/routing.md` to choose among similar skills. Use `references/pstack.md` when the question mentions pstack. Use `references/scaling.md` for solo work, a small team, many agents, or quota care.
+Use `references/catalog.md` for the skill list. Use `references/workflow.md` for how the optional workflow works and how to use it. Use `references/routing.md` to choose among similar skills. Use `references/pstack.md` when the question mentions pstack. Use `references/scaling.md` for solo work, a small team, many agents, or quota care.
 
-Keep the answer short. Lead with the skill name or with a plain statement that nothing fits.
+Keep the answer short. Lead with the skill name, the how-it-works answer, or a plain statement that nothing fits.
 
-Read `references/catalog.md` when you need the current skill list. Do not invent a skill that is absent from that catalog.
+Do not invent a skill that is absent from the catalog.
