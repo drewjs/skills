@@ -1717,6 +1717,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
     failed = False
     budget = Budget(max_runs)
     stopped = False
+    promotes = []
     print("run-id: %s" % run)
     for spec in specs:
         started = time.monotonic()
@@ -1876,13 +1877,14 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
             "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
             % (delta, splits["holdout"]["delta"], "true" if promote else "false")
         )
+        promotes.append(promote)
         if stopped:
             break
     print("results: %s" % out_root)
     if stopped:
         print("ok: tier 2 evals stopped at max-runs")
         return 0
-    if failed:
+    if failed or not promotes or not all(promotes):
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1
     print("ok: tier 2 evals passed")

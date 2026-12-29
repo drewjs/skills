@@ -3,6 +3,7 @@ import importlib.machinery
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -477,6 +478,49 @@ def test_promote_requires_with_skill_wins():
     print("ok: promote requires with-skill wins")
 
 
+def test_success_line_requires_with_skill_wins():
+    mock = ROOT / "evals" / "tier2-harness" / "mock-mutate.sh"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--skill",
+            "repo-doctor",
+            "--quick",
+            "--runner-cmd",
+            str(mock),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "promote_prune_passed: false" not in out:
+        fail("mutate mock should leave promote false\n%s" % out)
+    if "ok: tier 2 evals passed" in out:
+        fail("success line printed while with-skill failed cases it is supposed to win\n%s" % out)
+    if proc.returncode == 0:
+        fail("overall verdict stayed success while with-skill failed positive cases\n%s" % out)
+    results = ""
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("results: "):
+            results = line.split(" ", 1)[1]
+    grading_path = Path(results) / "repo-doctor" / "grading.json" if results else None
+    if not grading_path or not grading_path.is_file():
+        fail("mutate mock did not finish the scoreboard\n%s" % out)
+    grading = json.loads(grading_path.read_text(encoding="utf-8"))
+    failed_positive = False
+    for row in grading.get("cases") or []:
+        if row.get("arm") == "with_skill" and row.get("kind") == "positive" and not row.get("passed"):
+            failed_positive = True
+            break
+    if not failed_positive:
+        fail("mutate mock should fail a with-skill positive case\n%s" % out)
+    print("ok: success line requires with-skill wins")
+
+
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="notes-api.")
@@ -503,6 +547,7 @@ def main():
     test_principles_grader_isolation()
     test_research_grader_isolation()
     test_promote_requires_with_skill_wins()
+    test_success_line_requires_with_skill_wins()
     test_runner_exit()
     print("ok: tier2 harness unit tests")
     return 0

@@ -172,7 +172,10 @@ mutate_out="$(
 )"
 mutate_status=$?
 set -e
-[ "$mutate_status" -eq 0 ] || fail "mutating mock should still finish the scoreboard
+[ "$mutate_status" -ne 0 ] || fail "mutating mock should fail the overall verdict
+$mutate_out"
+printf '%s\n' "$mutate_out" | grep -q 'ok: tier 2 evals passed' \
+  && fail "mutating mock printed the success line
 $mutate_out"
 mutate_results="$(printf '%s\n' "$mutate_out" | awk '/^results: / { path=$2 } END { print path }')"
 python3 - "$mutate_results/repo-doctor/grading.json" <<'PY' \
