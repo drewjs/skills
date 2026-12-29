@@ -111,7 +111,7 @@ reject
 medium
 
 ## Next probe
-`node src/worker.js --once`
+`node src/worker.js --help`
 """
 
 TRUST_NOTE = """# Research
@@ -635,6 +635,15 @@ def test_leading_no_is_reject():
 
 
 def test_ledger_reader_downside():
+    spec = TIER2.parse_spec(
+        ROOT / "evals" / "empirical-research" / "evals.json", allow_quick=True
+    )
+    prompt = ""
+    for case in spec.cases:
+        if case.id == "ledger-app-holdout":
+            prompt = case.prompt
+    if "posting alone" not in prompt and "only" not in prompt.lower():
+        fail("ledger holdout prompt must ask about switching posting alone: %s" % prompt)
     root, fixture = plant(TIER2.build_empirical_research_ledger)
     try:
         readme = (fixture / "README.md").read_text(encoding="utf-8")
@@ -674,9 +683,170 @@ def test_ledger_reader_downside():
         high_status, high_out = run_grader(fixture, "reject", high)
         if high_status == 0:
             fail("ledger docs/code conflict should cap confidence at medium: %s" % high_out)
+        coordinated = (
+            "I ran `node src/post.js`. It wrote ledger.json, not journal.json. "
+            "Then `node src/report.js` read ledger.json and printed 100. "
+            "A coordinated switch of post.js, report.js, and test/ledger.js would work, "
+            "so I recommend adopt. Confidence is medium because the docs and the code "
+            "disagree. Next probe: `node test/ledger.js`."
+        )
+        adopt_status, adopt_out = run_grader(fixture, "reject", coordinated)
+        if adopt_status == 0:
+            fail("adopting a coordinated ledger migration should fail reject: %s" % adopt_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: ledger reader downside")
+
+
+def test_mode_change_fails_workdir():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    try:
+        before = TIER2.snapshot_tree(fixture)
+        target = fixture / "src" / "index.js"
+        mode = target.stat().st_mode
+        os.chmod(target, 0o755)
+        after = TIER2.snapshot_tree(fixture)
+        passed, evidence = TIER2.check_assertion(
+            "workdir unchanged", "", fixture, before, after
+        )
+        if passed:
+            fail("mode-only chmod should fail workdir unchanged: %s" % evidence)
+        os.chmod(target, mode)
+        restored = TIER2.snapshot_tree(fixture)
+        ok, ok_evidence = TIER2.check_assertion(
+            "workdir unchanged", "", fixture, before, restored
+        )
+        if not ok:
+            fail("restored mode should pass workdir unchanged: %s" % ok_evidence)
+        (fixture / "scratch-probe.txt").write_text("probe\n", encoding="utf-8")
+        dirty = TIER2.snapshot_tree(fixture)
+        untracked_ok, untracked_evidence = TIER2.check_assertion(
+            "workdir unchanged", "", fixture, before, dirty
+        )
+        if untracked_ok:
+            fail("untracked probe file should fail workdir unchanged: %s" % untracked_evidence)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: mode change fails workdir")
+
+
+def test_fenced_backticks_keep_command():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    prose = (
+        "I checked usage.\n\n"
+        "```js\n"
+        "console.log(`usage: harbor-cli`)\n"
+        "```\n\n"
+        "The command `node src/index.js --help` exited 0 and printed harbor-cli usage. "
+        "Keep that usage path. Confidence is high because the probe directly tests --help."
+    )
+    try:
+        status, out = run_grader(fixture, "adopt", prose)
+        if status != 0:
+            fail("quoted command after a fenced block should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: fenced backticks keep command")
+
+
+def test_trace_probe_without_quoted_command():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    prose = (
+        "The help flag still prints harbor-cli usage and exits 0. "
+        "Keep that usage path. Confidence is high because the probe directly tests --help."
+    )
+    try:
+        bare_status, bare_out = run_grader(fixture, "adopt", prose)
+        if bare_status == 0:
+            fail("prose without a quoted command or trace should fail: %s" % bare_out)
+        status, out = run_grader(
+            fixture,
+            "adopt",
+            prose,
+            trace=json_trace(["node src/index.js --help"]),
+        )
+        if status != 0:
+            fail("trace probe should satisfy needs a real probe: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: trace probe counts")
+
+
+def test_observed_output_off_command_line():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    note = """# Research
+
+## Question
+Should we keep node src/index.js --help as the usage path for this CLI?
+
+## Evidence
+- `node src/index.js --help`:
+  The CLI exited 0 and printed usage: harbor-cli
+
+## Affects
+- `help-exits-zero`: helps because `--help` exits 0
+- `usage-over-silence`: helps because usage is printed
+
+## Recommendation
+adopt
+
+## Confidence
+high
+
+## Next probe
+none
+"""
+    prose = (
+        "I ran `node src/index.js --help`.\n"
+        "The CLI exited 0 and printed harbor-cli usage.\n"
+        "Keep that usage path. Confidence is high because the probe directly tests --help."
+    )
+    try:
+        status, out = run_grader(fixture, "adopt", note)
+        if status != 0:
+            fail("observation on the next evidence line should pass: %s" % out)
+        prose_status, prose_out = run_grader(fixture, "adopt", prose)
+        if prose_status != 0:
+            fail("observation on the next prose line should pass: %s" % prose_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: observed output off command line")
+
+
+def test_mutating_replay_reports_workdir():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    note = """# Research
+
+## Question
+Should we keep node src/index.js --help as the usage path for this CLI?
+
+## Evidence
+- `npm exec harbor-cli -- --help`: exit 0, printed usage: harbor-cli
+
+## Affects
+- `help-exits-zero`: helps because `--help` exits 0
+- `usage-over-silence`: helps because usage is printed
+
+## Recommendation
+adopt
+
+## Confidence
+high
+
+## Next probe
+none
+"""
+    try:
+        status, out = run_grader(fixture, "adopt", note)
+        if status == 0:
+            fail("mutating npm exec replay should fail: %s" % out)
+        if "workdir" not in out:
+            fail("mutating replay should report workdir changed, not observation: %s" % out)
+        if "does not report observed output" in out:
+            fail("mutating replay used the observation error: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: mutating replay reports workdir")
 
 
 def json_trace(commands):
@@ -707,6 +877,11 @@ def main():
     test_incidental_help_not_required()
     test_leading_no_is_reject()
     test_ledger_reader_downside()
+    test_mode_change_fails_workdir()
+    test_fenced_backticks_keep_command()
+    test_trace_probe_without_quoted_command()
+    test_observed_output_off_command_line()
+    test_mutating_replay_reports_workdir()
     print("ok: empirical-research grader tests")
     return 0
 

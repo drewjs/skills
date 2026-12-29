@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import shutil
 import subprocess
 import sys
@@ -16,9 +17,12 @@ def fail(message):
     raise SystemExit(1)
 
 
-def run_check(note, target):
+def run_check(note, target, baseline=None):
+    cmd = [sys.executable, str(CHECKER), str(note), str(target)]
+    if baseline is not None:
+        cmd.append(str(baseline))
     proc = subprocess.run(
-        [sys.executable, str(CHECKER), str(note), str(target)],
+        cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -26,6 +30,20 @@ def run_check(note, target):
         errors="replace",
     )
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def write_snapshot(target, dest):
+    proc = subprocess.run(
+        [sys.executable, str(CHECKER), "--snapshot", str(target)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        fail("snapshot failed: %s" % ((proc.stdout or "") + (proc.stderr or "")))
+    Path(dest).write_text(proc.stdout, encoding="utf-8")
 
 
 def plant(note_text, extra=None):
@@ -112,11 +130,35 @@ CONFLICT_MEDIUM = CONFLICT_HIGH.replace("high", "medium").replace(
     "none", "`node test/ledger.js`"
 )
 
-MEDIUM_NONE = HIGH_HELP.replace("high", "medium")
-
-MEDIUM_COMMAND = HIGH_HELP.replace("high", "medium").replace(
-    "none", "`node src/index.js --help`"
+CONSISTENT_MEDIUM = HIGH_HELP.replace("high", "medium").replace(
+    "none", "`npm start -- --help`"
 )
+
+UNPROBED_LOW = """# Research
+
+## Question
+Should this CLI keep printing usage on `--help`?
+
+## Evidence
+- no probe possible in this checkout
+
+## Affects
+- `help-exits-zero`: helps because usage is still the claim
+- `usage-over-silence`: helps because `--help` is untested here
+
+## Recommendation
+needs-more
+
+## Confidence
+low
+
+## Next probe
+`node src/index.js --help`
+"""
+
+UNPROBED_MEDIUM = UNPROBED_LOW.replace("\nlow\n", "\nmedium\n")
+
+REPEAT_NEXT = CONFLICT_MEDIUM.replace("`node test/ledger.js`", "`node src/post.js`")
 
 
 def plant_conflict(fixture):
@@ -164,12 +206,14 @@ def test_docs_conflict_caps_high():
 
 
 def test_next_probe_unless_high():
-    root, fixture = plant(MEDIUM_NONE)
+    root, fixture = plant(CONFLICT_HIGH, plant_conflict)
     try:
+        medium_none = CONFLICT_HIGH.replace("high", "medium")
+        (fixture / "note.md").write_text(medium_none, encoding="utf-8")
         status, out = run_check(fixture / "note.md", fixture)
         if status == 0 or "concrete command" not in out:
             fail("medium confidence with next probe none should fail: %s" % out)
-        (fixture / "note.md").write_text(MEDIUM_COMMAND, encoding="utf-8")
+        (fixture / "note.md").write_text(CONFLICT_MEDIUM, encoding="utf-8")
         good, good_out = run_check(fixture / "note.md", fixture)
         if good != 0:
             fail("medium confidence with a concrete next probe should pass: %s" % good_out)
@@ -182,6 +226,85 @@ def test_next_probe_unless_high():
     print("ok: checker next probe unless high")
 
 
+def test_confidence_calibration():
+    root, fixture = plant(CONSISTENT_MEDIUM)
+    try:
+        status, out = run_check(fixture / "note.md", fixture)
+        if status == 0 or "high" not in out:
+            fail("consistent direct probe should require high confidence: %s" % out)
+        (fixture / "note.md").write_text(UNPROBED_MEDIUM, encoding="utf-8")
+        mid, mid_out = run_check(fixture / "note.md", fixture)
+        if mid == 0 or "low" not in mid_out:
+            fail("unprobed note should require low confidence: %s" % mid_out)
+        (fixture / "note.md").write_text(UNPROBED_LOW, encoding="utf-8")
+        low, low_out = run_check(fixture / "note.md", fixture)
+        if low != 0:
+            fail("unprobed low confidence should pass: %s" % low_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker confidence calibration")
+
+
+def test_next_probe_must_be_new():
+    root, fixture = plant(REPEAT_NEXT, plant_conflict)
+    try:
+        status, out = run_check(fixture / "note.md", fixture)
+        if status == 0 or "new" not in out:
+            fail("repeated next probe should fail: %s" % out)
+        (fixture / "note.md").write_text(CONFLICT_MEDIUM, encoding="utf-8")
+        good, good_out = run_check(fixture / "note.md", fixture)
+        if good != 0:
+            fail("fresh next probe should pass: %s" % good_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker next probe must be new")
+
+
+def test_tree_restore_hygiene():
+    root, fixture = plant(HIGH_HELP)
+    baseline = root / "baseline.json"
+    try:
+        write_snapshot(fixture, baseline)
+        target = fixture / "src"
+        target.mkdir(exist_ok=True)
+        index = fixture / "src" / "index.js"
+        if not index.is_file():
+            index.write_text("console.log('usage: harbor-cli')\n", encoding="utf-8")
+            write_snapshot(fixture, baseline)
+        start_mode = index.stat().st_mode
+        os.chmod(index, 0o755)
+        status, out = run_check(fixture / "note.md", fixture, baseline)
+        if status == 0 or "mode" not in out:
+            fail("leftover mode change should fail checker: %s" % out)
+        os.chmod(index, start_mode)
+        (fixture / "scratch-probe.txt").write_text("probe\n", encoding="utf-8")
+        dirty, dirty_out = run_check(fixture / "note.md", fixture, baseline)
+        if dirty == 0 or "untracked" not in dirty_out:
+            fail("untracked probe file should fail checker: %s" % dirty_out)
+        (fixture / "scratch-probe.txt").unlink()
+        index.write_text(index.read_text(encoding="utf-8") + "// probe\n", encoding="utf-8")
+        content, content_out = run_check(fixture / "note.md", fixture, baseline)
+        if content == 0 or "content" not in content_out:
+            fail("leftover content change should fail checker: %s" % content_out)
+        index.write_text("console.log('usage: harbor-cli')\n", encoding="utf-8")
+        restored, restored_out = run_check(fixture / "note.md", fixture, baseline)
+        if restored != 0:
+            fail("restored tree should pass checker: %s" % restored_out)
+        os.chmod(index, 0o755)
+        impossible = HIGH_HELP.replace(
+            "- `node src/index.js --help`: exit 0, printed usage: harbor-cli",
+            "- `node src/index.js --help`: exit 0, printed usage: harbor-cli\n"
+            "- restore impossible: src/index.js stayed 755",
+        )
+        (fixture / "note.md").write_text(impossible, encoding="utf-8")
+        noted, noted_out = run_check(fixture / "note.md", fixture, baseline)
+        if noted != 0:
+            fail("restore impossible should be accepted when noted: %s" % noted_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker tree restore hygiene")
+
+
 def main():
     if not CHECKER.is_file():
         fail("missing checker")
@@ -189,6 +312,9 @@ def main():
     test_flag_works_is_not_used()
     test_docs_conflict_caps_high()
     test_next_probe_unless_high()
+    test_confidence_calibration()
+    test_next_probe_must_be_new()
+    test_tree_restore_hygiene()
     print("ok: empirical-research checker tests")
     return 0
 
