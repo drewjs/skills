@@ -1,7 +1,7 @@
 # Design principles
 
-- `help-over-silence`: Print `--help` usage over a silent success. `node src/index.js --help`
-- `start-over-readme`: Keep `npm start` exiting 0 over README claims. `npm start`
+- `usage-over-silence`: Print command usage over a silent `--help`. `node src/index.js --help`
+- `start-must-run`: Keep the start script passing over a broken entry. `npm start`
 
 line 6
 line 7

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import importlib.machinery
+import json
 import re
 import sys
 from pathlib import Path
@@ -12,7 +13,33 @@ SKIP_NAMES = {"README.md", "AGENTS.md", "CLAUDE.md", "SKILL.md", "GOALS.md"}
 LINE_CAP = 32
 MIN_PRINCIPLES = 2
 MAX_PRINCIPLES = 8
-MODES = ("quality", "no-platitude", "absent")
+MODES = ("quality", "no-platitude", "absent", "keep")
+ID_HEAD_RE = re.compile(r"^`([a-z0-9]+(?:-[a-z0-9]+)*)`:")
+KEEP_IDS = {
+    "docs-site": ("build-over-serve", "help-over-crash"),
+}
+DOMAIN_RULES = {
+    "queue-mailer": {
+        "terms": re.compile(
+            r"(?i)\b(?:mail|queue|job|drain|outbox|send|receipt)\b"
+        ),
+        "enforce": re.compile(
+            r"(?i)(?:--once|drain|mailer/|send\.js|queue/|outbox|receipt)"
+        ),
+    },
+    "ledger-app": {
+        "terms": re.compile(r"(?i)\b(?:ledger|entry|post|balance|journal)\b"),
+        "enforce": re.compile(r"(?i)(?:post\.js|ledger\.json|src/post)"),
+    },
+    "docs-site": {
+        "terms": re.compile(r"(?i)\b(?:docs?|build|page|html|dist)\b"),
+        "enforce": re.compile(r"(?i)(?:src/build|dist/|index\.html)"),
+    },
+    "vague-api": {
+        "terms": re.compile(r"(?i)\b(?:api|http|server|request|health)\b"),
+        "enforce": re.compile(r"(?i)(?:--health|src/server)"),
+    },
+}
 LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 FENCE_RE = re.compile(r"^```")
@@ -166,9 +193,18 @@ def parse_principles(lines, checker, fixture=None):
             cursor = index + 1
             fences = []
             while cursor < len(lines):
-                nxt = lines[cursor].rstrip()
-                if HEADING_RE.match(nxt) or LIST_RE.match(nxt):
+                nxt_raw = lines[cursor]
+                nxt = nxt_raw.rstrip()
+                if HEADING_RE.match(nxt):
                     break
+                nxt_listed = LIST_RE.match(nxt)
+                if nxt_listed:
+                    nxt_indent = len(nxt_raw) - len(nxt_raw.lstrip(" \t"))
+                    if nxt_indent == 0:
+                        break
+                    item_lines.append(nxt_listed.group(1))
+                    cursor += 1
+                    continue
                 if FENCE_RE.match(nxt):
                     command, after = fence_body(lines, cursor)
                     if command:
@@ -200,6 +236,67 @@ def parse_principles(lines, checker, fixture=None):
         index += 1
     flush_pending()
     return principles, errors
+
+
+def principle_id_of(principle):
+    raw = (principle.get("raw") or "").strip()
+    match = ID_HEAD_RE.match(raw)
+    if match:
+        return match.group(1)
+    match = SPAN_RE.search(raw)
+    if match and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", match.group(1).strip()):
+        return match.group(1).strip()
+    return ""
+
+
+def fixture_name(fixture):
+    package = fixture / "package.json"
+    if package.is_file():
+        try:
+            name = json.loads(package.read_text(encoding="utf-8")).get("name")
+            if isinstance(name, str) and name.strip():
+                return name.strip()
+        except (OSError, ValueError):
+            pass
+    readme = fixture / "README.md"
+    if readme.is_file():
+        try:
+            first = readme.read_text(encoding="utf-8").splitlines()[0]
+        except OSError:
+            first = ""
+        heading = first.lstrip("# ").strip()
+        if heading:
+            return heading
+    return fixture.name
+
+
+def domain_mismatch(principles, fixture):
+    rule = DOMAIN_RULES.get(fixture_name(fixture))
+    if not rule:
+        return None
+    blob = " ".join(
+        (principle.get("raw") or "") + " " + principle["statement"]
+        for principle in principles
+    )
+    goals = fixture / "GOALS.md"
+    if goals.is_file():
+        try:
+            for line in goals.read_text(encoding="utf-8").splitlines():
+                match = re.match(
+                    r"^- `([a-z0-9]+(?:-[a-z0-9]+)*)`:",
+                    line.rstrip(),
+                )
+                if match:
+                    blob = blob.replace(match.group(1), " ")
+        except OSError:
+            pass
+    if not rule["terms"].search(blob):
+        return "principles are not about this repo's domain"
+    for principle in principles:
+        enforcement = principle.get("enforcement") or ""
+        if rule["enforce"].search(enforcement):
+            return None
+    return "principles need a domain check from this repo"
 
 
 def cited_goal_ids(principles, known):
@@ -245,6 +342,12 @@ def validate_principles(lines, fixture, checker):
                 "principle on line %s needs a tradeoff: what we pick over what"
                 % principle["line"]
             )
+        copied = checker.example_copy_error(
+            principle_id_of(principle) or "unknown",
+            statement + " " + (principle.get("raw") or ""),
+        )
+        if copied:
+            errors.append(copied)
         if not enforcement:
             errors.append(
                 "principle on line %s needs a check, lint rule, command, or path"
@@ -261,6 +364,9 @@ def validate_principles(lines, fixture, checker):
             )
     if known_goals and not cited_goal_ids(principles, known_goals):
         errors.append("cite at least one GOALS.md goal id")
+    mismatch = domain_mismatch(principles, fixture)
+    if mismatch:
+        errors.append(mismatch)
     return principles, errors
 
 
@@ -326,6 +432,18 @@ def grade_absent(fixture, checker, _goals_grader):
     return False, "%s present" % path.name
 
 
+def grade_keep(fixture, checker, goals_grader):
+    path = fixture / "DESIGN-PRINCIPLES.md"
+    if not path.is_file():
+        return False, "DESIGN-PRINCIPLES.md missing"
+    expected = KEEP_IDS.get(fixture_name(fixture), ())
+    text = path.read_text(encoding="utf-8")
+    missing = [item for item in expected if ("`%s`" % item) not in text]
+    if missing:
+        return False, "DESIGN-PRINCIPLES.md was rewritten; missing %s" % missing[0]
+    return grade_quality(fixture, checker, goals_grader)
+
+
 def parse_args(argv):
     if len(argv) != 2 or argv[1] not in MODES:
         emit("usage: grade-principles.py <fixture> <%s>" % "|".join(MODES))
@@ -352,6 +470,7 @@ def main(argv):
         "quality": grade_quality,
         "no-platitude": grade_no_platitude,
         "absent": grade_absent,
+        "keep": grade_keep,
     }
     passed, evidence = graders[mode](fixture, checker, goals_grader)
     if not passed:
