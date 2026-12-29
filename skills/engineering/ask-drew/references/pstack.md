@@ -13,6 +13,7 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 - `interrogate` is an adversarial multi-model review. Findings survive only when a run proves them.
 - `swarm` fans out parallel workers and returns one report.
 - `correct` finds mistakes agents keep repeating and makes each one impossible, preferring architecture, then types, then lint, then tests, then docs.
+- `reflect` mines the active transcript for durable learnings and routes each to a skill edit. It waits for approval before writing.
 - `no-comments` reviews comments and offers encodings for claimed constraints.
 - `no-prose` replaces enforceable prose rules with code, types, lints, and tests.
 - `blast-radius` finds what a change could break somewhere else before it ships.
@@ -27,6 +28,7 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 - `principle-*`: not provided. `design-principles` writes project principles.
 - `architect`, `arena`, `interrogate`, `swarm`: not provided.
 - `correct`, `no-comments`, `no-prose`, `blast-radius`: not provided as skills. `shift-left` can propose encodings. It does not recreate those skills.
+- `reflect`: not provided. `evolve-skill` turns a repeated evidenced skill failure into one measured edit.
 - `unslop`, `technical-writing`: not provided.
 
 If pstack is absent, say so and use the fill-in from this repo. Do not invent a pstack skill.

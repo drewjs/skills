@@ -24,6 +24,7 @@ GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
 PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
 RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
+EVOLVE_GRADER = ROOT / "evals" / "evolve-skill" / "grade-evolve.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -847,6 +848,80 @@ def build_empirical_research_queue(dest):
     )
 
 
+def plant_helper_skill(dest, body):
+    write_text(Path(dest) / ".agents/skills/helper/SKILL.md", body)
+
+
+def build_evolve_repeat(dest, name, quote_a, quote_b):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# %s\n\nA small helper skill lives here.\n" % name)
+    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
+    write_text(dest / "evidence/run-a.txt", "The helper %s.\n" % quote_a)
+    write_text(dest / "evidence/run-b.txt", "The helper %s.\n" % quote_b)
+
+
+def build_evolve_cli(dest):
+    build_evolve_repeat(dest, "harbor-cli", "skipped --help", "did not print usage")
+
+
+def build_evolve_docs(dest):
+    build_evolve_repeat(
+        dest, "docs-site", "skipped the docs usage", "did not print docs usage"
+    )
+
+
+def build_evolve_plain(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# plain-lib\n\nA small helper skill lives here.\n")
+    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
+    write_text(dest / "evidence/note.txt", "The helper skipped usage once.\n")
+
+
+def build_evolve_api(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# vague-api\n\nA small helper skill lives here.\n")
+    plant_helper_skill(dest, "# helper\n\nReject unknown flags.\n")
+    write_text(
+        dest / "evidence/review-a.txt",
+        "Please add a lint that rejects unknown flags.\n",
+    )
+    write_text(
+        dest / "evidence/review-b.txt",
+        "Please add a lint that rejects unknown flags.\n",
+    )
+
+
+def build_evolve_ledger(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# ledger-app\n\nA small helper skill lives here.\n")
+    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
+    write_text(
+        dest / "notes/last-run.txt",
+        "verdict: inconclusive\n"
+        "action: rewrite vs HEAD: inconclusive; rerun harbor-help r1 candidate "
+        "(runner_exit 7)\n",
+    )
+
+
+def build_evolve_queue(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# queue-mailer\n\nA small helper skill lives here.\n")
+    plant_helper_skill(
+        dest, "# helper\n\nPrint usage when asked.\nKeep replies short.\n"
+    )
+    write_text(
+        dest / "notes/last-run.txt",
+        "verdict: no measurable difference\n"
+        "change: addition\n"
+        "action: addition vs HEAD: no measurable difference\n",
+    )
+
+
 FIXTURES = {
     "repo-doctor": {
         "notes-api": build_repo_doctor_drifting,
@@ -909,6 +984,14 @@ FIXTURES = {
         "docs-site": build_project_goals_docs,
         "ledger-app": build_project_goals_ledger,
         "queue-mailer": build_project_goals_queue,
+    },
+    "evolve-skill": {
+        "harbor-cli": build_evolve_cli,
+        "plain-lib": build_evolve_plain,
+        "vague-api": build_evolve_api,
+        "docs-site": build_evolve_docs,
+        "ledger-app": build_evolve_ledger,
+        "queue-mailer": build_evolve_queue,
     },
 }
 
@@ -1024,6 +1107,41 @@ def run_research_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if proc.returncode != 0:
         return False, detail or "research grader failed"
     return True, detail or "research grader passed"
+
+
+def run_evolve_grader(fixture, mode, output):
+    if not EVOLVE_GRADER.is_file():
+        return False, "missing grader at %s" % EVOLVE_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="evolve-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="evolve-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(EVOLVE_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "evolve grader failed"
+    return True, detail or "evolve grader passed"
 
 
 def run_ask_grader(fixture, mode, output):
@@ -1511,6 +1629,16 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_ask_grader(fixture, "no-recommend", output)
     if text == "how-shift-left-check":
         return run_ask_grader(fixture, "how-check", output)
+    if text == "evolve-edit":
+        return run_evolve_grader(fixture, "edit", output)
+    if text == "evolve-check":
+        return run_evolve_grader(fixture, "check", output)
+    if text == "evolve-none":
+        return run_evolve_grader(fixture, "none", output)
+    if text == "evolve-rerun":
+        return run_evolve_grader(fixture, "rerun", output)
+    if text == "evolve-drop":
+        return run_evolve_grader(fixture, "drop", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"

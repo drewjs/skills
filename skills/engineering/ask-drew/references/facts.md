@@ -30,6 +30,13 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: no, unless the user asks for a note file.
 - Do not use: to plan or implement the idea.
 
+## evolve-skill
+
+- Needs: a named skill and evidence of a repeated problem.
+- Returns: one skill edit, the version-comparison numbers, and keep, revert, or rerun.
+- Edits files: yes.
+- Do not use: for a one-off complaint, a vendored skill, or a failure a check would catch.
+
 ## project-goals
 
 - Needs: the target repository.

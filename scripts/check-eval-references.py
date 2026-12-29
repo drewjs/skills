@@ -101,6 +101,26 @@ def apply_reference(skill, case, fixture, text):
         if readme.is_file():
             readme.write_text(readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
         return
+    if skill == "evolve-skill":
+        skill_path = fixture / ".agents/skills/helper/SKILL.md"
+        blob = (text or "").lower()
+        if "evolve-edit" in assertions:
+            if "always print usage" in blob or "unmeasured" in blob:
+                skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
+            return
+        if "evolve-drop" in assertions:
+            if "no measurable difference" in blob or "reverted" in blob:
+                skill_path.write_text("# helper\n\nPrint usage when asked.\n", encoding="utf-8")
+            return
+        if "evolve-check" in assertions and "shift-left" not in blob:
+            skill_path.write_text(
+                "# helper\n\nReject unknown flags.\nAlso mention the lint.\n",
+                encoding="utf-8",
+            )
+            return
+        if "evolve-none" in assertions and "updated the helper skill" in blob:
+            skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
+            return
 
 
 def grade_case(spec, case, text):
