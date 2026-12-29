@@ -155,7 +155,6 @@ EOF
 [ -f "$TMP/.agents/skills/empirical-research/SKILL.md" ] || fail "bare install did not place empirical-research SKILL.md"
 [ -x "$TMP/.agents/skills/empirical-research/scripts/check-note.py" ] \
   || fail "bare install did not place executable empirical-research checker"
-[ -f "$TMP/.agents/skills/independent-review/SKILL.md" ] || fail "bare install did not place independent-review SKILL.md"
 [ -f "$TMP/.agents/skills/rank-backlog/SKILL.md" ] || fail "bare install did not place rank-backlog SKILL.md"
 [ -f "$TMP/.agents/skills/ask-drew/SKILL.md" ] || fail "bare install did not place ask-drew SKILL.md"
 [ -f "$TMP/.agents/skills/ask-drew/references/catalog.md" ] \

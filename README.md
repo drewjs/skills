@@ -37,7 +37,6 @@ These split on one axis: who can invoke them. **User-invoked** skills run only w
 - **[design-principles](skills/engineering/design-principles/SKILL.md)**: Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 - **[empirical-research](skills/engineering/empirical-research/SKILL.md)**: Investigate a new ask or idea against this repository's evidence and return one short checked recommendation.
 - **[evolve-skill](skills/engineering/evolve-skill/SKILL.md)**: Turn a repeated evidenced skill failure into one measured edit, then keep or revert from the version comparison.
-- **[independent-review](skills/engineering/independent-review/SKILL.md)**: Review a change you did not write by trying to break it, and block only on findings a run reproduces.
 - **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update a short GOALS.md of measurable project and subsystem goals in priority order.
 - **[rank-backlog](skills/engineering/rank-backlog/SKILL.md)**: Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.
 - **[shift-left](skills/engineering/shift-left/SKILL.md)**: Run a structured engineering retro and propose moving late-caught bugs, manual checks, and prose rules into earlier deterministic checks.
@@ -70,7 +69,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 ## Development
 
 - `.agents/skills/new-skill/`: scaffold a new experimental skill.
-- `.agents/skills/pr/`, `.agents/skills/shift-left/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, `.agents/skills/empirical-research/`, `.agents/skills/evolve-skill/`, `.agents/skills/independent-review/`, `.agents/skills/rank-backlog/`, and `.agents/skills/ask-drew/`: repo-local entry points for the public skills.
+- `.agents/skills/pr/`, `.agents/skills/shift-left/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, `.agents/skills/empirical-research/`, `.agents/skills/evolve-skill/`, `.agents/skills/rank-backlog/`, and `.agents/skills/ask-drew/`: repo-local entry points for the public skills.
 - `.agents/skills/repo-verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.

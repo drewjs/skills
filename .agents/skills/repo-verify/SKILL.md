@@ -34,7 +34,6 @@ It is read-only. It fails unless:
 - `skills/engineering/design-principles/SKILL.md` exists
 - `skills/engineering/empirical-research/SKILL.md` exists
 - `skills/engineering/evolve-skill/SKILL.md` exists
-- `skills/engineering/independent-review/SKILL.md` exists
 - `skills/engineering/rank-backlog/SKILL.md` exists
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
 - `.agents/skills/shift-left/SKILL.md` resolves to the public shift-left skill
@@ -43,12 +42,11 @@ It is read-only. It fails unless:
 - `.agents/skills/design-principles/SKILL.md` resolves to the public design-principles skill
 - `.agents/skills/empirical-research/SKILL.md` resolves to the public empirical-research skill
 - `.agents/skills/evolve-skill/SKILL.md` resolves to the public evolve-skill skill
-- `.agents/skills/independent-review/SKILL.md` resolves to the public independent-review skill
 - `.agents/skills/rank-backlog/SKILL.md` resolves to the public rank-backlog skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `reserved.txt`, and `evals/README.md` exist
-- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `evals/evolve-skill/run-tier1.sh`, `evals/independent-review/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
-- `evals/repo-doctor/evals.json`, `evals/setup-repo/evals.json`, `evals/shift-left/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, `evals/empirical-research/evals.json`, `evals/evolve-skill/evals.json`, `evals/independent-review/evals.json`, and `evals/rank-backlog/evals.json` exist
+- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `evals/evolve-skill/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
+- `evals/repo-doctor/evals.json`, `evals/setup-repo/evals.json`, `evals/shift-left/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, `evals/empirical-research/evals.json`, `evals/evolve-skill/evals.json`, and `evals/rank-backlog/evals.json` exist
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.

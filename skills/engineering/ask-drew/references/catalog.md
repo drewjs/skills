@@ -15,7 +15,6 @@ A bare install takes every public skill. Install one public skill with `npx skil
 - `design-principles` (public, user-invoked): Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 - `empirical-research` (public, user-invoked): Investigate a new ask or idea against this repository's evidence and return one short checked recommendation.
 - `evolve-skill` (public, user-invoked): Turn a repeated evidenced skill failure into one measured edit, then keep or revert from the version comparison.
-- `independent-review` (public, user-invoked): Review a change you did not write by trying to break it, and block only on findings a run reproduces.
 - `project-goals` (public, user-invoked): Write or update a short GOALS.md of measurable project and subsystem goals in priority order.
 - `rank-backlog` (public, user-invoked): Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.
 - `shift-left` (public, user-invoked): Run a structured engineering retro and propose moving late-caught bugs, manual checks, and prose rules into earlier deterministic checks.

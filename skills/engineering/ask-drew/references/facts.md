@@ -37,13 +37,6 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: yes.
 - Do not use: for a one-off complaint, a vendored skill, or a failure a check would catch.
 
-## independent-review
-
-- Needs: a change the reviewer did not write.
-- Returns: verified findings, or `No verified findings`. Unreproduced suspicions stay notes.
-- Edits files: no.
-- Do not use: when pstack `interrogate` is installed, as a required step, or to edit the change.
-
 ## rank-backlog
 
 - Needs: the target repository and the open-work list it already has. Read a goals file when one exists.
