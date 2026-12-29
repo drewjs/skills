@@ -34,6 +34,7 @@ These split on one axis: who can invoke them. **User-invoked** skills run only w
 
 - **[create-eval](skills/engineering/create-eval/SKILL.md)**: Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
 - **[design-principles](skills/engineering/design-principles/SKILL.md)**: Write or update a short DESIGN-PRINCIPLES.md of project-specific design tradeoffs with enforceable checks.
+- **[empirical-research](skills/engineering/empirical-research/SKILL.md)**: Investigate a new ask or idea against this repository's evidence and return one short checked recommendation.
 - **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update a short GOALS.md of measurable project and subsystem goals.
 - **[shift-left](skills/engineering/shift-left/SKILL.md)**: Run a structured engineering retro and propose moving late-caught bugs, manual checks, and prose rules into earlier deterministic checks.
 
@@ -65,7 +66,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 ## Development
 
 - `.agents/skills/new-skill/`: scaffold a new experimental skill.
-- `.agents/skills/pr/`, `.agents/skills/shift-left/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, and `.agents/skills/design-principles/`: repo-local entry points for the public skills.
+- `.agents/skills/pr/`, `.agents/skills/shift-left/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, and `.agents/skills/empirical-research/`: repo-local entry points for the public skills.
 - `.agents/skills/verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
