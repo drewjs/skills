@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 VALIDATOR = ROOT / "skills" / "engineering" / "create-eval" / "scripts" / "validate-eval-spec.py"
 GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
+PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -71,6 +72,7 @@ SKILL_SCRIPTS = {
     "shift-left": "scan-shift-left.sh",
     "create-eval": "validate-eval-spec.py",
     "project-goals": "check-goals.py",
+    "design-principles": "check-principles.py",
 }
 ARMS = ("without_skill", "with_skill")
 FORBIDDEN = (
@@ -410,6 +412,54 @@ def build_project_goals_queue(dest):
     )
 
 
+PRINCIPLES_GOALS = """# Goals
+
+## Project
+
+- `start-exits-zero`: `npm start` exits 0. `npm start`
+
+## %s
+
+- `help-exits-zero`: `%s --help` exits 0 and prints usage. `%s --help`
+"""
+
+
+def plant_principles_goals(dest, subsystem, entry):
+    write_text(
+        Path(dest) / "GOALS.md",
+        PRINCIPLES_GOALS % (subsystem, "node %s" % entry, "node %s" % entry),
+    )
+
+
+def build_design_principles_cli(dest):
+    build_project_goals_cli(dest)
+    plant_principles_goals(dest, "cli", "src/index.js")
+
+
+def build_design_principles_plain(dest):
+    build_project_goals_plain(dest)
+
+
+def build_design_principles_api(dest):
+    build_project_goals_api(dest)
+    plant_principles_goals(dest, "api", "src/server.js")
+
+
+def build_design_principles_docs(dest):
+    build_project_goals_docs(dest)
+    plant_principles_goals(dest, "docs", "src/build.js")
+
+
+def build_design_principles_ledger(dest):
+    build_project_goals_ledger(dest)
+    plant_principles_goals(dest, "ledger", "src/index.js")
+
+
+def build_design_principles_queue(dest):
+    build_project_goals_queue(dest)
+    plant_principles_goals(dest, "mailer", "src/worker.js")
+
+
 FIXTURES = {
     "repo-doctor": {
         "notes-api": build_repo_doctor_drifting,
@@ -448,6 +498,14 @@ FIXTURES = {
         "docs-site": build_project_goals_docs,
         "ledger-app": build_project_goals_ledger,
         "queue-mailer": build_project_goals_queue,
+    },
+    "design-principles": {
+        "harbor-cli": build_design_principles_cli,
+        "plain-lib": build_design_principles_plain,
+        "vague-api": build_design_principles_api,
+        "docs-site": build_design_principles_docs,
+        "ledger-app": build_design_principles_ledger,
+        "queue-mailer": build_design_principles_queue,
     },
 }
 
@@ -511,6 +569,32 @@ def run_goals_grader(fixture, mode):
     if proc.returncode != 0:
         return False, detail or "goals grader failed"
     return True, detail or "goals grader passed"
+
+
+def run_principles_grader(fixture, mode):
+    if not PRINCIPLES_GRADER.is_file():
+        return False, "missing grader at %s" % PRINCIPLES_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="principles-grader-home."),
+    }
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(PRINCIPLES_GRADER), str(fixture), mode],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "principles grader failed"
+    return True, detail or "principles grader passed"
 
 
 def parse_spec(path, allow_quick):
@@ -904,6 +988,12 @@ def check_assertion(text, output, fixture, before, after):
         return run_goals_grader(fixture, "no-vague")
     if text == "no-goals-file":
         return run_goals_grader(fixture, "absent")
+    if text == "valid-principles":
+        return run_principles_grader(fixture, "quality")
+    if text == "no-platitude-principles":
+        return run_principles_grader(fixture, "no-platitude")
+    if text == "no-principles-file":
+        return run_principles_grader(fixture, "absent")
     hit = pattern_matches(text, output)
     snippet = output.strip().splitlines()[:3]
     evidence = "matched %s" % text if hit else "missing %s in %s" % (text, " | ".join(snippet)[:200])

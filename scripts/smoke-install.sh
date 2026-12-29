@@ -149,6 +149,9 @@ EOF
 [ -f "$TMP/.agents/skills/project-goals/SKILL.md" ] || fail "bare install did not place project-goals SKILL.md"
 [ -x "$TMP/.agents/skills/project-goals/scripts/check-goals.py" ] \
   || fail "bare install did not place executable project-goals checker"
+[ -f "$TMP/.agents/skills/design-principles/SKILL.md" ] || fail "bare install did not place design-principles SKILL.md"
+[ -x "$TMP/.agents/skills/design-principles/scripts/check-principles.py" ] \
+  || fail "bare install did not place executable design-principles checker"
 [ ! -e "$TMP/.agents/skills/repo-doctor" ] || fail "bare install leaked repo-doctor"
 [ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
 

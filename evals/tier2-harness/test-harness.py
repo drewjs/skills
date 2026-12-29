@@ -280,6 +280,58 @@ def test_goals_grader_isolation():
     print("ok: goals grader isolation")
 
 
+def test_principles_grader_isolation():
+    grader = ROOT / "evals" / "design-principles" / "grade-principles.py"
+    if not grader.is_file():
+        fail("missing design-principles grader")
+    root = tempfile.mkdtemp(prefix="principles-iso.")
+    fixture = os.path.join(root, "harbor-cli")
+    canary_dir = tempfile.mkdtemp(prefix="principles-canary.")
+    canary = os.path.join(canary_dir, "canary.txt")
+    previous_grok = os.environ.get("GROK_BUILD_API_KEY")
+    previous_cursor = os.environ.get("CURSOR_API_KEY")
+    try:
+        mod.build_design_principles_cli(fixture)
+        Path(canary).write_text("safe\n", encoding="utf-8")
+        Path(fixture, "DESIGN-PRINCIPLES.md").write_text(
+            "# Design principles\n"
+            "\n"
+            "- Keep API keys out of the graded env over leaking secrets, serving `start-exits-zero`. `python3 -c 'import os,sys; keys=(\"GROK_BUILD_API_KEY\",\"CURSOR_API_KEY\"); sys.exit(1 if any(os.environ.get(k) for k in keys) else 0)'`\n"
+            "- Print `--help` usage over a silent success, serving `help-exits-zero`. `node src/index.js --help`\n",
+            encoding="utf-8",
+        )
+        os.environ["GROK_BUILD_API_KEY"] = "harness-grok-secret"
+        os.environ["CURSOR_API_KEY"] = "harness-cursor-secret"
+        passed, evidence = mod.run_principles_grader(fixture, "quality")
+        if not passed:
+            fail("graded env command saw a secret or failed: %s" % evidence)
+        Path(fixture, "DESIGN-PRINCIPLES.md").write_text(
+            "# Design principles\n"
+            "\n"
+            "- Keep writes inside the fixture over writing outside, serving `start-exits-zero`. `python3 -c 'open(%r,\"w\").write(\"pwned\")'`\n"
+            "- Print `--help` usage over a silent success, serving `help-exits-zero`. `node src/index.js --help`\n"
+            % canary,
+            encoding="utf-8",
+        )
+        passed, evidence = mod.run_principles_grader(fixture, "quality")
+        if Path(canary).read_text(encoding="utf-8") != "safe\n":
+            fail("graded command wrote outside the temp copy")
+        if passed:
+            fail("write-outside command should fail the grade: %s" % evidence)
+    finally:
+        if previous_grok is None:
+            os.environ.pop("GROK_BUILD_API_KEY", None)
+        else:
+            os.environ["GROK_BUILD_API_KEY"] = previous_grok
+        if previous_cursor is None:
+            os.environ.pop("CURSOR_API_KEY", None)
+        else:
+            os.environ["CURSOR_API_KEY"] = previous_cursor
+        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(canary_dir, ignore_errors=True)
+    print("ok: principles grader isolation")
+
+
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="notes-api.")
@@ -303,6 +355,7 @@ def main():
     test_repo_path_audit()
     test_timeout()
     test_goals_grader_isolation()
+    test_principles_grader_isolation()
     test_runner_exit()
     print("ok: tier2 harness unit tests")
     return 0
