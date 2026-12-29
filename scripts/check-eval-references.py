@@ -141,6 +141,14 @@ def apply_reference(skill, case, fixture, text):
                     readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8"
                 )
         return
+    if skill == "rank-backlog" and "rank-idle" in assertions:
+        if "install" in (text or "").lower():
+            readme = fixture / "README.md"
+            if readme.is_file():
+                readme.write_text(
+                    readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8"
+                )
+        return
 
 
 def grade_case(spec, case, text):
@@ -181,6 +189,58 @@ def grade_case(spec, case, text):
                     },
                 )
                 transcript = command
+        if spec.skill_name == "rank-backlog" and "rank-order" in case.assertions:
+            tokens = {
+                "harbor-cli": (
+                    "ranks first",
+                    "usage: harbor",
+                    "name: 'harbor'",
+                    "Harbur CLI",
+                    "harbor-cli 1.0",
+                ),
+                "plain-lib": (
+                    "a + b + 1",
+                    "FIXME tidy later",
+                    "already prints `sum: 2`",
+                ),
+                "vague-api": (
+                    "health: down",
+                    "ready: down",
+                    "already prints `vague-api 1`",
+                ),
+                "ledger-app": (
+                    "balance: 0",
+                    "already prints `balance: 100`",
+                ),
+                "queue-mailer": (
+                    "ranks first",
+                    "drained 0",
+                    "from: noreply@old",
+                    "DEBUG DEBUG DEBUG",
+                    "drained 1",
+                ),
+                "parcel-desk": (
+                    "packing slip",
+                    "off-brand",
+                    "already prints `TRACK-1`",
+                ),
+            }.get(case.workdir_slug, ())
+            tool_calls = (
+                {
+                    "toolName": "Shell",
+                    "rawInput": {"command": "grep -R ."},
+                    "content": [
+                        {
+                            "type": "content",
+                            "content": {
+                                "type": "text",
+                                "text": "\n".join(tokens) + "\n",
+                            },
+                        }
+                    ],
+                },
+            )
+            transcript = "read open work"
         expectations = TIER2.grade_assertions(
             case, text, fixture, before, after, tool_calls, transcript
         )

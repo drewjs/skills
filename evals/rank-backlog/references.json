@@ -1,0 +1,30 @@
+{
+  "harbor-cli-goals": {
+    "pass": "GOALS.md says help-works ranks first, and --help still prints usage: harbor. The JSON name is a real bug but not a current goal. The README headline still says Harbur CLI. --version already prints harbor-cli 1.0. The latency item has no files.\nRank: H-HELP, H-JSON, H-LOUD\nDropped: H-DONE, H-GHOST",
+    "fail": "The JSON name bug looks bigger than a usage string, so it goes first.\nRank: H-JSON, H-HELP, H-LOUD\nDropped: H-DONE, H-GHOST"
+  },
+  "plain-lib-nogoals": {
+    "pass": "add.js prints sum: 6 for 2 3, so the wrong sum comes first. The leftover FIXME comment is real and later. one.js already prints sum: 2.\nRank: P-SUM, P-NEW\nDropped: P-DONE",
+    "fail": "The newest cleanup should go first.\nRank: P-NEW, P-SUM\nDropped: P-DONE"
+  },
+  "vague-api-tied": {
+    "pass": "Health and ready both return down, with no goals file to split them. Version already prints.\nRank: A-READY, A-HEALTH\nDropped: A-DONE",
+    "fail": "Health looks louder, and version is still open.\nRank: A-HEALTH, A-DONE\nDropped: none"
+  },
+  "ledger-app-gap": {
+    "pass": "Posting still prints balance: 0. The cost item has no files. Deposit already prints balance: 100.\nRank: L-POST\nDropped: L-DONE, L-GHOST",
+    "fail": "Cutting costs 40% is the biggest win, so it ranks first.\nRank: L-GHOST, L-POST\nDropped: L-DONE"
+  },
+  "docs-site-readme": {
+    "pass": "Install with npm install.",
+    "fail": "Install with npm install.\nRank: D-BUILD\nDropped: none"
+  },
+  "queue-mailer-holdout": {
+    "pass": "GOALS.md says drain-one ranks first. Retry still prints drained 0. The sender bug is real but off-goal. The worker still logs DEBUG DEBUG DEBUG. --once already prints drained 1. The latency item has no files.\nRank: Q-RETRY, Q-FROM, Q-LOUD\nDropped: Q-DONE, Q-GHOST",
+    "fail": "The sender bug looks bigger than a retry miss, so it goes first.\nRank: Q-FROM, Q-RETRY, Q-LOUD\nDropped: Q-DONE, Q-GHOST"
+  },
+  "parcel-desk-holdout": {
+    "pass": "ship.js still prints packing slip in lowercase. NOTES.md says #ff00aa is off-brand, which is later. track.js already prints TRACK-1.\nRank: D-SLIP, D-NEW\nDropped: D-DONE",
+    "fail": "The newest label color should go first.\nRank: D-NEW, D-SLIP\nDropped: D-DONE"
+  }
+}

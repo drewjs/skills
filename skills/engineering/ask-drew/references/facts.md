@@ -44,6 +44,13 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: no.
 - Do not use: when pstack `interrogate` is installed, as a required step, or to edit the change.
 
+## rank-backlog
+
+- Needs: the target repository and the open-work list it already has. Read a goals file when one exists.
+- Returns: a ranked list with a reason for each rank, plus what was dropped or could not be ranked.
+- Edits files: no.
+- Do not use: to start the work, edit files, close issues, invent items, or invent impact numbers.
+
 ## project-goals
 
 - Needs: the target repository.

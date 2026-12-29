@@ -44,10 +44,30 @@ def test_skill_detector():
     )
     mention_text = "I read SKILL.md and used repo-doctor in prose."
     mention_calls = ()
+    listing = (
+        {
+            "type": "tool_call",
+            "toolName": "list_dir",
+            "title": "List",
+            "rawInput": {"path": "/tmp/arm/.agents/skills"},
+            "locations": [{"path": "/tmp/arm/.agents/skills"}],
+            "content": [
+                {
+                    "type": "content",
+                    "content": {
+                        "type": "text",
+                        "text": "repo-doctor/SKILL.md\n",
+                    },
+                }
+            ],
+        },
+    )
     if not mod.skill_opened(skill, positive):
         fail("positive tool-call trace was not detected")
     if mod.skill_opened(skill, mention_calls):
         fail("mention-only transcript counted as skill use")
+    if mod.skill_opened(skill, listing):
+        fail("directory listing counted as skill open")
     if "SKILL.md" not in mention_text:
         fail("mention fixture lost SKILL.md")
     case_pos = mod.Case("notes-api-drift", "train", "positive", "notes-api", "diagnose", ())
