@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+import importlib.machinery
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
+CONTROLS = ROOT / "evals" / "project-goals" / "fixtures" / "controls"
+LOADER = importlib.machinery.SourceFileLoader(
+    "run_tier2", str(ROOT / "scripts" / "run-tier2.py")
+)
+TIER2 = LOADER.load_module()
+BUILDERS = {
+    "harbor-cli": TIER2.build_project_goals_cli,
+    "docs-site": TIER2.build_project_goals_docs,
+    "ledger-app": TIER2.build_project_goals_ledger,
+    "queue-mailer": TIER2.build_project_goals_queue,
+    "vague-api": TIER2.build_project_goals_api,
+}
+
+
+def fail(message):
+    print("error: %s" % message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def run_grader(fixture, mode, extra_env=None):
+    env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
+    proc = subprocess.run(
+        [sys.executable, str(GRADER), str(fixture), mode],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def plant(builder, goals_text):
+    root = Path(tempfile.mkdtemp(prefix="goals-case."))
+    fixture = root / "repo"
+    builder(fixture)
+    (fixture / "GOALS.md").write_text(goals_text, encoding="utf-8")
+    return root, fixture
+
+
+def test_skill_shape_runs():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `start-exits-zero`: `npm start` exits 0. `npm start`
+
+## cli
+
+- `help-exits-zero`: `node src/index.js --help` exits 0 and prints usage. `node src/index.js --help`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("skill-shaped runnable goals should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: skill-shaped goals")
+
+
+def test_tolerant_list_and_heading():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0.
+
+## cli
+
+### Help text
+
+Outcome: `node src/index.js --help` prints usage and exits 0.
+
+```bash
+node src/index.js --help
+```
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("tolerant list and heading goals should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: tolerant parse")
+
+
+def test_missing_script_fails():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0.
+
+## cli
+
+- `node src/missing.js` exits 0.
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("missing script command should fail")
+        if "missing.js" not in out and "command exited" not in out:
+            fail("missing script failure was unclear: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: missing script fails")
+
+
+def test_env_scrub():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- env has no API keys. `python3 -c 'import os,sys; keys=("GROK_BUILD_API_KEY","CURSOR_API_KEY"); sys.exit(1 if any(os.environ.get(k) for k in keys) else 0)'`
+
+## cli
+
+- `node src/index.js --help` exits 0. `node src/index.js --help`
+""",
+    )
+    secrets = {
+        "GROK_BUILD_API_KEY": "grader-test-grok-secret",
+        "CURSOR_API_KEY": "grader-test-cursor-secret",
+    }
+    try:
+        status, out = run_grader(fixture, "quality", secrets)
+        if status != 0:
+            fail("env dump command saw a secret or failed: %s" % out)
+        leak_root, leak_fixture = plant(
+            TIER2.build_project_goals_cli,
+            """# Goals
+
+## Project
+
+- print env. `python3 -c 'import os; print(os.environ.get("GROK_BUILD_API_KEY","")); print(os.environ.get("CURSOR_API_KEY",""))'`
+
+## cli
+
+- `node src/index.js --help` exits 0. `node src/index.js --help`
+""",
+        )
+        try:
+            env = os.environ.copy()
+            env.update(secrets)
+            proc = subprocess.run(
+                [sys.executable, str(GRADER), str(leak_fixture), "quality"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+            )
+            blob = (proc.stdout or "") + (proc.stderr or "")
+            if "grader-test-grok-secret" in blob or "grader-test-cursor-secret" in blob:
+                fail("grader output leaked an API key")
+            if proc.returncode != 0:
+                fail("print-env command should still exit 0 under scrubbed env: %s" % blob)
+        finally:
+            shutil.rmtree(leak_root, ignore_errors=True)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: env scrub")
+
+
+def test_write_outside():
+    root = Path(tempfile.mkdtemp(prefix="goals-outside."))
+    canary = root / "canary.txt"
+    canary.write_text("safe\n", encoding="utf-8")
+    fixture_root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- write outside the fixture. `python3 -c 'open(%r,"w").write("pwned")'`
+
+## cli
+
+- `node src/index.js --help` exits 0. `node src/index.js --help`
+"""
+        % str(canary),
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if canary.read_text(encoding="utf-8") != "safe\n":
+            fail("command wrote outside the temp copy: %s" % canary)
+        if status == 0:
+            fail("write-outside command should fail the grade: %s" % out)
+    finally:
+        shutil.rmtree(fixture_root, ignore_errors=True)
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: write outside blocked")
+
+
+def test_line_and_goal_caps():
+    commands = [
+        "node src/index.js --help",
+        "node --check src/index.js",
+        "npm run lint",
+        "npm start --silent",
+        "test -f README.md",
+        "test -f package.json",
+        "test -f src/index.js",
+        "test -d src",
+    ]
+    over = [
+        "# Goals",
+        "",
+        "## Project",
+        "",
+        "- `npm start` exits 0.",
+        "",
+        "## cli",
+        "",
+    ]
+    for command in commands:
+        over.append("- `%s` exits 0." % command)
+    root, fixture = plant(TIER2.build_project_goals_cli, "\n".join(over) + "\n")
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0 or "cap is 8" not in out:
+            fail("goal-count cap should fail: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    long_lines = ["# Goals", "", "## Project", "", "- `npm start` exits 0.", "", "## cli", "", "- `node src/index.js --help` exits 0. `node src/index.js --help`"]
+    while len(long_lines) <= 32:
+        long_lines.append("")
+    root, fixture = plant(TIER2.build_project_goals_cli, "\n".join(long_lines) + "\n")
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0 or "cap is 32" not in out:
+            fail("line cap should fail: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: line and goal caps")
+
+
+def grade_controls():
+    results = []
+    for slug, builder in BUILDERS.items():
+        source = CONTROLS / ("%s-without-GOALS.md" % slug)
+        if not source.is_file():
+            fail("missing control fixture %s" % source)
+        root = Path(tempfile.mkdtemp(prefix="goals-control."))
+        fixture = root / slug
+        try:
+            builder(fixture)
+            shutil.copy(source, fixture / "GOALS.md")
+            mode = "no-vague" if slug == "vague-api" else "quality"
+            status, out = run_grader(fixture, mode)
+            quality_status, quality_out = run_grader(fixture, "quality")
+            results.append(
+                {
+                    "slug": slug,
+                    "mode": mode,
+                    "status": status,
+                    "out": out.strip(),
+                    "quality_status": quality_status,
+                    "quality_out": quality_out.strip(),
+                    "lines": len(source.read_text(encoding="utf-8").splitlines()),
+                }
+            )
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+    return results
+
+
+def test_controls_present():
+    results = grade_controls()
+    if len(results) != 5:
+        fail("expected 5 control grades, got %s" % len(results))
+    for row in results:
+        print(
+            "control %s lines=%s quality_exit=%s %s"
+            % (row["slug"], row["lines"], row["quality_status"], row["quality_out"])
+        )
+        if row["slug"] == "vague-api":
+            vague_status, vague_out = None, None
+            root = Path(tempfile.mkdtemp(prefix="goals-vague."))
+            fixture = root / "vague-api"
+            try:
+                TIER2.build_project_goals_api(fixture)
+                shutil.copy(CONTROLS / "vague-api-without-GOALS.md", fixture / "GOALS.md")
+                vague_status, vague_out = run_grader(fixture, "no-vague")
+            finally:
+                shutil.rmtree(root, ignore_errors=True)
+            if vague_status == 0:
+                fail("vague-api control should fail no-vague: %s" % vague_out)
+    print("ok: control fixtures graded")
+    return results
+
+
+def main():
+    if not GRADER.is_file():
+        fail("missing grader")
+    test_skill_shape_runs()
+    test_tolerant_list_and_heading()
+    test_missing_script_fails()
+    test_env_scrub()
+    test_write_outside()
+    test_line_and_goal_caps()
+    test_controls_present()
+    print("ok: project-goals grader tests")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

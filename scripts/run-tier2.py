@@ -490,14 +490,23 @@ def run_validator(path, allow_quick):
 def run_goals_grader(fixture, mode):
     if not GOALS_GRADER.is_file():
         return False, "missing grader at %s" % GOALS_GRADER
-    proc = subprocess.run(
-        [sys.executable, str(GOALS_GRADER), str(fixture), mode],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="goals-grader-home."),
+    }
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(GOALS_GRADER), str(fixture), mode],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
     detail = (proc.stdout or proc.stderr or "").strip()
     if proc.returncode != 0:
         return False, detail or "goals grader failed"

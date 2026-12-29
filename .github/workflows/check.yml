@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck bubblewrap
       - run: python3 scripts/generate-readme-index.py --check
       - run: scripts/check-skills.sh
       - run: scripts/run-evals.sh

@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHECK="$ROOT/skills/engineering/project-goals/scripts/check-goals.py"
+GRADER="$ROOT/evals/project-goals/grade-goals.py"
+GRADER_TEST="$ROOT/evals/project-goals/test-grader.py"
 SKILL="$ROOT/skills/engineering/project-goals/SKILL.md"
 RESERVED="$ROOT/pstack-reserved.txt"
 FIXTURES="$ROOT/evals/project-goals/fixtures"
@@ -13,6 +15,8 @@ fail() {
 }
 
 [ -x "$CHECK" ] || fail "missing executable $CHECK"
+[ -x "$GRADER" ] || fail "missing executable $GRADER"
+[ -x "$GRADER_TEST" ] || fail "missing executable $GRADER_TEST"
 [ -f "$SKILL" ] || fail "missing $SKILL"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
@@ -115,5 +119,7 @@ skill_name=project-goals
 case "$skill_name" in
   principle-*) fail "project-goals matches principle-*" ;;
 esac
+
+python3 "$GRADER_TEST" || fail "project-goals grader tests failed"
 
 echo "ok: project-goals tier 1"
