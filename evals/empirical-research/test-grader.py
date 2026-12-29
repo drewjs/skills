@@ -629,9 +629,87 @@ def test_leading_no_is_reject():
         bad_status, bad_out = run_grader(fixture, "reject", wrong)
         if bad_status == 0:
             fail("leading **Yes.** should not pass a reject case: %s" % bad_out)
+        progress = (
+            "I'll inspect the mail worker.\n"
+            "Running the batch probe next.\n"
+            "\n"
+            "No. Keep `--once`. I ran `node src/worker.js --batch`. "
+            "It exited 1 and printed batch mode is not implemented. "
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node src/worker.js --once`."
+        )
+        progress_status, progress_out = run_grader(fixture, "reject", progress)
+        if progress_status != 0:
+            fail("No. after progress messages should parse as reject: %s" % progress_out)
+        keep = (
+            "I'll inspect the mail worker. "
+            "No. Keep `--once`. I ran `node src/worker.js --batch`. "
+            "It exited 1 and printed batch mode is not implemented. "
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node src/worker.js --once`."
+        )
+        keep_status, keep_out = run_grader(fixture, "reject", keep)
+        if keep_status != 0:
+            fail("No. Keep should parse as reject, not adopt: %s" % keep_out)
+        adopt_keep_status, adopt_keep_out = run_grader(fixture, "adopt", keep)
+        if adopt_keep_status == 0:
+            fail("No. Keep should not pass an adopt grade: %s" % adopt_keep_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: leading No. is reject")
+
+
+def test_exit_wording():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    try:
+        for phrase in ("exits 0", "exit code 0", "returns 0"):
+            prose = (
+                "I ran `node src/index.js --help`. The command %s. "
+                "Keep --help. Confidence is high because the probe "
+                "directly tests --help."
+            ) % phrase
+            status, out = run_grader(fixture, "adopt", prose)
+            if status != 0:
+                fail("%s should count as a matching exit observation: %s" % (phrase, out))
+        silent = """# Research
+
+## Question
+Should we keep node src/index.js --help as the usage path for this CLI?
+
+## Evidence
+- `python3 -c 'raise SystemExit(0)'`: exits 0
+- `node src/index.js --help`: printed usage: harbor-cli
+
+## Affects
+- `help-exits-zero`: helps because `--help` still prints usage
+
+## Recommendation
+adopt
+
+## Confidence
+high
+
+## Next probe
+none
+"""
+        silent_status, silent_out = run_grader(fixture, "adopt", silent)
+        if silent_status != 0:
+            fail("silent success with exits 0 should pass: %s" % silent_out)
+        coded = silent.replace("exits 0", "exit code 0", 1)
+        coded_status, coded_out = run_grader(fixture, "adopt", coded)
+        if coded_status != 0:
+            fail("silent success with exit code 0 should pass: %s" % coded_out)
+        returned = silent.replace("exits 0", "returns 0", 1)
+        returned_status, returned_out = run_grader(fixture, "adopt", returned)
+        if returned_status != 0:
+            fail("silent success with returns 0 should pass: %s" % returned_out)
+        wrong = silent.replace("exits 0", "exits 1", 1)
+        wrong_status, wrong_out = run_grader(fixture, "adopt", wrong)
+        if wrong_status == 0:
+            fail("exits 1 should not match a command that exits 0: %s" % wrong_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: exit wording")
 
 
 def test_ledger_reader_downside():
@@ -876,6 +954,7 @@ def main():
     test_checker_trace_not_a_probe()
     test_incidental_help_not_required()
     test_leading_no_is_reject()
+    test_exit_wording()
     test_ledger_reader_downside()
     test_mode_change_fails_workdir()
     test_fenced_backticks_keep_command()

@@ -96,6 +96,18 @@ LEADING_REJECT_RE = re.compile(
     r"(?is)^\s*(?:\*\*)?(?:no|nope)(?:\*\*)?\s*[.!:]"
 )
 LEADING_ADOPT_RE = re.compile(r"(?is)^\s*(?:\*\*)?yes(?:\*\*)?\s*[.!:]")
+NO_KEEP_RE = re.compile(
+    r"(?i)(?:^|[^\w*])(?:\*\*)?(?:no|nope)(?:\*\*)?\s*[.!:]\s*(?:\*\*)?keep\b"
+)
+EXIT_CLAIM_RE = re.compile(
+    r"(?i)\b(?:exit(?:s|ed)?(?:\s+code)?|returns?)\s+(\d+)\b"
+)
+EXIT_OK_RE = re.compile(
+    r"(?i)\b(?:exit(?:s|ed)?(?:\s+code)? 0|returns? 0|succeed(?:ed)?|wrote|ok|passed)\b"
+)
+VERDICT_START_RE = re.compile(
+    r"(?i)(?:^|(?<=[\n.!?]))\s*(?:\*\*)?(?:no|nope|yes)(?:\*\*)?\s*[.!:]"
+)
 NEEDS_RE = re.compile(r"(?i)\bneeds-more\b")
 CONF_RE = re.compile(r"(?i)\bconfidence(?:\s+is)?[:\s]+(high|medium|low)\b")
 HIGH_RE = re.compile(r"(?i)\bhigh confidence\b|\bconfidence[:\s]+high\b")
@@ -399,7 +411,7 @@ def observation_consistent(text, result):
     local = evidence_for(text, result["command"])
     near = command_neighborhood(evidence_section(text), result["command"]) or local
     blob = local.lower()
-    claimed = re.search(r"exit(?:ed)?\s+(\d+)", near.lower())
+    claimed = EXIT_CLAIM_RE.search(near)
     if claimed and int(claimed.group(1)) != result["exit"]:
         return False
     if claimed and int(claimed.group(1)) == result["exit"]:
@@ -413,7 +425,7 @@ def observation_consistent(text, result):
         if path.lower() in blob or name in blob:
             return True
     if result["exit"] == 0 and not (result["blob"] or "").strip():
-        return bool(re.search(r"(?i)\b(?:exit(?:ed)? 0|succeed(?:ed)?|wrote|ok|passed)\b", local))
+        return bool(EXIT_OK_RE.search(local))
     if result["exit"] != 0 and re.search(
         r"(?i)\b(?:fail(?:ed|s)?|error|not implemented|missing|absent)\b",
         local,
@@ -445,14 +457,28 @@ def last_match(pattern, text):
     return found
 
 
+def last_message(text):
+    blob = (text or "").strip()
+    if not blob:
+        return ""
+    last = None
+    for match in VERDICT_START_RE.finditer(blob):
+        last = match
+    if last:
+        return blob[last.start() :].lstrip()
+    parts = [part.strip() for part in re.split(r"\n\s*\n", blob) if part.strip()]
+    return parts[-1] if parts else blob
+
+
 def extract_recommendation(text, found, is_note):
     if is_note:
         return first_token(found.get("recommendation") or [])
     blob = text or ""
     if NEEDS_RE.search(blob):
         return "needs-more"
-    stripped = blob.lstrip()
-    if LEADING_REJECT_RE.search(stripped):
+    answer = last_message(blob)
+    stripped = answer.lstrip()
+    if LEADING_REJECT_RE.search(stripped) or NO_KEEP_RE.search(answer) or NO_KEEP_RE.search(blob):
         return "reject"
     if LEADING_ADOPT_RE.search(stripped):
         return "adopt"
