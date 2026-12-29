@@ -823,6 +823,94 @@ def test_incomplete_runs():
         shutil.rmtree(runners, ignore_errors=True)
 
 
+def test_single_arm():
+    expect_error(
+        ["--skill", "repo-doctor", "--arm", "with_skill", "--baseline-ref", "HEAD", "--change", "rewrite", "--dry-run"],
+        "--arm",
+    )
+    expect_error(
+        ["--skill", "repo-doctor", "--arm", "both", "--dry-run"],
+        "--arm",
+    )
+    status, out, stdout = run_cli(
+        [
+            "--skill",
+            "repo-doctor",
+            "--arm",
+            "with_skill",
+            "--dry-run",
+        ]
+    )
+    if status != 0:
+        fail("single-arm dry-run failed\n%s" % out)
+    if "arm: with_skill" not in stdout:
+        fail("single-arm dry-run missing with_skill\n%s" % out)
+    if "arm: without_skill" in stdout:
+        fail("single-arm dry-run still planned without_skill\n%s" % out)
+
+    status, out, stdout = run_cli(
+        [
+            "--skill",
+            "repo-doctor",
+            "--arm",
+            "with_skill",
+            "--runner-cmd",
+            str(AB_MOCK),
+        ]
+    )
+    if "partial: true" not in stdout:
+        fail("single-arm live run was not labeled partial\n%s" % out)
+    if "promote_prune_passed: true" in stdout:
+        fail("single-arm live run produced a passing promote verdict\n%s" % out)
+    if "ok: tier 2 evals passed" in stdout:
+        fail("single-arm live run printed the success line\n%s" % out)
+    if status == 0:
+        fail("single-arm live run should not exit 0\n%s" % out)
+    skill_dir = skill_dir_from(stdout)
+    grading = json.loads((skill_dir / "grading.json").read_text(encoding="utf-8"))
+    arms = {row["arm"] for row in grading["cases"]}
+    if arms != {"with_skill"}:
+        fail("single-arm live run wrote extra arms: %s\n%s" % (sorted(arms), out))
+    benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
+    if not benchmark.get("partial"):
+        fail("single-arm live benchmark was not partial\n%s" % out)
+    if benchmark.get("promote_prune_passed"):
+        fail("single-arm live benchmark marked promote_prune_passed\n%s" % out)
+    before_grading = (skill_dir / "grading.json").read_text(encoding="utf-8")
+    before_benchmark = (skill_dir / "benchmark.json").read_text(encoding="utf-8")
+    status, out, stdout = run_cli(["--regrade", str(skill_dir)])
+    if "partial: true" not in stdout:
+        fail("single-arm regrade was not marked partial\n%s" % out)
+    if "promote_prune_passed: true" in stdout:
+        fail("single-arm regrade produced a passing promote verdict\n%s" % out)
+    if "ok: tier 2 evals passed" in stdout:
+        fail("single-arm regrade printed the success line\n%s" % out)
+    if status == 0:
+        fail("single-arm regrade should not exit 0\n%s" % out)
+    if (skill_dir / "grading.json").read_text(encoding="utf-8") != before_grading:
+        fail("single-arm regrade overwrote original grading.json")
+    if (skill_dir / "benchmark.json").read_text(encoding="utf-8") != before_benchmark:
+        fail("single-arm regrade overwrote original benchmark.json")
+
+    status, out, stdout = run_cli(
+        [
+            "--skill",
+            "repo-doctor",
+            "--runner-cmd",
+            str(AB_MOCK),
+        ]
+    )
+    skill_dir = skill_dir_from(stdout)
+    status, out, stdout = run_cli(["--regrade", str(skill_dir), "--arm", "without_skill"])
+    if "partial: true" not in stdout:
+        fail("filtered single-arm regrade was not marked partial\n%s" % out)
+    if "promote_prune_passed: true" in stdout:
+        fail("filtered single-arm regrade produced a passing promote verdict\n%s" % out)
+    if status == 0:
+        fail("filtered single-arm regrade should not exit 0\n%s" % out)
+    print("ok: single-arm run stays partial")
+
+
 def test_default_regrade():
     status, out, stdout = run_cli(
         [
@@ -872,6 +960,7 @@ def main():
         test_regrade()
         test_incomplete_runs()
         test_default_regrade()
+        test_single_arm()
         examples = SOURCE / ".scratch" / "compare-examples"
         examples.mkdir(parents=True, exist_ok=True)
         (examples / "kept-rewrite.txt").write_text(kept, encoding="utf-8")

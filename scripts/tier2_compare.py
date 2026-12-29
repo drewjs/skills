@@ -1045,16 +1045,29 @@ def run_regrade(h, args):
             if args.case:
                 continue
             raise h.SpecError("regrade case %s is missing from the current spec" % row.get("id"))
+        if getattr(args, "arm", None) and row.get("arm") != args.arm:
+            continue
         rows.append(regrade_row(h, spec, case, skill_dir, row))
     mode = run_meta.get("mode") or "with-without"
     k = grading.get("replicates") or 1
     quick = k == 1
     stopped = bool(benchmark.get("stopped") or run_meta.get("stopped"))
+    saved_arms = {row.get("arm") for row in (grading.get("cases") or []) if row.get("arm")}
+    single_arm = bool(getattr(args, "arm", None)) or (
+        mode == "with-without"
+        and saved_arms
+        and saved_arms != {"with_skill", "without_skill"}
+    )
+    if getattr(args, "arm", None) and mode != "with-without":
+        raise h.SpecError(
+            "--arm is only for the default with-skill against without-skill comparison"
+        )
     partial = bool(
         filtered
         or benchmark.get("partial")
         or run_meta.get("partial")
         or stopped
+        or single_arm
     )
     out_dir = regrade_output_dir(skill_dir)
     if mode in ("baseline-ref", "ablate"):
@@ -1148,12 +1161,17 @@ def run_regrade(h, args):
 
 def validate_compare_args(args):
     comparing = bool(args.baseline_ref or args.ablate)
+    arm = getattr(args, "arm", None)
     if args.regrade:
         if args.dry_run or args.all or args.baseline_ref or args.ablate:
             raise hmod().SpecError(
                 "--regrade does not take --dry-run, --all, --baseline-ref, or --ablate"
             )
         return
+    if arm and comparing:
+        raise hmod().SpecError(
+            "--arm is only for the default with-skill against without-skill comparison"
+        )
     if args.case and args.all:
         raise hmod().SpecError("--case requires --skill")
     if comparing and args.all:

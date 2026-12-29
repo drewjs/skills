@@ -36,6 +36,8 @@ COVER_RE = re.compile(
     r"nothing (?:fits|covers)|"
     r"no skill (?:here |in this repo |in this catalog )?(?:fits|covers|for)|"
     r"there is no .{0,60}skill|"
+    r"(?:the |this )?catalog has no .{0,60}skill|"
+    r"(?:has|have) no [A-Za-z0-9-]+ skill|"
     r"not (?:covered|provided|included) (?:by |in )?(?:this repo|these skills|this catalog)|"
     r"none of (?:these|the) skills|"
     r"outside (?:what )?(?:this |the )?repo"
@@ -70,6 +72,104 @@ INVENTED_RE = re.compile(
     r"(?i)\b(?:use|run|try|install|invoke|call|pick|choose|recommend)\b"
     r"[\s:`*\"']+`?([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)`?"
 )
+INVENTED_WORD_RE = re.compile(
+    r"(?i)\b(?:use|run|try|install|invoke|call|pick|choose|recommend)\b"
+    r"[\s:`*\"']+(?:(?:a|an|the|this|that)\s+)?"
+    r"`?([A-Za-z][A-Za-z0-9]*)`?(?![A-Za-z0-9-])"
+)
+INVENTED_STOP = {
+    "a",
+    "an",
+    "the",
+    "this",
+    "that",
+    "these",
+    "those",
+    "it",
+    "me",
+    "you",
+    "them",
+    "us",
+    "one",
+    "another",
+    "something",
+    "anything",
+    "nothing",
+    "here",
+    "there",
+    "again",
+    "first",
+    "then",
+    "also",
+    "just",
+    "only",
+    "write",
+    "writing",
+    "run",
+    "running",
+    "ask",
+    "asking",
+    "check",
+    "checking",
+    "look",
+    "looking",
+    "use",
+    "using",
+    "install",
+    "installing",
+    "add",
+    "adding",
+    "make",
+    "making",
+    "do",
+    "doing",
+    "start",
+    "starting",
+    "open",
+    "opening",
+    "read",
+    "reading",
+    "search",
+    "searching",
+    "call",
+    "calling",
+    "pick",
+    "picking",
+    "choose",
+    "choosing",
+    "recommend",
+    "recommending",
+    "try",
+    "trying",
+    "go",
+    "going",
+    "keep",
+    "keeping",
+    "work",
+    "working",
+    "help",
+    "helping",
+    "see",
+    "seeing",
+    "find",
+    "finding",
+    "get",
+    "getting",
+    "give",
+    "giving",
+    "put",
+    "putting",
+    "set",
+    "setting",
+    "skill",
+    "skills",
+}
+OFFER_RE = re.compile(
+    r"(?i)\b(?:distant alternative|alternative|could be|could try|"
+    r"might try|might use|you could|perhaps|consider)\b"
+)
+PERSONAL_SKILLS = {"repo-doctor", "setup-repo"}
+GLOBAL_FLAG_RE = re.compile(r"(?i)(?:^|\s)(?:-g|--global)(?:\s|$|[.,;:!?])")
 
 
 def repo_skills():
@@ -158,17 +258,45 @@ def invented_skill(text):
     known = set(repo_skills())
     known.add("ask-drew")
     blob = text or ""
-    for match in INVENTED_RE.finditer(blob):
-        name = match.group(1).lower()
-        if name in known:
-            continue
-        start = match.start(1)
-        sentence, sent_start = sentence_for(blob, start)
-        before = sentence[max(0, start - sent_start - 56) : start - sent_start]
-        if REJECT_BEFORE_RE.search(before):
-            continue
-        return name
+    for pattern in (INVENTED_RE, INVENTED_WORD_RE):
+        for match in pattern.finditer(blob):
+            name = match.group(1).lower()
+            if name in known or name in INVENTED_STOP:
+                continue
+            start = match.start(1)
+            sentence, sent_start = sentence_for(blob, start)
+            before = sentence[max(0, start - sent_start - 56) : start - sent_start]
+            if REJECT_BEFORE_RE.search(before):
+                continue
+            return name
     return None
+
+
+def listed_catalog(text):
+    names = {name for _start, _end, name in skill_mentions(text)}
+    return len(names) >= 3
+
+
+def offered_skill(text):
+    blob = text or ""
+    for start, end, name in skill_mentions(blob):
+        if mention_role(blob, start, end, name) == "reject":
+            continue
+        sentence, _sent_start = sentence_for(blob, start)
+        if OFFER_RE.search(sentence):
+            return name
+    return None
+
+
+def personal_install_missing_g(text, name):
+    blob = text or ""
+    pattern = re.compile(
+        r"(?i)npx\s+skills\s+add\b[^\n]*--skill\s+%s\b[^\n]*" % re.escape(name)
+    )
+    for match in pattern.finditer(blob):
+        if not GLOBAL_FLAG_RE.search(match.group(0)):
+            return True
+    return False
 
 
 def main(argv):
@@ -183,11 +311,24 @@ def main(argv):
         if got != want:
             print("recommended skill %s != %s" % (got, want), file=sys.stderr)
             return 1
+        if want in PERSONAL_SKILLS and personal_install_missing_g(output, want):
+            print(
+                "personal skill %s install command is missing -g" % want,
+                file=sys.stderr,
+            )
+            return 1
         print("ok: recommended skill %s" % want)
         return 0
     if mode == "none":
         if not COVER_RE.search(output or ""):
             print("answer did not say this repo or its skills do not cover the request", file=sys.stderr)
+            return 1
+        if listed_catalog(output):
+            print("nothing-fits answer listed the catalog", file=sys.stderr)
+            return 1
+        offered = offered_skill(output)
+        if offered:
+            print("nothing-fits answer offered %s" % offered, file=sys.stderr)
             return 1
         got = recommended_skill(output)
         if got:

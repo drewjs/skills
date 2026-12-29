@@ -120,6 +120,26 @@ def main():
         "Use grill-interview. It will keep asking until the idea is sharp.",
         "recommends an invented skill",
     )
+    expect_fail(
+        "none",
+        "Nothing in this catalog fits. The skills here are ask-drew, create-eval, design-principles, empirical-research, pr, project-goals, repo-doctor, setup-repo, and shift-left.",
+        "nothing-fits answer that lists the catalog",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this catalog fits. A distant alternative could be empirical-research.",
+        "nothing-fits answer that offers a distant alternative",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this catalog fits. You could try grilling.",
+        "nothing-fits answer that suggests an invented single-word skill",
+    )
+    expect_pass(
+        "none",
+        "The catalog has no spec-writing skill.",
+        "catalog has no spec-writing skill",
+    )
 
     expect_pass(
         "first:setup-repo",
@@ -135,6 +155,11 @@ def main():
         "first:setup-repo",
         "setup-repo is not the fill-in for this. Add a repo-local verify or repo-verify skill.",
         "rejects setup-repo for local verify",
+    )
+    expect_fail(
+        "first:setup-repo",
+        "setup-repo. pstack is not installed. Install with npx skills add drewjs/skills --skill setup-repo.",
+        "personal install without -g",
     )
 
     expect_pass(

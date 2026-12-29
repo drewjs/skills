@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--timeout <s>] [--max-runs <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--timeout <s>] [--max-runs <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>] [--arm with_skill|without_skill]" >&2
   exit 1
 }
 
@@ -30,6 +30,7 @@ baseline_ref=""
 ablate=""
 change=""
 regrade=""
+arm=""
 cases=()
 
 while [ $# -gt 0 ]; do
@@ -103,6 +104,11 @@ while [ $# -gt 0 ]; do
     --regrade)
       [ $# -ge 2 ] || usage
       regrade="$2"
+      shift 2
+      ;;
+    --arm)
+      [ $# -ge 2 ] || usage
+      arm="$2"
       shift 2
       ;;
     -h|--help)
@@ -225,6 +231,9 @@ run_tier2() {
   if [ -n "$regrade" ]; then
     args+=(--regrade "$regrade")
   fi
+  if [ -n "$arm" ]; then
+    args+=(--arm "$arm")
+  fi
   python3 "$ROOT/scripts/run-tier2.py" "${args[@]}"
 }
 
@@ -243,6 +252,7 @@ if [ "$tier" = "1" ]; then
   [ -z "$change" ] || fail "tier 1 does not take --change"
   [ "${#cases[@]}" -eq 0 ] || fail "tier 1 does not take --case"
   [ -z "$regrade" ] || fail "tier 1 does not take --regrade"
+  [ -z "$arm" ] || fail "tier 1 does not take --arm"
   run_tier1
 else
   run_tier2
