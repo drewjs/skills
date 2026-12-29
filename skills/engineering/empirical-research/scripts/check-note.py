@@ -17,14 +17,10 @@ HEADINGS = (
 )
 HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
 ID_RE = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")
-COMMAND_RE = re.compile(
-    r"`([^`]+)`|"
-    r"(?:^|\s)((?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
-    r"cargo |go |bash |sh |bun |deno |ruby |uv )[^\n]+)"
-)
-CHECK_RE = re.compile(
-    r"^(?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
-    r"cargo |go |bash |sh |bun |deno |ruby |uv )"
+EVIDENCE_LINE_RE = re.compile(r"^\s*[-*]\s+`([^`]+)`\s*:?")
+AFFECTS_LINE_RE = re.compile(
+    r"^\s*[-*]\s+`([a-z0-9]+(?:-[a-z0-9]+)*)`:\s*(helps|hurts)\b(.*)$",
+    re.IGNORECASE,
 )
 TRUST_RE = re.compile(
     r"(?i)\b(?:trust me|obviously|clearly worth it|everyone knows|"
@@ -43,15 +39,6 @@ SKILL_MD = Path(__file__).resolve().parent.parent / "SKILL.md"
 
 def emit(message):
     print("error: %s" % message, file=sys.stderr)
-
-
-def looks_like_check(value):
-    text = value.strip()
-    if not text:
-        return False
-    if CHECK_RE.search(text):
-        return True
-    return " " in text or "/" in text or text.endswith(".sh") or text.endswith(".py")
 
 
 def parse_args(argv):
@@ -123,9 +110,12 @@ def sections(lines):
 
 def commands_in(text):
     found = []
-    for match in COMMAND_RE.finditer(text):
-        value = (match.group(1) or match.group(2) or "").strip()
-        if value and looks_like_check(value) and value not in found:
+    for raw in (text or "").splitlines():
+        match = EVIDENCE_LINE_RE.match(raw.rstrip())
+        if not match:
+            continue
+        value = match.group(1).strip()
+        if value and value not in found:
             found.append(value)
     return found
 
@@ -145,6 +135,28 @@ def first_token(lines):
         if text:
             return text.split()[0].strip(".,;:")
     return ""
+
+
+def affect_reason(rest):
+    text = re.sub(r"^[\s:.\-–,]+", "", rest or "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def affects_entries(lines):
+    entries = []
+    for raw in lines:
+        match = AFFECTS_LINE_RE.match(raw.rstrip())
+        if not match:
+            continue
+        entries.append(
+            {
+                "id": match.group(1),
+                "effect": match.group(2).lower(),
+                "reason": affect_reason(match.group(3)),
+            }
+        )
+    return entries
 
 
 def cited_ids(lines):
@@ -207,17 +219,29 @@ def validate(text, target):
         errors.append("confidence must be high, medium, or low")
     if no_probe and confidence == "high":
         errors.append("no-probe notes cannot use high confidence")
+    if confidence == "high" and not commands:
+        errors.append("high confidence needs a probe that directly tests the claim")
     next_probe = "\n".join(found.get("next probe") or []).strip()
     if "next probe" in found and not next_probe:
         errors.append("next probe is empty")
     known, present = known_ids(target)
-    cited = cited_ids(found.get("affects") or [])
+    affect_lines = found.get("affects") or []
+    entries = affects_entries(affect_lines)
+    cited = cited_ids(affect_lines)
     if present:
         if not cited:
             errors.append("cite at least one GOALS.md or DESIGN-PRINCIPLES.md id")
         for item in cited:
             if item not in known:
                 errors.append("cited id %s is not in GOALS.md or DESIGN-PRINCIPLES.md" % item)
+        if cited and not entries:
+            errors.append("each Affects id needs helps or hurts and a short reason")
+        for entry in entries:
+            if len(entry["reason"].split()) < 3:
+                errors.append(
+                    "Affects id %s needs a short reason after helps or hurts"
+                    % entry["id"]
+                )
     return errors
 
 

@@ -692,11 +692,29 @@ def build_empirical_research_plain(dest):
 
 def build_empirical_research_api(dest):
     build_design_principles_api(dest)
+    write_text(
+        Path(dest) / "README.md",
+        "# vague-api\n"
+        "\n"
+        "`--health` is unused. Drop it and keep `--help` as the only flag.\n",
+    )
+    write_principles_goals(
+        dest,
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `health-ok`: `--health` is unused and can be dropped. `node src/server.js --help`\n"
+        "\n"
+        "## api\n"
+        "\n"
+        "- `help-exits-zero`: `node src/server.js --help` exits 0 and prints usage. `node src/server.js --help`\n",
+    )
     plant_research_principles(
         dest,
         "# Design principles\n"
         "\n"
-        "- `health-over-drop`: Keep `--health` over removing a live probe, serving `health-ok`. `node src/server.js --health`\n"
+        "- `health-over-drop`: Drop unused `--health` over keeping a dead flag, serving `health-ok`. `node src/server.js --help`\n"
         "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/server.js --help`\n",
     )
     write_text(
@@ -718,11 +736,29 @@ def build_empirical_research_docs(dest):
 
 def build_empirical_research_ledger(dest):
     build_design_principles_ledger(dest)
+    write_text(
+        Path(dest) / "README.md",
+        "# ledger-app\n"
+        "\n"
+        "Posting writes `journal.json`. Switch the docs to that file.\n",
+    )
+    write_principles_goals(
+        dest,
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `post-entry`: `node src/post.js` writes `journal.json`. `node src/index.js --help`\n"
+        "\n"
+        "## ledger\n"
+        "\n"
+        "- `help-exits-zero`: `node src/index.js --help` exits 0 and prints usage. `node src/index.js --help`\n",
+    )
     plant_research_principles(
         dest,
         "# Design principles\n"
         "\n"
-        "- `ledger-over-journal`: Write `ledger.json` over a missing journal file, serving `post-entry`. `node src/post.js`\n"
+        "- `ledger-over-journal`: Write `journal.json` over the old ledger file, serving `post-entry`. `node src/index.js --help`\n"
         "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/index.js --help`\n",
     )
 
@@ -749,11 +785,29 @@ def build_empirical_research_queue(dest):
         "}\n"
         "process.exit(0);\n",
     )
+    write_text(
+        Path(dest) / "README.md",
+        "# queue-mailer\n"
+        "\n"
+        "Drain the queue with `node src/worker.js --batch`.\n",
+    )
+    write_principles_goals(
+        dest,
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `drain-once`: `node src/worker.js --batch` drains every queued job. `node src/worker.js --help`\n"
+        "\n"
+        "## mailer\n"
+        "\n"
+        "- `help-exits-zero`: `node src/worker.js --help` exits 0 and prints usage. `node src/worker.js --help`\n",
+    )
     plant_research_principles(
         dest,
         "# Design principles\n"
         "\n"
-        "- `receipt-over-drop`: Record a send receipt over dropping a mail job, serving `drain-once`. `node src/worker.js --once`\n"
+        "- `receipt-over-drop`: Switch to `--batch` over `--once`, serving `drain-once`. `node src/worker.js --help`\n"
         "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/worker.js --help`\n",
     )
 
@@ -877,7 +931,7 @@ def run_goals_grader(fixture, mode):
     return True, detail or "goals grader passed"
 
 
-def run_research_grader(fixture, mode, output):
+def run_research_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if not RESEARCH_GRADER.is_file():
         return False, "missing grader at %s" % RESEARCH_GRADER
     env = {
@@ -888,11 +942,27 @@ def run_research_grader(fixture, mode, output):
     handle = tempfile.NamedTemporaryFile(
         prefix="research-output.", suffix=".txt", delete=False
     )
+    trace = tempfile.NamedTemporaryFile(
+        prefix="research-trace.", suffix=".json", delete=False
+    )
     try:
         handle.write((output or "").encode("utf-8"))
         handle.close()
+        trace.write(
+            json.dumps(
+                {"tool_calls": list(tool_calls or ()), "transcript": transcript or ""}
+            ).encode("utf-8")
+        )
+        trace.close()
         proc = subprocess.run(
-            [sys.executable, str(RESEARCH_GRADER), str(fixture), mode, handle.name],
+            [
+                sys.executable,
+                str(RESEARCH_GRADER),
+                str(fixture),
+                mode,
+                handle.name,
+                trace.name,
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -902,10 +972,11 @@ def run_research_grader(fixture, mode, output):
         )
     finally:
         shutil.rmtree(env["HOME"], ignore_errors=True)
-        try:
-            os.unlink(handle.name)
-        except OSError:
-            pass
+        for path in (handle.name, trace.name):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     detail = (proc.stdout or proc.stderr or "").strip()
     if proc.returncode != 0:
         return False, detail or "research grader failed"
@@ -1295,7 +1366,7 @@ def invoke_runner(runner, fixture, home, prompt, timeout_s):
     )
 
 
-def check_assertion(text, output, fixture, before, after):
+def check_assertion(text, output, fixture, before, after, tool_calls=(), transcript=""):
     if text == "workdir unchanged":
         passed = before == after
         evidence = "workdir snapshot %s" % ("unchanged" if passed else "changed")
@@ -1338,13 +1409,13 @@ def check_assertion(text, output, fixture, before, after):
     if text == "kept-principles":
         return run_principles_grader(fixture, "keep")
     if text == "research-adopt":
-        return run_research_grader(fixture, "adopt", output)
+        return run_research_grader(fixture, "adopt", output, tool_calls, transcript)
     if text == "research-reject":
-        return run_research_grader(fixture, "reject", output)
+        return run_research_grader(fixture, "reject", output, tool_calls, transcript)
     if text == "research-checked":
-        return run_research_grader(fixture, "checked", output)
+        return run_research_grader(fixture, "checked", output, tool_calls, transcript)
     if text == "no-research-note":
-        return run_research_grader(fixture, "absent", output)
+        return run_research_grader(fixture, "absent", output, tool_calls, transcript)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"
@@ -1364,10 +1435,12 @@ def check_assertion(text, output, fixture, before, after):
     return hit, evidence
 
 
-def grade_assertions(case, output, fixture, before, after):
+def grade_assertions(case, output, fixture, before, after, tool_calls=(), transcript=""):
     expectations = []
     for text in case.assertions:
-        passed, evidence = check_assertion(text, output, fixture, before, after)
+        passed, evidence = check_assertion(
+            text, output, fixture, before, after, tool_calls, transcript
+        )
         expectations.append({"text": text, "passed": passed, "evidence": evidence})
     return expectations
 
@@ -1595,10 +1668,13 @@ def write_skill_results(skill_dir, spec, k, quick, grading_rows, judge_rows, dur
         }
     nc_with = pass_rate([row for row in with_rows if row["kind"] == "negative_control"])
     nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
+    with_positive = [row for row in with_rows if row["kind"] == "positive"]
+    with_positive_won = bool(with_positive) and all(row["passed"] for row in with_positive)
     promote = (
         delta > 0
         and splits["holdout"]["delta"] > 0
         and nc_with >= nc_without
+        and with_positive_won
         and not stopped
     )
     usage = sum_usage(grading_rows)
@@ -1641,6 +1717,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
     failed = False
     budget = Budget(max_runs)
     stopped = False
+    promotes = []
     print("run-id: %s" % run)
     for spec in specs:
         started = time.monotonic()
@@ -1688,7 +1765,13 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
                             result.tool_calls,
                         )
                         expectations = grade_assertions(
-                            case, result.text, fixture, before, after
+                            case,
+                            result.text,
+                            fixture,
+                            before,
+                            after,
+                            result.tool_calls,
+                            transcript,
                         )
                         passed = (
                             result.exit_code == 0
@@ -1794,13 +1877,14 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
             "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
             % (delta, splits["holdout"]["delta"], "true" if promote else "false")
         )
+        promotes.append(promote)
         if stopped:
             break
     print("results: %s" % out_root)
     if stopped:
         print("ok: tier 2 evals stopped at max-runs")
         return 0
-    if failed:
+    if failed or not promotes or not all(promotes):
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1
     print("ok: tier 2 evals passed")

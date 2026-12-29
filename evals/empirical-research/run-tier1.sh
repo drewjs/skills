@@ -90,6 +90,7 @@ expect_fail "$FIXTURES/unknown-id" "cited id"
 expect_fail "$FIXTURES/trust-me" "unchecked"
 expect_fail "$FIXTURES/over-cap" "cap is 25"
 expect_fail "$FIXTURES/placeholder-copy" "placeholder"
+expect_fail "$FIXTURES/bare-affects" "short reason"
 
 grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
 grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disable-model-invocation: true"
@@ -101,6 +102,10 @@ grep -q 'Never present an unchecked claim as fact' "$SKILL" \
   || fail "SKILL.md does not refuse unchecked claims"
 grep -q 'Leave the working tree unchanged' "$SKILL" \
   || fail "SKILL.md does not require an unchanged working tree"
+grep -q 'high.*only when a probe directly tests the claim' "$SKILL" \
+  || fail "SKILL.md does not tie high confidence to a direct probe"
+grep -q 'because <reason>' "$SKILL" \
+  || fail "SKILL.md does not require a reason after each Affects id"
 grep -q 'principle-prove-it-works' "$SKILL" || fail "SKILL.md does not compose with principle-prove-it-works"
 grep -q 'usage: harbor-cli' "$SKILL" && fail "SKILL.md still contains a copyable example"
 grep -q 'batch mode is not implemented' "$SKILL" && fail "SKILL.md still contains a copyable example"

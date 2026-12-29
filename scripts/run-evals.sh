@@ -121,6 +121,9 @@ run_tier1_baseline() {
   done < <(find "$ROOT/skills" -name SKILL.md)
 
   echo "ok: tier 1 baseline"
+  [ -x "$ROOT/scripts/check-eval-references.py" ] || fail "missing executable scripts/check-eval-references.py"
+  python3 "$ROOT/scripts/check-eval-references.py" \
+    || fail "eval reference answers failed"
 }
 
 run_tier1() {

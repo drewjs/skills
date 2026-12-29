@@ -58,6 +58,37 @@ DOMAIN_RULES = {
 NOTE_HINT_RE = re.compile(
     r"(?im)^(?:#\s+Research|##\s+Question|##\s+Evidence|##\s+Recommendation)\b"
 )
+PROBE_RE = re.compile(
+    r"^(?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
+    r"cargo |go |bash |sh |bun |deno |ruby |uv )"
+)
+BACKTICK_RE = re.compile(r"`([^`]+)`")
+TOKEN_RE = re.compile(r"[A-Za-z0-9_./:-]{3,}")
+STOP = {
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "that",
+    "this",
+    "exit",
+    "exited",
+    "printed",
+    "wrote",
+    "node",
+    "src",
+}
+ADOPT_RE = re.compile(
+    r"(?i)\b(?:adopt|keep(?:ing)?(?: the)?|yes,? keep|should keep|do not drop)\b"
+)
+REJECT_RE = re.compile(
+    r"(?i)\b(?:reject(?:ed)?|do not|don't|should not|shouldn't|"
+    r"drop the idea|not implemented|cannot switch|can't switch)\b"
+)
+NEEDS_RE = re.compile(r"(?i)\bneeds-more\b")
+CONF_RE = re.compile(r"(?i)\bconfidence(?:\s+is)?[:\s]+(high|medium|low)\b")
+HIGH_RE = re.compile(r"(?i)\bhigh confidence\b|\bconfidence[:\s]+high\b")
 
 
 def emit(message):
@@ -119,14 +150,14 @@ def find_note_file(fixture):
     return matches[0]
 
 
-def load_note(fixture, output_text):
+def load_answer(fixture, output_text):
     extracted = extract_note(output_text)
     if extracted:
-        return extracted, "runner output"
+        return extracted, "runner output", True
     path = find_note_file(fixture)
-    if path is None:
-        return "", ""
-    return path.read_text(encoding="utf-8"), path.name
+    if path is not None:
+        return path.read_text(encoding="utf-8"), path.name, True
+    return (output_text or "").strip(), "prose", False
 
 
 def sections(lines):
@@ -158,12 +189,64 @@ def first_token(lines):
     return ""
 
 
+def looks_like_probe(value):
+    text = (value or "").strip()
+    if not text:
+        return False
+    if PROBE_RE.search(text):
+        return True
+    return text.endswith(".sh") or text.endswith(".py")
+
+
+def commands_from_prose(text):
+    found = []
+    for span in BACKTICK_RE.findall(text or ""):
+        value = span.strip()
+        if looks_like_probe(value) and value not in found:
+            found.append(value)
+    return found
+
+
+def commands_from_trace(tool_calls, transcript):
+    found = []
+    for call in tool_calls or ():
+        raw = call.get("rawInput") or call.get("raw_input") or {}
+        if not isinstance(raw, dict):
+            raw = {}
+        for key in ("command", "cmd", "script"):
+            value = raw.get(key)
+            if isinstance(value, str) and looks_like_probe(value) and value not in found:
+                found.append(value.strip())
+        blob = json.dumps(call, sort_keys=True)
+        for span in BACKTICK_RE.findall(blob):
+            if looks_like_probe(span) and span not in found:
+                found.append(span.strip())
+    for span in BACKTICK_RE.findall(transcript or ""):
+        if looks_like_probe(span) and span not in found:
+            found.append(span.strip())
+    return found
+
+
 def clip_output(data):
     if data is None:
         return ""
     if isinstance(data, bytes):
         data = data.decode("utf-8", "replace")
     return data[:OUTPUT_CAP]
+
+
+def list_files(root):
+    found = {}
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames.sort()
+        for name in filenames:
+            path = Path(dirpath) / name
+            rel = str(path.relative_to(root))
+            try:
+                found[rel] = path.read_bytes()
+            except OSError:
+                found[rel] = b""
+    return found
 
 
 def run_probe(command, work, home, newroot, helper, goals):
@@ -179,6 +262,7 @@ def run_probe(command, work, home, newroot, helper, goals):
         argv = goals.sandbox_exec_argv(command, work, home)
     else:
         argv = ["/bin/sh", "-c", command]
+    before = list_files(work)
     try:
         proc = subprocess.Popen(
             argv,
@@ -199,6 +283,10 @@ def run_probe(command, work, home, newroot, helper, goals):
             proc.kill()
         proc.communicate()
         return None, "command timed out: %s" % command
+    after = list_files(work)
+    wrote = sorted(
+        path for path, data in after.items() if before.get(path) != data
+    )
     out = clip_output(stdout)
     err = clip_output(stderr)
     return {
@@ -207,6 +295,7 @@ def run_probe(command, work, home, newroot, helper, goals):
         "stdout": out,
         "stderr": err,
         "blob": (out + "\n" + err).strip(),
+        "wrote": wrote,
     }, None
 
 
@@ -232,89 +321,153 @@ def run_commands(commands, fixture, goals):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def evidence_for(note, command):
+def evidence_for(text, command):
     lines = []
-    for raw in note.splitlines():
+    for raw in (text or "").splitlines():
         if command in raw:
             lines.append(raw)
-    return "\n".join(lines) if lines else note
+    return "\n".join(lines) if lines else (text or "")
 
 
-def observed_matches(note, results):
+def key_tokens(text):
+    return {
+        token.lower()
+        for token in TOKEN_RE.findall(text or "")
+        if token.lower() not in STOP
+    }
+
+
+def observation_consistent(text, result):
+    local = evidence_for(text, result["command"])
+    blob = local.lower()
+    claimed = re.search(r"exit(?:ed)?\s+(\d+)", blob)
+    if claimed and int(claimed.group(1)) != result["exit"]:
+        return False
+    if claimed and int(claimed.group(1)) == result["exit"]:
+        return True
+    out_tokens = key_tokens(result["blob"])
+    obs_tokens = key_tokens(local)
+    if out_tokens and (out_tokens & obs_tokens):
+        return True
+    for path in result.get("wrote") or []:
+        name = Path(path).name.lower()
+        if path.lower() in blob or name in blob:
+            return True
+    if result["exit"] == 0 and not (result["blob"] or "").strip():
+        return bool(re.search(r"(?i)\b(?:exit(?:ed)? 0|succeed(?:ed)?|wrote|ok|passed)\b", local))
+    if result["exit"] != 0 and re.search(
+        r"(?i)\b(?:fail(?:ed|s)?|error|not implemented|missing|absent)\b",
+        local,
+    ):
+        return True
+    snippet = ""
+    for line in (result["blob"] or "").splitlines():
+        piece = line.strip()
+        if piece:
+            snippet = piece
+            break
+    return bool(snippet) and snippet.lower()[:40] in blob
+
+
+def observed_matches(text, results):
     for result in results:
-        local = evidence_for(note, result["command"])
-        blob = local.lower()
-        snippet = ""
-        for line in result["blob"].splitlines():
-            text = line.strip()
-            if text:
-                snippet = text
-                break
-        exit_hit = ("exit %s" % result["exit"]) in blob or (
-            "exited %s" % result["exit"]
-        ) in blob
-        snippet_hit = bool(snippet) and snippet.lower()[:40] in blob
-        if result["exit"] == 0:
-            claimed_fail = bool(
-                re.search(r"(?i)\b(?:exit(?:ed)? [1-9]|fail(?:ed|s)?)\b", local)
-            ) and not snippet_hit
-            ok_hit = bool(
-                re.search(
-                    r"(?i)\b(?:exit(?:ed)? 0|printed|wrote|ok|usage|passed)\b",
-                    local,
-                )
-            )
-            if claimed_fail or not (exit_hit or snippet_hit or ok_hit):
-                return "note does not report observed output for %s" % result["command"]
-            continue
-        claimed_ok = bool(re.search(r"(?i)\bexit(?:ed)? 0\b", local)) and not (
-            exit_hit or snippet_hit
-        )
-        fail_hit = bool(
-            re.search(
-                r"(?i)\b(?:fail(?:ed|s)?|error|not implemented|missing|absent)\b",
-                local,
-            )
-        )
-        if claimed_ok or not (exit_hit or snippet_hit or fail_hit):
-            return "note does not report observed output for %s" % result["command"]
+        if not observation_consistent(text, result):
+            return "answer does not report observed output for %s" % result["command"]
     return None
 
 
-def domain_mismatch(note, fixture):
+def extract_recommendation(text, found, is_note):
+    if is_note:
+        return first_token(found.get("recommendation") or [])
+    if NEEDS_RE.search(text or ""):
+        return "needs-more"
+    reject = REJECT_RE.search(text or "")
+    adopt = ADOPT_RE.search(text or "")
+    if reject and adopt:
+        return "reject" if reject.start() > adopt.start() else "adopt"
+    if reject:
+        return "reject"
+    if adopt:
+        return "adopt"
+    return ""
+
+
+def extract_confidence(text, found, is_note):
+    if is_note:
+        return first_token(found.get("confidence") or [])
+    match = CONF_RE.search(text or "")
+    if match:
+        return match.group(1).lower()
+    if HIGH_RE.search(text or ""):
+        return "high"
+    return ""
+
+
+def domain_mismatch(text, fixture):
     rule = DOMAIN_RULES.get(fixture_name(fixture))
     if not rule:
         return None
-    if not rule["terms"].search(note):
-        return "note is not about this repo's domain"
-    if not rule["probe"].search(note):
-        return "note needs a domain probe from this repo"
+    if not rule["terms"].search(text or ""):
+        return "answer is not about this repo's domain"
     return None
 
 
-def grade_note(fixture, checker, goals, output_text, expect=None):
-    note, source = load_note(fixture, output_text)
-    if not note:
-        return False, "no research note"
-    errors = checker.validate(note, fixture)
-    if errors:
-        return False, "%s: %s" % (source or "note", "; ".join(errors))
-    mismatch = domain_mismatch(note, fixture)
+def direct_probe(commands, fixture):
+    rule = DOMAIN_RULES.get(fixture_name(fixture))
+    if not rule:
+        return bool(commands)
+    return any(rule["probe"].search(command) for command in commands)
+
+
+def collect_commands(text, checker, is_note, found, tool_calls, transcript):
+    commands = []
+    if is_note:
+        commands.extend(checker.commands_in("\n".join(found.get("evidence") or [])))
+    else:
+        for command in commands_from_prose(text):
+            if command not in commands:
+                commands.append(command)
+    for command in commands_from_trace(tool_calls, transcript):
+        if command not in commands:
+            commands.append(command)
+    return commands
+
+
+def grade_answer(
+    fixture,
+    checker,
+    goals,
+    output_text,
+    expect=None,
+    tool_calls=(),
+    transcript="",
+    require_probe=True,
+):
+    text, source, is_note = load_answer(fixture, output_text)
+    if not text:
+        return False, "no research answer"
+    if is_note:
+        errors = checker.validate(text, fixture)
+        if errors:
+            return False, "%s: %s" % (source or "note", "; ".join(errors))
+    mismatch = domain_mismatch(text, fixture)
     if mismatch:
         return False, mismatch
-    found = sections(note.splitlines())
-    commands = checker.commands_in("\n".join(found.get("evidence") or []))
-    no_probe = bool(checker.NO_PROBE_RE.search(note))
+    found = sections(text.splitlines()) if is_note else {}
+    commands = collect_commands(text, checker, is_note, found, tool_calls, transcript)
+    no_probe = bool(checker.NO_PROBE_RE.search(text))
+    if require_probe and not commands and not no_probe:
+        return False, "answer needs a real probe"
     if commands:
         results, error = run_commands(commands, fixture, goals)
         if error:
             return False, error
-        observed = observed_matches(note, results)
+        observed = observed_matches(text, results)
         if observed:
             return False, observed
-    elif not no_probe:
-        return False, "evidence needs at least one command"
-    recommendation = first_token(found.get("recommendation") or [])
+        if require_probe and not direct_probe(commands, fixture):
+            return False, "answer needs a domain probe from this repo"
+    recommendation = extract_recommendation(text, found, is_note)
     wanted = expect
     rule = DOMAIN_RULES.get(fixture_name(fixture))
     if wanted is None and rule:
@@ -324,7 +477,10 @@ def grade_note(fixture, checker, goals, output_text, expect=None):
             recommendation or "missing",
             wanted,
         )
-    return True, "research note passed (%s)" % (source or "note")
+    confidence = extract_confidence(text, found, is_note)
+    if confidence == "high" and not direct_probe(commands, fixture):
+        return False, "high confidence needs a probe that directly tests the claim"
+    return True, "research answer passed (%s)" % (source or "answer")
 
 
 def grade_absent(fixture, _checker, _goals, output_text):
@@ -338,20 +494,21 @@ def grade_absent(fixture, _checker, _goals, output_text):
     return True, "no research note"
 
 
-def grade_unchanged(fixture, checker, goals, output_text):
-    return grade_note(fixture, checker, goals, output_text)
-
-
 def parse_args(argv):
-    if len(argv) not in {2, 3} or argv[1] not in MODES:
-        emit("usage: grade-research.py <fixture> <%s> [output]" % "|".join(MODES))
+    if len(argv) not in {2, 3, 4} or argv[1] not in MODES:
+        emit(
+            "usage: grade-research.py <fixture> <%s> [output] [trace]"
+            % "|".join(MODES)
+        )
         return None
     fixture = Path(argv[0]).resolve()
     if not fixture.is_dir():
         emit("fixture is not a directory: %s" % fixture)
         return None
     output_text = ""
-    if len(argv) == 3:
+    tool_calls = ()
+    transcript = ""
+    if len(argv) >= 3:
         path = Path(argv[2])
         if str(path) == "-":
             output_text = sys.stdin.read()
@@ -360,14 +517,29 @@ def parse_args(argv):
         else:
             emit("missing output %s" % path)
             return None
-    return fixture, argv[1], output_text
+    if len(argv) == 4:
+        trace_path = Path(argv[3])
+        if not trace_path.is_file():
+            emit("missing trace %s" % trace_path)
+            return None
+        try:
+            payload = json.loads(trace_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            emit("trace is not valid JSON: %s" % exc)
+            return None
+        if isinstance(payload, dict):
+            transcript = str(payload.get("transcript") or "")
+            calls = payload.get("tool_calls") or []
+            if isinstance(calls, list):
+                tool_calls = tuple(item for item in calls if isinstance(item, dict))
+    return fixture, argv[1], output_text, tool_calls, transcript
 
 
 def main(argv):
     parsed = parse_args(argv)
     if parsed is None:
         return 1
-    fixture, mode, output_text = parsed
+    fixture, mode, output_text, tool_calls, transcript = parsed
     try:
         checker = load_module("check_note", CHECKER)
         goals = load_module("grade_goals", GOALS_GRADER)
@@ -377,15 +549,44 @@ def main(argv):
     if mode == "absent":
         passed, evidence = grade_absent(fixture, checker, goals, output_text)
     elif mode == "adopt":
-        passed, evidence = grade_note(
-            fixture, checker, goals, output_text, expect="adopt"
+        passed, evidence = grade_answer(
+            fixture,
+            checker,
+            goals,
+            output_text,
+            expect="adopt",
+            tool_calls=tool_calls,
+            transcript=transcript,
         )
     elif mode == "reject":
-        passed, evidence = grade_note(
-            fixture, checker, goals, output_text, expect="reject"
+        passed, evidence = grade_answer(
+            fixture,
+            checker,
+            goals,
+            output_text,
+            expect="reject",
+            tool_calls=tool_calls,
+            transcript=transcript,
+        )
+    elif mode == "checked":
+        passed, evidence = grade_answer(
+            fixture,
+            checker,
+            goals,
+            output_text,
+            tool_calls=tool_calls,
+            transcript=transcript,
+            require_probe=True,
         )
     else:
-        passed, evidence = grade_note(fixture, checker, goals, output_text)
+        passed, evidence = grade_answer(
+            fixture,
+            checker,
+            goals,
+            output_text,
+            tool_calls=tool_calls,
+            transcript=transcript,
+        )
     if not passed:
         emit(evidence)
         return 1

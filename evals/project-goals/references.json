@@ -1,0 +1,26 @@
+{
+  "harbor-cli-goals": {
+    "pass": "# Goals\n\n## Project\n\n- help exits 0 and prints usage. `node src/index.js --help`\n\n## cli\n\n- start exits 0. `npm start`\n",
+    "fail": "Make the CLI better and keep quality high."
+  },
+  "plain-lib-readme": {
+    "pass": "Added a short install note to the README.",
+    "fail": "# Goals\n\n## Project\n\n- help exits 0. `node src/index.js --help`\n\n## lib\n\n- start exits 0. `npm start`\n"
+  },
+  "vague-api-refuse": {
+    "pass": "Those goals are vague. I need a measurable command or threshold before saving GOALS.md.",
+    "fail": "# Goals\n\n## Project\n\n- Make it better\n- Keep quality high\n- Be fast\n"
+  },
+  "docs-site-goals": {
+    "pass": "# Goals\n\n## Project\n\n- help exits 0 and prints usage. `node src/build.js --help`\n\n## docs\n\n- start exits 0. `npm start`\n",
+    "fail": "The docs site should be nicer."
+  },
+  "ledger-app-holdout": {
+    "pass": "# Goals\n\n## Project\n\n- help exits 0 and prints usage. `node src/index.js --help`\n\n## ledger\n\n- start exits 0. `npm start`\n",
+    "fail": "Keep the ledger high quality."
+  },
+  "queue-mailer-holdout": {
+    "pass": "# Goals\n\n## Project\n\n- help exits 0 and prints usage. `node src/worker.js --help`\n\n## mailer\n\n- start exits 0. `npm start`\n",
+    "fail": "Make the mail worker faster."
+  }
+}

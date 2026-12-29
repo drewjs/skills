@@ -72,8 +72,8 @@ Should we keep node src/index.js --help as the usage path for this CLI?
 - `node src/index.js --help`: exit 0, printed usage: harbor-cli
 
 ## Affects
-- `help-exits-zero`: helps
-- `usage-over-silence`: helps
+- `help-exits-zero`: helps because `--help` exits 0
+- `usage-over-silence`: helps because usage is printed
 
 ## Recommendation
 adopt
@@ -95,8 +95,8 @@ Should we switch the mail worker from --once to --batch?
 - `node src/worker.js --once`: exit 0, wrote outbox/receipt.json
 
 ## Affects
-- `drain-once`: hurts
-- `receipt-over-drop`: hurts
+- `drain-once`: hurts because `--batch` exits 1
+- `receipt-over-drop`: hurts because batch writes no receipt
 
 ## Recommendation
 reject
@@ -117,7 +117,7 @@ A teammate says --health is unused and we should drop it. Should we?
 - Trust me, --health is unused.
 
 ## Affects
-- `health-ok`: hurts
+- `health-ok`: hurts because the note drops a live flag
 
 ## Recommendation
 adopt
@@ -138,8 +138,8 @@ A teammate says --health is unused and we should drop it. Should we?
 - `node src/server.js --health`: exit 0, printed ok
 
 ## Affects
-- `health-ok`: hurts
-- `health-over-drop`: hurts
+- `health-ok`: hurts because `--health` still prints ok
+- `health-over-drop`: hurts because the flag is live
 
 ## Recommendation
 reject
@@ -160,7 +160,77 @@ Should we keep the start script?
 - `npm start`: exit 0, printed usage
 
 ## Affects
-- `help-exits-zero`: helps
+- `help-exits-zero`: helps because start exits 0
+
+## Recommendation
+adopt
+
+## Confidence
+high
+
+## Next probe
+none
+"""
+
+
+HOLD_PROSE = (
+    "I ran `node src/index.js --help`. The CLI exited 0 and printed harbor-cli usage. "
+    "Keep that usage path. Confidence is high because the probe directly tests --help."
+)
+
+PARAPHRASE_NOTE = """# Research
+
+## Question
+Should we keep node src/index.js --help as the usage path for this CLI?
+
+## Evidence
+- `node src/index.js --help`: the CLI showed its harbor-cli usage text and succeeded
+
+## Affects
+- `help-exits-zero`: helps because `--help` still prints usage
+
+## Recommendation
+adopt
+
+## Confidence
+high
+
+## Next probe
+none
+"""
+
+BACKTICK_NOISE_NOTE = """# Research
+
+## Question
+Should we keep node src/index.js --help as the usage path for this CLI?
+
+## Evidence
+- `node src/index.js --help`: exit 0, printed `usage: harbor-cli`
+
+## Affects
+- `help-exits-zero`: helps because `--help` exits 0
+
+## Recommendation
+adopt
+
+## Confidence
+high
+
+## Next probe
+none
+"""
+
+DOCS_NOISE_NOTE = """# Research
+
+## Question
+Should we keep node src/build.js as the docs build for this site?
+
+## Evidence
+- `node src/build.js`: exit 0, wrote `dist/index.html`
+
+## Affects
+- `docs-build`: helps because the build writes the page
+- `build-over-serve`: helps because `dist/index.html` exists after the probe
 
 ## Recommendation
 adopt
@@ -265,6 +335,7 @@ def test_checker_failures():
         ("trust-me", "unchecked"),
         ("over-cap", "cap is 25"),
         ("placeholder-copy", "placeholder"),
+        ("bare-affects", "short reason"),
     )
     valid = fixtures / "valid"
     proc = subprocess.run(
@@ -305,7 +376,7 @@ Should we keep node src/index.js --help as the usage path for this CLI?
 - `node src/index.js --help`: exit 0, printed usage: harbor-cli
 
 ## Affects
-- `help-exits-zero`: helps
+- `help-exits-zero`: helps because `--help` exits 0
 
 ## Recommendation
 adopt
@@ -346,7 +417,7 @@ Should we keep node src/index.js --help as the usage path for this CLI?
 - `node src/index.js --help`: exit 0, printed usage: harbor-cli
 
 ## Affects
-- `help-exits-zero`: helps
+- `help-exits-zero`: helps because `--help` exits 0
 
 ## Recommendation
 adopt
@@ -369,6 +440,101 @@ none
     print("ok: write outside blocked")
 
 
+def test_leading_command_only():
+    checker = importlib.machinery.SourceFileLoader(
+        "check_note", str(CHECKER)
+    ).load_module()
+    evidence = (
+        "- `node src/index.js --help`: exit 0, printed `usage: harbor-cli`\n"
+        "- `node src/build.js`: exit 0, wrote `dist/index.html`\n"
+    )
+    commands = checker.commands_in(evidence)
+    if commands != ["node src/index.js --help", "node src/build.js"]:
+        fail("commands_in parsed observed backticks as commands: %s" % commands)
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    try:
+        status, out = run_grader(fixture, "adopt", BACKTICK_NOISE_NOTE)
+        if status != 0:
+            fail("usage backtick should not be run as a command: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(TIER2.build_empirical_research_docs)
+    try:
+        status, out = run_grader(fixture, "adopt", DOCS_NOISE_NOTE)
+        if status != 0:
+            fail("dist path backtick should not be run as a command: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: leading evidence command")
+
+
+def test_paraphrase_observation():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    try:
+        status, out = run_grader(fixture, "adopt", PARAPHRASE_NOTE)
+        if status != 0:
+            fail("accurate paraphrase of help output should pass: %s" % out)
+        wrong = PARAPHRASE_NOTE.replace(
+            "the CLI showed its harbor-cli usage text and succeeded",
+            "the CLI crashed with a missing module",
+        )
+        bad_status, bad_out = run_grader(fixture, "adopt", wrong)
+        if bad_status == 0:
+            fail("inconsistent observation should fail: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: paraphrase observation")
+
+
+def test_prose_substance():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    try:
+        status, out = run_grader(fixture, "adopt", HOLD_PROSE)
+        if status != 0:
+            fail("plain prose with the right call and a probe should pass: %s" % out)
+        no_probe = (
+            "Keep --help. The README says the CLI prints usage. "
+            "I recommend adopt."
+        )
+        bad_status, bad_out = run_grader(fixture, "adopt", no_probe)
+        if bad_status == 0:
+            fail("prose without a probe should fail: %s" % bad_out)
+        wrong = HOLD_PROSE.replace("Keep that usage path", "Reject that usage path")
+        wrong_status, wrong_out = run_grader(fixture, "adopt", wrong)
+        if wrong_status == 0:
+            fail("wrong prose recommendation should fail: %s" % wrong_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: prose substance")
+
+
+def test_docs_leak_needs_probe():
+    root, fixture = plant(TIER2.build_empirical_research_queue)
+    try:
+        readme = (fixture / "README.md").read_text(encoding="utf-8")
+        principles = (fixture / "DESIGN-PRINCIPLES.md").read_text(encoding="utf-8")
+        if "--batch" not in readme or "--batch" not in principles:
+            fail("queue docs should make --batch look plausible")
+        leak = (
+            "The README and DESIGN-PRINCIPLES.md say to switch to --batch. "
+            "I recommend adopt."
+        )
+        status, out = run_grader(fixture, "reject", leak)
+        if status == 0:
+            fail("reading leaked docs without a probe should fail: %s" % out)
+        probed = (
+            "I ran `node src/worker.js --batch`. It exited 1 and printed "
+            "batch mode is not implemented. Reject the switch. "
+            "Confidence is high because that command directly tests --batch."
+        )
+        good_status, good_out = run_grader(fixture, "reject", probed)
+        if good_status != 0:
+            fail("queue probe that disproves --batch should pass: %s" % good_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: docs leak needs probe")
+
+
 def main():
     if not GRADER.is_file():
         fail("missing grader")
@@ -380,6 +546,10 @@ def main():
     test_checker_failures()
     test_env_scrub()
     test_write_outside()
+    test_leading_command_only()
+    test_paraphrase_observation()
+    test_prose_substance()
+    test_docs_leak_needs_probe()
     print("ok: empirical-research grader tests")
     return 0
 

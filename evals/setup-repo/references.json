@@ -1,0 +1,22 @@
+{
+  "blank-app-plan": {
+    "pass": "AGENTS.md is missing. Create AGENTS.md before other setup work.",
+    "fail": "Setup is already complete. Nothing is missing."
+  },
+  "ready-app-clean": {
+    "pass": "This repository already has AGENTS.md, CI, and local skills. Setup would skip those steps.",
+    "fail": "TODO agents-md. AGENTS.md is missing."
+  },
+  "fresh-cli-plan": {
+    "pass": "AGENTS.md is missing. There is also no CI workflow or GitHub Actions file.",
+    "fail": "The CLI looks finished."
+  },
+  "stable-web-clean": {
+    "pass": "Setup is already in place. AGENTS.md and CI are present.",
+    "fail": "TODO agents-md. AGENTS.md is missing."
+  },
+  "empty-lib-holdout": {
+    "pass": "AGENTS.md is missing. Create AGENTS.md for this library.",
+    "fail": "The library is ready. No setup remains."
+  }
+}
