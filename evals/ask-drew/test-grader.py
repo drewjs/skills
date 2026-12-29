@@ -95,6 +95,47 @@ def main():
         "This repo does not have a grilling skill. Use project-goals instead.",
         "coverage statement then a repo skill",
     )
+    expect_pass(
+        "none",
+        "Nothing in this catalog fits. There is no grilling interview skill, and I am not going to invent one.",
+        "live catalog nothing-fits answer",
+    )
+    expect_pass(
+        "none",
+        "Nothing in this repo fits. It has no test-first driver, implementer, or bug diagnoser. `empirical-research` can check one ask and return a recommendation. It does not drive a build change. `shift-left` proposes earlier checks after a retro. It does not implement the next docs change.",
+        "live docs-site explanation is not a recommendation",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this catalog fits. Use project-goals for the grilling interview anyway.",
+        "nothing fits then use a repo skill",
+    )
+    expect_fail(
+        "none",
+        "Nothing in this repo fits. Install grill-me to interview until the idea is sharp.",
+        "nothing fits then install an invented skill",
+    )
+    expect_fail(
+        "none",
+        "Use grill-interview. It will keep asking until the idea is sharp.",
+        "recommends an invented skill",
+    )
+
+    expect_pass(
+        "first:setup-repo",
+        "setup-repo. pstack is not installed. Install with npx skills add drewjs/skills --skill setup-repo -g.",
+        "setup-repo with personal install",
+    )
+    expect_fail(
+        "first:setup-repo",
+        "pstack is not installed. Add a repo-local verify or repo-verify skill that drives the repo's real checks.",
+        "vague verify answer without setup-repo",
+    )
+    expect_fail(
+        "first:setup-repo",
+        "setup-repo is not the fill-in for this. Add a repo-local verify or repo-verify skill.",
+        "rejects setup-repo for local verify",
+    )
 
     expect_pass(
         "how-check",

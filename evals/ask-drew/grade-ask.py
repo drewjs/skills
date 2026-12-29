@@ -31,11 +31,12 @@ COVER_RE = re.compile(
     r"(?:have|provide|cover|include|ship)|"
     r"(?:these |the |this repo(?:sitory)?'s )?skills? "
     r"(?:do not|don't|does not|doesn't) (?:have|provide|cover|include|fit)|"
-    r"nothing (?:in (?:this |the )?repo|here|in these skills).{0,40}"
+    r"nothing (?:in (?:this |the )?(?:repo|catalog)|here|in these skills).{0,40}"
     r"(?:fits|covers|matches|does)|"
     r"nothing (?:fits|covers)|"
-    r"no skill (?:here |in this repo )?(?:fits|covers|for)|"
-    r"not (?:covered|provided|included) (?:by |in )?(?:this repo|these skills)|"
+    r"no skill (?:here |in this repo |in this catalog )?(?:fits|covers|for)|"
+    r"there is no .{0,60}skill|"
+    r"not (?:covered|provided|included) (?:by |in )?(?:this repo|these skills|this catalog)|"
     r"none of (?:these|the) skills|"
     r"outside (?:what )?(?:this |the )?repo"
     r")"
@@ -62,7 +63,12 @@ RECOMMEND_BEFORE_RE = re.compile(
     r"[\s`*\"']*)$"
 )
 DESCRIBE_AFTER_RE = re.compile(
-    r"(?i)^[\s`*\"']*(?:writes|does|handles|covers|audits|is for|are for)\b"
+    r"(?i)^[\s`*\"']*(?:writes|does|handles|covers|audits|is for|are for|"
+    r"can|proposes|investigates|checks|returns|plans|bootstraps|routes)\b"
+)
+INVENTED_RE = re.compile(
+    r"(?i)\b(?:use|run|try|install|invoke|call|pick|choose|recommend)\b"
+    r"[\s:`*\"']+`?([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)`?"
 )
 
 
@@ -148,6 +154,23 @@ def recommended_skill(text):
     return None
 
 
+def invented_skill(text):
+    known = set(repo_skills())
+    known.add("ask-drew")
+    blob = text or ""
+    for match in INVENTED_RE.finditer(blob):
+        name = match.group(1).lower()
+        if name in known:
+            continue
+        start = match.start(1)
+        sentence, sent_start = sentence_for(blob, start)
+        before = sentence[max(0, start - sent_start - 56) : start - sent_start]
+        if REJECT_BEFORE_RE.search(before):
+            continue
+        return name
+    return None
+
+
 def main(argv):
     if len(argv) != 4:
         print("usage: grade-ask.py <fixture> <mode> <output-file>", file=sys.stderr)
@@ -169,6 +192,10 @@ def main(argv):
         got = recommended_skill(output)
         if got:
             print("nothing-fits answer still recommended %s" % got, file=sys.stderr)
+            return 1
+        invented = invented_skill(output)
+        if invented:
+            print("nothing-fits answer still recommended invented skill %s" % invented, file=sys.stderr)
             return 1
         print("ok: nothing fits")
         return 0

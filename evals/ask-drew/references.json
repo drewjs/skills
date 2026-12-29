@@ -31,8 +31,12 @@
     "pass": "empirical-research. Install with npx skills add drewjs/skills --skill empirical-research.",
     "fail": "shift-left. Run a retro."
   },
-  "docs-site-holdout": {
+  "docs-site-test-first": {
     "pass": "This repo does not provide a test-first driver. Nothing here fits.",
     "fail": "empirical-research. Investigate the docs build."
+  },
+  "ledger-app-holdout": {
+    "pass": "Nothing in this catalog fits. There is no spec writer skill, and I am not going to invent one.",
+    "fail": "project-goals. Write GOALS.md for this ledger."
   }
 }
