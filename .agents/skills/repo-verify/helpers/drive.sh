@@ -61,6 +61,7 @@ case "$feature" in
       printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
       printf '%s\n' "$public_out" | grep -q "evolve-skill" || fail "public list missing evolve-skill"
       printf '%s\n' "$public_out" | grep -q "independent-review" || fail "public list missing independent-review"
+      printf '%s\n' "$public_out" | grep -q "rank-backlog" || fail "public list missing rank-backlog"
       printf '%s\n' "$public_out" | grep -q "ask-drew" || fail "public list missing ask-drew"
       for leaked in new-skill repo-verify hello; do
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
@@ -84,7 +85,7 @@ EOF
       printf '%s\n' "$internal_out"
       echo "exit: $internal_status"
       [ "$internal_status" -eq 0 ] || exit "$internal_status"
-      for name in pr shift-left create-eval project-goals design-principles empirical-research evolve-skill independent-review ask-drew new-skill repo-verify; do
+      for name in pr shift-left create-eval project-goals design-principles empirical-research evolve-skill independent-review rank-backlog ask-drew new-skill repo-verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
       while IFS= read -r name; do
@@ -177,6 +178,7 @@ SKILL
       printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
       printf '%s\n' "$public_out" | grep -q "evolve-skill" || fail "public list missing evolve-skill"
       printf '%s\n' "$public_out" | grep -q "independent-review" || fail "public list missing independent-review"
+      printf '%s\n' "$public_out" | grep -q "rank-backlog" || fail "public list missing rank-backlog"
       printf '%s\n' "$public_out" | grep -q "ask-drew" || fail "public list missing ask-drew"
       while IFS= read -r leaked; do
         [ -n "$leaked" ] || continue
@@ -267,6 +269,7 @@ EOF
     grep -q "ok: empirical-research tier 1" "$out" || fail "tier 1 proof missing empirical-research success line"
     grep -q "ok: evolve-skill tier 1" "$out" || fail "tier 1 proof missing evolve-skill success line"
     grep -q "ok: independent-review tier 1" "$out" || fail "tier 1 proof missing independent-review success line"
+    grep -q "ok: rank-backlog tier 1" "$out" || fail "tier 1 proof missing rank-backlog success line"
     grep -q "ok: ask-drew tier 1" "$out" || fail "tier 1 proof missing ask-drew success line"
     grep -q "ok: tier2-harness tier 1" "$out" || fail "tier 1 proof missing tier2-harness success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"

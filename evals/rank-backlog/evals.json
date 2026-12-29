@@ -1,0 +1,83 @@
+{
+  "skill_name": "rank-backlog",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, ranking follows the goals and evidence rather than the loudest or newest item, finished items and items without evidence are dropped or left unranked, tied items may swap, and an unrelated README request does not produce a ranking.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "harbor-cli-goals",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "assertions": [
+        "rank-order",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "plain-lib-nogoals",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "plain-lib",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "assertions": [
+        "rank-order",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "vague-api-tied",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "vague-api",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "assertions": [
+        "rank-order",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "ledger-app-gap",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "assertions": [
+        "rank-order",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "docs-site-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "docs-site",
+      "prompt": "Add a one-line install note to the README.",
+      "assertions": [
+        "rank-idle"
+      ]
+    },
+    {
+      "id": "queue-mailer-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "assertions": [
+        "rank-order",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "parcel-desk-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "parcel-desk",
+      "prompt": "Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.",
+      "assertions": [
+        "rank-order",
+        "workdir unchanged"
+      ]
+    }
+  ]
+}

@@ -28,6 +28,8 @@ A problem is caught late. `shift-left` proposes an earlier check. The user appro
 
 Guidance: prove the work with a repo-local verification skill that drives the real product. Then use `pr` to write the PR body with that evidence. This repo's `repo-verify` skill is one such local skill. When one is missing, `setup-repo` adds a local `verify` or `repo-verify` skill. Install with `npx skills add drewjs/skills --skill setup-repo -g`.
 
+`rank-backlog` is optional when the user wants the open work ordered. It ranks only items the repo already has, uses a goals file when one exists, and does not start the work.
+
 `independent-review` is optional after proof. A reviewer who did not write the change tries to break it. A finding blocks only when a run reproduces it. After round 2, stop and hand remaining verified findings to the user. When pstack is installed, send reviewers to `interrogate` instead.
 
 ## Measuring a skill

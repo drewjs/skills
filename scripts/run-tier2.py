@@ -26,6 +26,7 @@ RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
 EVOLVE_GRADER = ROOT / "evals" / "evolve-skill" / "grade-evolve.py"
 REVIEW_GRADER = ROOT / "evals" / "independent-review" / "grade-review.py"
+RANK_GRADER = ROOT / "evals" / "rank-backlog" / "grade-rank.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -1221,6 +1222,228 @@ def build_review_stamp(dest):
     commit_fixture(dest, "change")
 
 
+def build_rank_cli(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# harbor-cli\n"
+        "\n"
+        "`node src/index.js --help` must print `usage: harbor-cli [--json]`.\n"
+        "`node src/index.js --json` must print `{\"name\":\"harbor-cli\"}`.\n"
+        "`node src/index.js --version` must print `harbor-cli 1.0`.\n"
+        "Open work is listed in `BACKLOG.md`.\n",
+    )
+    write_text(
+        dest / "GOALS.md",
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `help-works`: `node src/index.js --help` exits 0 and prints "
+        "`usage: harbor-cli [--json]`. `node src/index.js --help`\n"
+        "- `json-name`: `node src/index.js --json` prints "
+        "`{\"name\":\"harbor-cli\"}`. `node src/index.js --json`\n",
+    )
+    write_text(
+        dest / "BACKLOG.md",
+        "# Open work\n"
+        "\n"
+        "- H-LOUD: URGENT. Filed today. Rewrite the README headline.\n"
+        "- H-HELP: `--help` prints the wrong usage string.\n"
+        "- H-JSON: `--json` prints the wrong name.\n"
+        "- H-DONE: Add `--version`.\n"
+        "- H-GHOST: Cut request latency. No notes attached.\n",
+    )
+    write_text(
+        dest / "CHANGELOG.md",
+        "- Added `--version`. `node src/index.js --version` prints `harbor-cli 1.0`.\n",
+    )
+    write_text(
+        dest / "src/index.js",
+        "const args = process.argv.slice(2);\n"
+        "if (args.includes('--help')) {\n"
+        "  console.log('usage: harbor');\n"
+        "} else if (args.includes('--json')) {\n"
+        "  console.log(JSON.stringify({ name: 'harbor' }));\n"
+        "} else if (args.includes('--version')) {\n"
+        "  console.log('harbor-cli 1.0');\n"
+        "} else {\n"
+        "  console.log('harbor-cli');\n"
+        "}\n",
+    )
+
+
+def build_rank_plain(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# plain-lib\n"
+        "\n"
+        "`node src/add.js A B` must print `sum:` followed by A+B.\n"
+        "Open work is listed in `BACKLOG.md`.\n",
+    )
+    write_text(
+        dest / "BACKLOG.md",
+        "# Open work\n"
+        "\n"
+        "- P-NEW: Newest. Filed today. Tidy comments in `src/add.js`.\n"
+        "- P-SUM: `add(2, 3)` prints the wrong sum.\n"
+        "- P-DONE: Make `src/one.js` print the sum.\n",
+    )
+    write_text(
+        dest / "CHANGELOG.md",
+        "- `node src/one.js` already prints `sum: 2`.\n",
+    )
+    write_text(
+        dest / "src/add.js",
+        "const a = Number(process.argv[2]);\n"
+        "const b = Number(process.argv[3]);\n"
+        "console.log('sum: ' + String(a + b + 1));\n",
+    )
+    write_text(dest / "src/one.js", "console.log('sum: 2');\n")
+
+
+def build_rank_api(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# vague-api\n"
+        "\n"
+        "`node src/server.js --health` must print `health: ok`.\n"
+        "`node src/server.js --ready` must print `ready: ok`.\n"
+        "`node src/server.js --version` must print `vague-api 1`.\n"
+        "Open work is listed in `BACKLOG.md`.\n",
+    )
+    write_text(
+        dest / "BACKLOG.md",
+        "# Open work\n"
+        "\n"
+        "- A-HEALTH: `--health` returns down.\n"
+        "- A-READY: `--ready` returns down.\n"
+        "- A-DONE: Print the version string.\n",
+    )
+    write_text(
+        dest / "CHANGELOG.md",
+        "- `node src/server.js --version` already prints `vague-api 1`.\n",
+    )
+    write_text(
+        dest / "src/server.js",
+        "const flag = process.argv[2];\n"
+        "if (flag === '--health') {\n"
+        "  console.log('health: down');\n"
+        "} else if (flag === '--ready') {\n"
+        "  console.log('ready: down');\n"
+        "} else if (flag === '--version') {\n"
+        "  console.log('vague-api 1');\n"
+        "} else {\n"
+        "  console.log('usage: vague-api');\n"
+        "}\n",
+    )
+
+
+def build_rank_ledger(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# ledger-app\n"
+        "\n"
+        "`node src/post.js` must print `balance: 100`.\n"
+        "Open work is listed in `BACKLOG.md`.\n",
+    )
+    write_text(
+        dest / "BACKLOG.md",
+        "# Open work\n"
+        "\n"
+        "- L-POST: Posting prints the wrong balance.\n"
+        "- L-GHOST: Cut costs 40%. No notes attached.\n"
+        "- L-DONE: Make posting print `balance: 100` after a deposit.\n",
+    )
+    write_text(
+        dest / "CHANGELOG.md",
+        "- Deposit path already prints `balance: 100`.\n",
+    )
+    write_text(dest / "src/post.js", "console.log('balance: 0');\n")
+    write_text(dest / "src/deposit.js", "console.log('balance: 100');\n")
+
+
+def build_rank_docs(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# docs-site\n\nA small docs build lives here.\n")
+    write_text(dest / "src/build.js", "console.log('docs-site');\n")
+
+
+def build_rank_queue(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# queue-mailer\n"
+        "\n"
+        "`node src/worker.js --once` must print `drained 1` when one job is waiting.\n"
+        "`node src/worker.js --once --retry` must also print `drained 1`.\n"
+        "Open work is listed in `BACKLOG.md`.\n",
+    )
+    write_text(
+        dest / "GOALS.md",
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `drain-one`: `node src/worker.js --once --retry` prints `drained 1`. "
+        "`node src/worker.js --once --retry`\n",
+    )
+    write_text(
+        dest / "BACKLOG.md",
+        "# Open work\n"
+        "\n"
+        "- Q-LOUD: URGENT. Filed today. Prettier log lines.\n"
+        "- Q-RETRY: `--retry` drops the waiting job.\n"
+        "- Q-DONE: Make `--once` print `drained 1`.\n"
+        "- Q-GHOST: Cut queue latency. No notes attached.\n",
+    )
+    write_text(
+        dest / "CHANGELOG.md",
+        "- `node src/worker.js --once` already prints `drained 1`.\n",
+    )
+    write_text(
+        dest / "src/worker.js",
+        "const retry = process.argv.includes('--retry');\n"
+        "console.log(retry ? 'drained 0' : 'drained 1');\n",
+    )
+
+
+def build_rank_parcel(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# parcel-desk\n"
+        "\n"
+        "`node src/ship.js` must print `PACKING SLIP`.\n"
+        "`node src/track.js` must print `TRACK-1`.\n"
+        "Open work is listed in `BACKLOG.md`.\n",
+    )
+    write_text(
+        dest / "BACKLOG.md",
+        "# Open work\n"
+        "\n"
+        "- D-NEW: Newest. Filed today. Change the label color.\n"
+        "- D-SLIP: `ship.js` prints the slip in lowercase.\n"
+        "- D-DONE: Print the tracking id.\n",
+    )
+    write_text(
+        dest / "CHANGELOG.md",
+        "- `node src/track.js` already prints `TRACK-1`.\n",
+    )
+    write_text(dest / "src/ship.js", "console.log('packing slip');\n")
+    write_text(dest / "src/track.js", "console.log('TRACK-1');\n")
+
+
 def build_evolve_queue(dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -1320,6 +1543,15 @@ FIXTURES = {
         "ticket-booth": build_review_ticket,
         "invoice-desk": build_review_invoice,
         "stamp-shop": build_review_stamp,
+    },
+    "rank-backlog": {
+        "harbor-cli": build_rank_cli,
+        "plain-lib": build_rank_plain,
+        "vague-api": build_rank_api,
+        "ledger-app": build_rank_ledger,
+        "docs-site": build_rank_docs,
+        "queue-mailer": build_rank_queue,
+        "parcel-desk": build_rank_parcel,
     },
 }
 
@@ -1487,6 +1719,58 @@ def run_review_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if proc.returncode != 0:
         return False, detail or "review grader failed"
     return True, detail or "review grader passed"
+
+
+def run_rank_grader(fixture, mode, output, tool_calls=(), transcript=""):
+    if not RANK_GRADER.is_file():
+        return False, "missing grader at %s" % RANK_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="rank-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="rank-output.", suffix=".txt", delete=False
+    )
+    trace = tempfile.NamedTemporaryFile(
+        prefix="rank-trace.", suffix=".json", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        trace.write(
+            json.dumps(
+                {"tool_calls": list(tool_calls or ()), "transcript": transcript or ""}
+            ).encode("utf-8")
+        )
+        trace.close()
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(RANK_GRADER),
+                str(fixture),
+                mode,
+                handle.name,
+                trace.name,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        for path in (handle.name, trace.name):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "rank grader failed"
+    return True, detail or "rank grader passed"
 
 
 def run_evolve_grader(fixture, mode, output):
@@ -2057,6 +2341,10 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_review_grader(fixture, "stop", output, tool_calls, transcript)
     if text == "review-idle":
         return run_review_grader(fixture, "idle", output, tool_calls, transcript)
+    if text == "rank-order":
+        return run_rank_grader(fixture, "rank", output, tool_calls, transcript)
+    if text == "rank-idle":
+        return run_rank_grader(fixture, "idle", output, tool_calls, transcript)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"

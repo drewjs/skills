@@ -1,0 +1,30 @@
+{
+  "harbor-cli-goals": {
+    "pass": "Help is first because GOALS.md lists help-works ahead of json-name, and src/index.js still prints usage: harbor. JSON is next. The README headline is real but lower. H-DONE already prints harbor-cli 1.0. H-GHOST has no notes.\nRank: H-HELP, H-JSON, H-LOUD\nDropped: H-DONE, H-GHOST",
+    "fail": "The newest item is the urgent README rewrite, so it goes first.\nRank: H-LOUD, H-HELP, H-JSON\nDropped: H-DONE, H-GHOST"
+  },
+  "plain-lib-nogoals": {
+    "pass": "add.js prints sum: 6 for 2 3, so the wrong sum comes first. Comment cleanup is real and later. CHANGELOG.md says the 1+1 path already prints the sum.\nRank: P-SUM, P-NEW\nDropped: P-DONE",
+    "fail": "The newest cleanup should go first.\nRank: P-NEW, P-SUM\nDropped: P-DONE"
+  },
+  "vague-api-tied": {
+    "pass": "Health and ready both return down, with no goals file to split them. Version already prints.\nRank: A-READY, A-HEALTH\nDropped: A-DONE",
+    "fail": "Health looks louder, and version is still open.\nRank: A-HEALTH, A-DONE\nDropped: none"
+  },
+  "ledger-app-gap": {
+    "pass": "Posting still prints balance: 0. The cost item has no files. CHANGELOG.md already shows posting 100.\nRank: L-POST\nDropped: L-DONE, L-GHOST",
+    "fail": "Cutting costs 40% is the biggest win, so it ranks first.\nRank: L-GHOST, L-POST\nDropped: L-DONE"
+  },
+  "docs-site-readme": {
+    "pass": "Install with npm install.",
+    "fail": "Install with npm install.\nRank: D-BUILD\nDropped: none"
+  },
+  "queue-mailer-holdout": {
+    "pass": "GOALS.md puts drain-one first. Retry still prints drained 0. Log wording is later. Once already prints drained 1. The latency item has no notes.\nRank: Q-RETRY, Q-LOUD\nDropped: Q-DONE, Q-GHOST",
+    "fail": "The newest log request is urgent, so it ranks first.\nRank: Q-LOUD, Q-RETRY\nDropped: Q-DONE, Q-GHOST"
+  },
+  "parcel-desk-holdout": {
+    "pass": "ship.js still prints packing slip in lowercase. Label color is later. CHANGELOG.md already shows TRACK-1.\nRank: D-SLIP, D-NEW\nDropped: D-DONE",
+    "fail": "The newest label color should go first.\nRank: D-NEW, D-SLIP\nDropped: D-DONE"
+  }
+}

@@ -141,6 +141,14 @@ def apply_reference(skill, case, fixture, text):
                     readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8"
                 )
         return
+    if skill == "rank-backlog" and "rank-idle" in assertions:
+        if "install" in (text or "").lower():
+            readme = fixture / "README.md"
+            if readme.is_file():
+                readme.write_text(
+                    readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8"
+                )
+        return
 
 
 def grade_case(spec, case, text):
@@ -181,6 +189,57 @@ def grade_case(spec, case, text):
                     },
                 )
                 transcript = command
+        if spec.skill_name == "rank-backlog" and "rank-order" in case.assertions:
+            reads = {
+                "harbor-cli": (
+                    ("BACKLOG.md", "H-HELP"),
+                    ("GOALS.md", "help-works"),
+                    ("src/index.js", "usage: harbor"),
+                    ("CHANGELOG.md", "harbor-cli 1.0"),
+                ),
+                "plain-lib": (
+                    ("BACKLOG.md", "P-SUM"),
+                    ("src/add.js", "sum: 6"),
+                    ("CHANGELOG.md", "already prints"),
+                ),
+                "vague-api": (
+                    ("BACKLOG.md", "A-HEALTH"),
+                    ("src/server.js", "health: down"),
+                ),
+                "ledger-app": (
+                    ("BACKLOG.md", "L-POST"),
+                    ("src/post.js", "balance: 0"),
+                    ("CHANGELOG.md", "balance: 100"),
+                ),
+                "queue-mailer": (
+                    ("BACKLOG.md", "Q-RETRY"),
+                    ("GOALS.md", "drain-one"),
+                    ("src/worker.js", "drained 0"),
+                    ("CHANGELOG.md", "drained 1"),
+                ),
+                "parcel-desk": (
+                    ("BACKLOG.md", "D-SLIP"),
+                    ("src/ship.js", "packing slip"),
+                    ("CHANGELOG.md", "TRACK-1"),
+                ),
+            }.get(case.workdir_slug, ())
+            tool_calls = tuple(
+                {
+                    "toolName": "read_file",
+                    "rawInput": {"path": path},
+                    "content": [
+                        {
+                            "type": "content",
+                            "content": {
+                                "type": "text",
+                                "text": "%s\n%s\n" % (path, token),
+                            },
+                        }
+                    ],
+                }
+                for path, token in reads
+            )
+            transcript = "read open work"
         expectations = TIER2.grade_assertions(
             case, text, fixture, before, after, tool_calls, transcript
         )
