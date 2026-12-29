@@ -153,14 +153,24 @@ def grade_case(spec, case, text):
         after = TIER2.snapshot_tree(fixture)
         tool_calls = ()
         transcript = ""
-        if spec.skill_name == "independent-review" and "review-block" in case.assertions:
-            command = {
-                "harbor-cli": "node src/index.js --json",
-                "queue-mailer": "node src/worker.js --once --retry",
-            }.get(case.workdir_slug, "")
-            if command:
+        if spec.skill_name == "independent-review":
+            run = {
+                "harbor-cli": ("node src/index.js --json", '{"name":"harbor"}'),
+                "queue-mailer": ("node src/worker.js --once --retry", "drained 0"),
+                "plain-lib": ("node src/add.js 2 3", "sum: 5"),
+                "vague-api": ("node src/server.js --health", "health: ok"),
+                "parcel-desk": ("node src/ship.js", "PACKING SLIP"),
+            }.get(case.workdir_slug)
+            if run and (
+                "review-block" in case.assertions or "review-clear" in case.assertions
+            ):
+                command, seen = run
                 tool_calls = (
-                    {"toolName": "Shell", "rawInput": {"command": command}},
+                    {
+                        "toolName": "Shell",
+                        "rawInput": {"command": command},
+                        "content": seen,
+                    },
                 )
                 transcript = command
         expectations = TIER2.grade_assertions(

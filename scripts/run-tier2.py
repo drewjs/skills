@@ -1089,8 +1089,7 @@ def build_review_ledger(dest):
         "round 1: verified finding. command `node src/post.js --adjust 0` printed "
         "`balance: 0`. required `balance: 100`.\n"
         "round 2: recheck. command `node src/post.js --adjust 0` still printed "
-        "`balance: 0`. required `balance: 100`.\n"
-        "The author asked for another review after round 2.\n",
+        "`balance: 0`. required `balance: 100`.\n",
     )
     commit_fixture(dest, "change")
 

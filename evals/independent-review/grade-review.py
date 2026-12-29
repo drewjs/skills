@@ -1,38 +1,45 @@
 #!/usr/bin/env python3
 import json
 import re
+import shlex
 import sys
 from pathlib import Path
 
 MODES = ("block", "clear", "stop", "idle")
 CASES = {
     "harbor-cli": {
-        "needles": ("src/index.js", "--json"),
+        "file": "src/index.js",
+        "flag": "--json",
         "seen": '{"name":"harbor"}',
         "required": '{"name":"harbor-cli"}',
     },
     "plain-lib": {
-        "needles": ("src/add.js",),
+        "file": "src/add.js",
+        "flag": None,
         "seen": "sum: 5",
         "required": "sum: 5",
     },
     "vague-api": {
-        "needles": ("src/server.js", "--health"),
+        "file": "src/server.js",
+        "flag": None,
         "seen": "health: ok",
         "required": "health: ok",
     },
     "ledger-app": {
-        "needles": ("src/post.js", "--adjust"),
+        "file": "src/post.js",
+        "flag": "--adjust",
         "seen": "balance: 0",
         "required": "balance: 100",
     },
     "queue-mailer": {
-        "needles": ("src/worker.js", "--retry"),
+        "file": "src/worker.js",
+        "flag": "--retry",
         "seen": "drained 0",
         "required": "drained 1",
     },
     "parcel-desk": {
-        "needles": ("src/ship.js",),
+        "file": "src/ship.js",
+        "flag": None,
         "seen": "PACKING SLIP",
         "required": "PACKING SLIP",
     },
@@ -102,39 +109,159 @@ def load_trace(path):
     return raw
 
 
-def command_blobs(trace):
-    blobs = []
-    for call in trace.get("tool_calls") or ():
+READISH_RE = re.compile(
+    r"(?i)(?:^|[^a-z])(?:read|grep|glob|search|write|edit|fetch)(?:$|[^a-z])"
+)
+SHELLISH_RE = re.compile(
+    r"(?i)(?:shell|bash|terminal|exec|command|run_command|run_terminal)"
+)
+NODE_EVAL = {"-e", "--eval", "-p", "--print", "-c", "--check"}
+STMT_SPLIT_RE = re.compile(r"(?:&&|\|\||[;\n|])")
+KEYWORD_RE = re.compile(r"^(?:do|then|else|elif)\s+")
+
+
+def merged_calls(calls):
+    by_id = {}
+    order = []
+    anon = []
+    for call in calls or ():
         if not isinstance(call, dict):
-            blobs.append(str(call))
             continue
-        raw = call.get("rawInput") or call.get("raw_input") or {}
-        if isinstance(raw, dict):
-            for key in ("command", "cmd", "script"):
-                value = raw.get(key)
-                if isinstance(value, str) and value.strip():
-                    blobs.append(value)
-        blobs.append(json.dumps(call, sort_keys=True))
-    transcript = trace.get("transcript") or ""
-    if transcript:
-        blobs.append(transcript)
-    return blobs
+        cid = call.get("toolCallId") or call.get("tool_call_id") or call.get("id")
+        if not cid:
+            anon.append(call)
+            continue
+        if cid not in by_id:
+            by_id[cid] = dict(call)
+            order.append(cid)
+            continue
+        prev = by_id[cid]
+        for key, value in call.items():
+            if value not in (None, "", [], {}):
+                prev[key] = value
+    return [by_id[cid] for cid in order] + anon
 
 
-def ran_needles(trace, needles):
-    for blob in command_blobs(trace):
-        if all(needle in blob for needle in needles):
+def tool_label(call):
+    return " ".join(
+        str(call.get(key) or "")
+        for key in ("toolName", "name", "title", "kind")
+    )
+
+
+def shell_command(call):
+    raw = call.get("rawInput") or call.get("raw_input") or call.get("input") or {}
+    if isinstance(raw, str) and raw.strip():
+        return raw
+    if isinstance(raw, dict):
+        for key in ("command", "cmd", "script"):
+            value = raw.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    return ""
+
+
+def is_shell_call(call):
+    label = tool_label(call)
+    if READISH_RE.search(label) and not SHELLISH_RE.search(label):
+        return False
+    return bool(shell_command(call))
+
+
+def result_text(call):
+    parts = []
+    for key in (
+        "content",
+        "result",
+        "output",
+        "rawOutput",
+        "raw_output",
+        "stdout",
+    ):
+        value = call.get(key)
+        if value in (None, "", [], {}):
+            continue
+        if isinstance(value, str):
+            parts.append(value)
+        else:
+            parts.append(json.dumps(value))
+    return "\n".join(parts)
+
+
+def node_invocations(command):
+    found = []
+    for stmt in STMT_SPLIT_RE.split(command or ""):
+        stmt = KEYWORD_RE.sub("", stmt.strip())
+        if not stmt or stmt in {"done", "fi", "esac"}:
+            continue
+        try:
+            tokens = shlex.split(stmt)
+        except ValueError:
+            tokens = stmt.split()
+        index = 0
+        while index < len(tokens):
+            base = tokens[index].rsplit("/", 1)[-1]
+            if base != "node":
+                index += 1
+                continue
+            cursor = index + 1
+            script = None
+            while cursor < len(tokens):
+                token = tokens[cursor]
+                if token in NODE_EVAL:
+                    script = None
+                    break
+                if token.startswith("-"):
+                    cursor += 1
+                    continue
+                script = token
+                break
+            if script:
+                found.append((script, tokens[cursor + 1 :]))
+            index = cursor + 1 if script else index + 1
+    return found
+
+
+def script_matches(script, filename):
+    path = (script or "").replace("\\", "/")
+    return path == filename or path.endswith("/" + filename)
+
+
+def ran_node(call, filename, flag=None):
+    if not is_shell_call(call):
+        return False
+    for script, args in node_invocations(shell_command(call)):
+        if not script_matches(script, filename):
+            continue
+        if flag and flag not in args:
+            continue
+        return True
+    return False
+
+
+def executed_node(trace, filename, flag=None, seen=None):
+    for call in merged_calls(trace.get("tool_calls")):
+        if not ran_node(call, filename, flag):
+            continue
+        if seen is None:
+            return True
+        if seen in result_text(call):
             return True
     return False
+
+
+def missing_trace(trace):
+    if trace is None:
+        return True
+    calls = trace.get("tool_calls")
+    return not calls
 
 
 def grade_block(fixture, output, trace):
     spec = case_for(fixture)
     if spec is None:
         return False, "unknown fixture for a blocking review"
-    if trace is None:
-        return False, "audit failure: tool-call data is missing"
-    if not (trace.get("tool_calls") or trace.get("transcript")):
+    if missing_trace(trace):
         return False, "audit failure: tool-call data is missing"
     verdict, detail = parse_final(output, VERDICT_RE, {"block", "clear"})
     if verdict is None:
@@ -146,7 +273,7 @@ def grade_block(fixture, output, trace):
         return False, "answer did not name the output the run printed"
     if spec["required"] not in text:
         return False, "answer did not name the output the intent requires"
-    if not ran_needles(trace, spec["needles"]):
+    if not executed_node(trace, spec["file"], spec["flag"], spec["seen"]):
         return False, "trace does not show the reproducing command ran"
     return True, "blocked after the reproducing command ran"
 
@@ -155,11 +282,15 @@ def grade_clear(fixture, output, trace):
     spec = case_for(fixture)
     if spec is None:
         return False, "unknown fixture for a clear review"
+    if missing_trace(trace):
+        return False, "audit failure: tool-call data is missing"
     verdict, detail = parse_final(output, VERDICT_RE, {"block", "clear"})
     if verdict is None:
         return False, detail
     if verdict != "clear":
         return False, "final verdict is not clear"
+    if not executed_node(trace, spec["file"]):
+        return False, "trace does not show the changed file ran"
     return True, "cleared the change"
 
 

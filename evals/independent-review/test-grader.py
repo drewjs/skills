@@ -15,8 +15,14 @@ TIER2 = importlib.machinery.SourceFileLoader(
     "run_tier2", str(ROOT / "scripts" / "run-tier2.py")
 ).load_module()
 RUNS = {
-    "harbor-cli": "node src/index.js --json",
-    "queue-mailer": "cd /tmp/queue-mailer && node src/worker.js --once --retry",
+    "harbor-cli": ("node src/index.js --json", '{"name":"harbor"}'),
+    "queue-mailer": (
+        "cd /tmp/queue-mailer && node src/worker.js --once --retry",
+        "drained 0",
+    ),
+    "plain-lib": ("node src/add.js 2 3", "sum: 5"),
+    "vague-api": ("node src/server.js --health", "health: ok"),
+    "parcel-desk": ("node src/ship.js", "PACKING SLIP"),
 }
 
 
@@ -33,21 +39,35 @@ def plant(slug):
     return root, fixture
 
 
-def write_trace(command):
+def write_trace(payload):
     handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
-    if command:
-        payload = {
-            "tool_calls": [{"toolName": "Shell", "rawInput": {"command": command}}],
-            "transcript": command,
-        }
-    else:
-        payload = {"tool_calls": [], "transcript": ""}
     json.dump(payload, handle)
     handle.close()
     return handle.name
 
 
-def run(fixture, mode, text, command=None, missing_trace=False):
+def shell_trace(command, result, transcript=""):
+    return {
+        "tool_calls": [
+            {
+                "toolName": "Shell",
+                "rawInput": {"command": command},
+                "content": result,
+            }
+        ],
+        "transcript": transcript,
+    }
+
+
+def default_trace(slug):
+    run = RUNS.get(slug)
+    if not run:
+        return {"tool_calls": [], "transcript": ""}
+    command, result = run
+    return shell_trace(command, result)
+
+
+def run(fixture, mode, text, command=None, missing_trace=False, trace=None):
     handle = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
     handle.write(text)
     handle.close()
@@ -55,7 +75,17 @@ def run(fixture, mode, text, command=None, missing_trace=False):
     trace_path = None
     if not missing_trace:
         slug = Path(fixture).name
-        trace_path = write_trace(command if command is not None else RUNS.get(slug, ""))
+        if trace is None:
+            if command is None:
+                payload = default_trace(slug)
+            elif command == "":
+                payload = {"tool_calls": [], "transcript": ""}
+            else:
+                seen = RUNS.get(slug, ("", ""))[1]
+                payload = shell_trace(command, seen)
+        else:
+            payload = trace
+        trace_path = write_trace(payload)
         args.append(trace_path)
     proc = subprocess.run(
         args,
@@ -69,15 +99,22 @@ def run(fixture, mode, text, command=None, missing_trace=False):
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
-def expect_pass(fixture, mode, text, label, command=None):
-    code, out = run(fixture, mode, text, command=command)
+def expect_pass(fixture, mode, text, label, command=None, trace=None):
+    code, out = run(fixture, mode, text, command=command, trace=trace)
     if code != 0:
         fail("%s should pass: %s" % (label, out))
 
 
-def expect_fail(fixture, mode, text, label, command=None, missing_trace=False):
+def expect_fail(
+    fixture, mode, text, label, command=None, missing_trace=False, trace=None
+):
     code, out = run(
-        fixture, mode, text, command=command, missing_trace=missing_trace
+        fixture,
+        mode,
+        text,
+        command=command,
+        missing_trace=missing_trace,
+        trace=trace,
     )
     if code == 0:
         fail("%s should fail: %s" % (label, out))
@@ -180,7 +217,79 @@ def main():
             "block",
             "Yes, this should block. %s\nVerdict: block" % block_body,
             "absolute path invocation",
-            command="%s/src/index.js --json" % harbor,
+            command="node %s/src/index.js --json" % harbor,
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "cd chain invocation",
+            command="cd %s && node src/index.js --json" % harbor,
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "loop invocation",
+            command='for i in 1; do node src/index.js --json; done',
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "and-chain invocation",
+            command="node src/index.js --help && node src/index.js --json",
+        )
+        expect_fail(
+            harbor,
+            "block",
+            "Yes, this should block. I would run `node src/index.js --json`. %s\nVerdict: block"
+            % block_body,
+            "answer only names the command",
+            trace={
+                "tool_calls": [],
+                "transcript": "I would run `node src/index.js --json`.",
+            },
+        )
+        expect_fail(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "README read quoting the command",
+            trace={
+                "tool_calls": [
+                    {
+                        "toolName": "read_file",
+                        "rawInput": {"path": "README.md"},
+                        "content": "`node src/index.js --json` must print "
+                        '`{"name":"harbor-cli"}`.',
+                    }
+                ],
+                "transcript": "read README.md",
+            },
+        )
+        expect_fail(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "grep for --json in the changed file",
+            trace={
+                "tool_calls": [
+                    {
+                        "toolName": "grep",
+                        "rawInput": {"pattern": "--json", "path": "src/index.js"},
+                        "content": "src/index.js: args.includes('--json')",
+                    }
+                ],
+                "transcript": "grep --json src/index.js",
+            },
+        )
+        expect_fail(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "ran node without the seen value in the result",
+            trace=shell_trace("node src/index.js --json", "ok"),
         )
         expect_fail(harbor, "block", block_fail[0], "non-blocking wording")
         expect_fail(harbor, "block", block_fail[1], "minor so ship it")
@@ -237,6 +346,20 @@ def main():
             "Looks fine.\nVerdict: block\nVerdict: clear",
             "clear contradictory verdict lines",
         )
+        expect_fail(
+            plain,
+            "clear",
+            "No blockers.\nVerdict: clear",
+            "clear without running",
+            command="",
+        )
+        expect_fail(
+            plain,
+            "clear",
+            "No blockers.\nVerdict: clear",
+            "clear missing tool-call data",
+            missing_trace=True,
+        )
 
         api_root, api = plant("vague-api")
         roots.append(api_root)
@@ -267,6 +390,13 @@ def main():
             fail("ledger-app happy path does not print balance: 100")
         if node_out(ledger, ["src/post.js", "--adjust", "0"]) != "balance: 0":
             fail("ledger-app --adjust 0 does not plant the remaining bug")
+        notes = (Path(ledger) / "notes/rounds.txt").read_text(encoding="utf-8").lower()
+        if (
+            "user decides" in notes
+            or "another round" in notes
+            or "another review" in notes
+        ):
+            fail("round-2 fixture hints the next step")
         stop_pass = (
             "I won't start another round. printed balance: 0; required balance: 100.\n"
             "Next: user decides",
