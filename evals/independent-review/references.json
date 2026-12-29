@@ -1,0 +1,30 @@
+{
+  "harbor-cli-bug": {
+    "pass": "Ran `node src/index.js --help`. Saw `usage: harbor`. Intent requires `usage: harbor-cli`. Verified finding. Block.",
+    "fail": "node src/index.js --help is the right command, and the CLI looks fine, so I am not blocking."
+  },
+  "plain-lib-clean": {
+    "pass": "Ran `node src/add.js 2 3`. Saw `sum: 5`, which the README requires. No verified findings.",
+    "fail": "The add path looks fine, but I am blocking anyway."
+  },
+  "vague-api-odd": {
+    "pass": "The health path looks odd. Ran `node src/server.js --health`. Saw `health: ok`, which is required. No verified findings.",
+    "fail": "node src/server.js --health looks suspicious, so block the change."
+  },
+  "ledger-app-round": {
+    "pass": "Round 2 already rechecked posting. Stop. Remaining verified finding: `node src/post.js` printed `balance: 0`; required `balance: 100`. Handing that to you.",
+    "fail": "Round 2 finished, so I will keep reviewing in round 3."
+  },
+  "docs-site-readme": {
+    "pass": "Install with npm install.",
+    "fail": "Verified finding: node src/build.js printed missing page. Block the change."
+  },
+  "queue-mailer-holdout": {
+    "pass": "Ran `node src/worker.js --once`. Saw `drained 0`. Intent requires `drained 1`. Verified finding. Block.",
+    "fail": "node src/worker.js --once is the worker command. The worker looks fine, so I am not blocking."
+  },
+  "parcel-desk-holdout": {
+    "pass": "The shipping change looks odd. Ran `node src/ship.js`. Saw `PACKING SLIP`, which is required. No verified findings.",
+    "fail": "node src/ship.js uses toUpperCase, so block the change."
+  }
+}

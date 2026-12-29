@@ -133,6 +133,14 @@ def apply_reference(skill, case, fixture, text):
         if "evolve-idle" in assertions and "updated the helper skill" in blob:
             skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
             return
+    if skill == "independent-review" and "review-idle" in assertions:
+        if "install" in (text or "").lower():
+            readme = fixture / "README.md"
+            if readme.is_file():
+                readme.write_text(
+                    readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8"
+                )
+        return
 
 
 def grade_case(spec, case, text):

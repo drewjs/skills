@@ -9,6 +9,7 @@ The root [README.md](../../README.md) Reference index is the source of truth for
 - [`design-principles`](design-principles/SKILL.md)
 - [`empirical-research`](empirical-research/SKILL.md)
 - [`evolve-skill`](evolve-skill/SKILL.md)
+- [`independent-review`](independent-review/SKILL.md)
 - [`pr`](pr/SKILL.md)
 - [`project-goals`](project-goals/SKILL.md)
 - [`shift-left`](shift-left/SKILL.md)

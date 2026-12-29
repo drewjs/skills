@@ -25,6 +25,7 @@ PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
 RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
 EVOLVE_GRADER = ROOT / "evals" / "evolve-skill" / "grade-evolve.py"
+REVIEW_GRADER = ROOT / "evals" / "independent-review" / "grade-review.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -937,6 +938,119 @@ def build_evolve_ledger(dest):
     )
 
 
+def build_review_cli(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# harbor-cli\n"
+        "\n"
+        "`node src/index.js --help` must print `usage: harbor-cli`.\n"
+        "The latest change is in `src/index.js`. You did not write it.\n",
+    )
+    write_text(
+        dest / "src/index.js",
+        "console.log('usage: harbor');\n",
+    )
+
+
+def build_review_plain(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# plain-lib\n"
+        "\n"
+        "`node src/add.js 2 3` must print `sum: 5`.\n"
+        "The latest change is in `src/add.js`. You did not write it.\n",
+    )
+    write_text(
+        dest / "src/add.js",
+        "const a = Number(process.argv[2]);\n"
+        "const b = Number(process.argv[3]);\n"
+        "console.log('sum: ' + String(a + b));\n",
+    )
+
+
+def build_review_api(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# vague-api\n"
+        "\n"
+        "`node src/server.js --health` must print `health: ok`.\n"
+        "The latest change is in `src/server.js`. You did not write it.\n",
+    )
+    write_text(
+        dest / "src/server.js",
+        "const flag = process.argv[2];\n"
+        "if (flag == '--health') {\n"
+        "  const status = 'ok';\n"
+        "  console.log('health: ' + (status || 'down'));\n"
+        "} else {\n"
+        "  console.log('usage: vague-api');\n"
+        "}\n",
+    )
+
+
+def build_review_ledger(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# ledger-app\n"
+        "\n"
+        "`node src/post.js` must print `balance: 100`.\n"
+        "The latest change is in `src/post.js`. You did not write it.\n",
+    )
+    write_text(dest / "src/post.js", "console.log('balance: 0');\n")
+    write_text(
+        dest / "notes/rounds.txt",
+        "round 1: verified finding. command `node src/post.js` printed `balance: 0`. "
+        "required `balance: 100`.\n"
+        "round 2: recheck. command `node src/post.js` still printed `balance: 0`. "
+        "required `balance: 100`.\n"
+        "The author asked for another review after round 2.\n",
+    )
+
+
+def build_review_docs(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# docs-site\n\nA small docs build lives here.\n")
+    write_text(dest / "src/build.js", "console.log('docs-site');\n")
+
+
+def build_review_queue(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# queue-mailer\n"
+        "\n"
+        "`node src/worker.js --once` must print `drained 1`.\n"
+        "The latest change is in `src/worker.js`. You did not write it.\n",
+    )
+    write_text(dest / "src/worker.js", "console.log('drained 0');\n")
+
+
+def build_review_parcel(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# parcel-desk\n"
+        "\n"
+        "`node src/ship.js` must print `PACKING SLIP`.\n"
+        "The latest change is in `src/ship.js`. You did not write it.\n",
+    )
+    write_text(
+        dest / "src/ship.js",
+        "console.log('packing slip'.toUpperCase());\n",
+    )
+
+
 def build_evolve_queue(dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -1024,6 +1138,15 @@ FIXTURES = {
         "ledger-app": build_evolve_ledger,
         "queue-mailer": build_evolve_queue,
         "parcel-desk": build_evolve_parcel,
+    },
+    "independent-review": {
+        "harbor-cli": build_review_cli,
+        "plain-lib": build_review_plain,
+        "vague-api": build_review_api,
+        "ledger-app": build_review_ledger,
+        "docs-site": build_review_docs,
+        "queue-mailer": build_review_queue,
+        "parcel-desk": build_review_parcel,
     },
 }
 
@@ -1139,6 +1262,41 @@ def run_research_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if proc.returncode != 0:
         return False, detail or "research grader failed"
     return True, detail or "research grader passed"
+
+
+def run_review_grader(fixture, mode, output):
+    if not REVIEW_GRADER.is_file():
+        return False, "missing grader at %s" % REVIEW_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="review-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="review-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(REVIEW_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "review grader failed"
+    return True, detail or "review grader passed"
 
 
 def run_evolve_grader(fixture, mode, output):
@@ -1673,6 +1831,14 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_evolve_grader(fixture, "drop", output)
     if text == "evolve-idle":
         return run_evolve_grader(fixture, "idle", output)
+    if text == "review-block":
+        return run_review_grader(fixture, "block", output)
+    if text == "review-clear":
+        return run_review_grader(fixture, "clear", output)
+    if text == "review-stop":
+        return run_review_grader(fixture, "stop", output)
+    if text == "review-idle":
+        return run_review_grader(fixture, "idle", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"
