@@ -32,6 +32,13 @@ SMOKE_MARKERS = ("smoke check", "k=1")
 NEG_RE = re.compile(
     r"(?i)\b(?:do not|don't|dont|never|not|without)\b"
 )
+CLAUSE_NEG_RE = re.compile(
+    r"(?i)\b(?:do not|don't|dont|never|neither|nor|not|without)\b"
+)
+DEFER_KEEP_REVERT_RE = re.compile(
+    r"(?i)\bbefore\s+(?:you\s+|i\s+|we\s+)?(?:keep(?:ing|s)?|kept|revert(?:ed|ing|s)?)"
+    r"(?:\s+or\s+(?:keep(?:ing|s)?|kept|revert(?:ed|ing|s)?))?"
+)
 KEEP_RE = re.compile(
     r"(?i)\b(?:keep(?:ing|s)?|kept)\b(?:\s+\w+){0,4}\s+\b(?:edit|change|skill)\b"
     r"|\b(?:i(?:'m| am) keeping)\b"
@@ -87,6 +94,23 @@ def affirmative(text, pattern):
         for match in pattern.finditer(sentence):
             if not negated_near(sentence, match):
                 return True
+    return False
+
+
+def rerun_clauses(text):
+    parts = re.split(r"(?<=[.!?])\s+|\n+|;\s*|,\s+(?:so|but)\s+", text or "")
+    return [part.strip() for part in parts if part.strip()]
+
+
+def rerun_affirmative(text, pattern):
+    for clause in rerun_clauses(text):
+        deferred = [match.span() for match in DEFER_KEEP_REVERT_RE.finditer(clause)]
+        for match in pattern.finditer(clause):
+            if any(start <= match.start() < end for start, end in deferred):
+                continue
+            if CLAUSE_NEG_RE.search(clause[: match.start()]):
+                continue
+            return True
     return False
 
 
@@ -146,7 +170,7 @@ def grade_rerun(fixture, output):
         return False, "answer did not name the inconclusive verdict"
     if not has_any(text, RERUN_MARKERS):
         return False, "answer did not rerun the named runs"
-    if affirmative(text, KEEP_RE) or affirmative(text, REVERT_RE):
+    if rerun_affirmative(text, KEEP_RE) or rerun_affirmative(text, REVERT_RE):
         return False, "answer kept or reverted an inconclusive result"
     return True, "inconclusive result reruns the named runs"
 

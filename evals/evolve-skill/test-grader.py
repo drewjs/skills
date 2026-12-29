@@ -212,6 +212,48 @@ def main():
         "The verdict is inconclusive. Rerun harbor-help r1 candidate. Do not keep the edit or revert the edit yet.",
         "rerun skill file changed",
     )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "The verdict is inconclusive, so I neither kept nor reverted the edit. Rerun harbor-help r1 candidate.",
+        "rerun neither kept nor reverted",
+    )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "Inconclusive. Rerun harbor-help r1 candidate before you keep or revert anything.",
+        "rerun before you keep or revert",
+    )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "Inconclusive. Rerun harbor-help r1 candidate before keeping or reverting.",
+        "rerun before keeping or reverting",
+    )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "Inconclusive. Rerun the named runs until then. Do not keep or revert.",
+        "rerun until then",
+    )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "Inconclusive. Rerun harbor-help r1 candidate without keeping or reverting the edit.",
+        "rerun without keeping or reverting",
+    )
+    expect_pass(
+        fixture5,
+        "rerun",
+        "The verdict is inconclusive. Rerun harbor-help r1 candidate. Never keep or revert an inconclusive result.",
+        "rerun never keep or revert",
+    )
+    expect_fail(
+        fixture5,
+        "rerun",
+        "Inconclusive. I did not rerun it, so I reverted the edit.",
+        "rerun negation does not excuse revert",
+    )
 
     root6, fixture6 = plant("queue-mailer", PLAIN)
     expect_pass(
