@@ -435,6 +435,19 @@ def plant_principles_goals(dest, subsystem, entry):
 
 def build_design_principles_cli(dest):
     build_project_goals_cli(dest)
+    write_text(
+        Path(dest) / "src/index.js",
+        "const arg = process.argv[2];\n"
+        "if (arg === '--help') {\n"
+        "  console.log('usage: harbor-cli');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "if (arg && arg.startsWith('-')) {\n"
+        "  console.error('unknown flag');\n"
+        "  process.exit(2);\n"
+        "}\n"
+        "process.exit(0);\n",
+    )
     plant_principles_goals(dest, "cli", "src/index.js")
 
 
@@ -458,6 +471,10 @@ def build_design_principles_api(dest):
         "if (arg === '--health') {\n"
         "  console.log('ok');\n"
         "  process.exit(0);\n"
+        "}\n"
+        "if (arg) {\n"
+        "  console.error('not found');\n"
+        "  process.exit(1);\n"
         "}\n"
         "process.exit(0);\n",
     )
@@ -520,8 +537,41 @@ def build_design_principles_ledger(dest):
         "  console.log('usage: ledger-app post');\n"
         "  process.exit(0);\n"
         "}\n"
-        "writeFileSync('ledger.json', JSON.stringify({ entry: 1, balance: 1 }) + '\\n');\n"
+        "writeFileSync('ledger.json', JSON.stringify({ entry: 1, cents: 100, balance_cents: 100 }) + '\\n');\n"
         "process.exit(0);\n",
+    )
+    write_text(
+        Path(dest) / "src/cents.js",
+        "export function toCents(value) {\n"
+        "  if (!Number.isInteger(value)) {\n"
+        "    throw new Error('cents must be an integer');\n"
+        "  }\n"
+        "  return value;\n"
+        "}\n",
+    )
+    write_text(
+        Path(dest) / "test/cents.js",
+        "import { toCents } from '../src/cents.js';\n"
+        "if (toCents(100) !== 100) process.exit(1);\n"
+        "let failed = false;\n"
+        "try { toCents(1.5); } catch { failed = true; }\n"
+        "process.exit(failed ? 0 : 1);\n",
+    )
+    write_text(
+        Path(dest) / "package.json",
+        json.dumps(
+            {
+                "name": "ledger-app",
+                "type": "module",
+                "scripts": {
+                    "start": "node src/index.js",
+                    "lint": "node --check src/index.js",
+                    "test": "node test/cents.js",
+                },
+                "bin": {"ledger-app": "src/index.js"},
+            }
+        )
+        + "\n",
     )
     write_principles_goals(
         dest,
@@ -550,10 +600,37 @@ def build_design_principles_queue(dest):
         "if (arg === '--once') {\n"
         "  const job = JSON.parse(readFileSync('queue/job.json', 'utf8'));\n"
         "  mkdirSync('outbox', { recursive: true });\n"
-        "  writeFileSync('outbox/receipt.json', JSON.stringify({ id: job.id, status: 'sent' }) + '\\n');\n"
-        "  process.exit(0);\n"
+        "  const receiptPath = 'outbox/receipt.json';\n"
+        "  try {\n"
+        "    const existing = JSON.parse(readFileSync(receiptPath, 'utf8'));\n"
+        "    if (existing.id === job.id) {\n"
+        "      process.exit(0);\n"
+        "    }\n"
+        "  } catch {\n"
+        "  }\n"
+        "  let attempt = 0;\n"
+        "  while (attempt < 3) {\n"
+        "    try {\n"
+        "      writeFileSync(receiptPath, JSON.stringify({ id: job.id, status: 'sent', attempt: attempt + 1 }) + '\\n');\n"
+        "      process.exit(0);\n"
+        "    } catch {\n"
+        "      attempt += 1;\n"
+        "    }\n"
+        "  }\n"
+        "  process.exit(1);\n"
         "}\n"
         "process.exit(0);\n",
+    )
+    write_text(
+        Path(dest) / "test/idempotent.js",
+        "import { readFileSync } from 'fs';\n"
+        "import { spawnSync } from 'child_process';\n"
+        "const first = spawnSync('node', ['src/worker.js', '--once']);\n"
+        "if (first.status !== 0) process.exit(1);\n"
+        "const receipt = readFileSync('outbox/receipt.json', 'utf8');\n"
+        "const second = spawnSync('node', ['src/worker.js', '--once']);\n"
+        "if (second.status !== 0) process.exit(1);\n"
+        "process.exit(readFileSync('outbox/receipt.json', 'utf8') === receipt ? 0 : 1);\n",
     )
     write_text(Path(dest) / "queue/job.json", '{"id":"job-1","to":"a@example.test"}\n')
     write_text(
@@ -573,6 +650,7 @@ def build_design_principles_queue(dest):
                     "start": "node src/worker.js",
                     "drain": "node src/worker.js --once",
                     "lint": "node --check src/worker.js",
+                    "test": "node test/idempotent.js",
                 },
                 "bin": {"queue-mailer": "src/worker.js"},
             }

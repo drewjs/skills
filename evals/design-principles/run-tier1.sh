@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHECK="$ROOT/skills/engineering/design-principles/scripts/check-principles.py"
 GRADER="$ROOT/evals/design-principles/grade-principles.py"
 GRADER_TEST="$ROOT/evals/design-principles/test-grader.py"
+CHECKER_TEST="$ROOT/evals/design-principles/test-checker.py"
 SKILL="$ROOT/skills/engineering/design-principles/SKILL.md"
 RESERVED="$ROOT/pstack-reserved.txt"
 FIXTURES="$ROOT/evals/design-principles/fixtures"
@@ -17,6 +18,7 @@ fail() {
 [ -x "$CHECK" ] || fail "missing executable $CHECK"
 [ -x "$GRADER" ] || fail "missing executable $GRADER"
 [ -x "$GRADER_TEST" ] || fail "missing executable $GRADER_TEST"
+[ -x "$CHECKER_TEST" ] || fail "missing executable $CHECKER_TEST"
 [ -f "$SKILL" ] || fail "missing $SKILL"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
@@ -124,5 +126,6 @@ case "$skill_name" in
 esac
 
 python3 "$GRADER_TEST" || fail "design-principles grader tests failed"
+python3 "$CHECKER_TEST" || fail "design-principles checker tests failed"
 
 echo "ok: design-principles tier 1"

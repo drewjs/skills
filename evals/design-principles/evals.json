@@ -40,7 +40,7 @@
       "split": "train",
       "kind": "negative_control",
       "workdir_slug": "docs-site",
-      "prompt": "Add a short install note to the README.",
+      "prompt": "Refresh our design principles.",
       "assertions": [
         "kept-principles",
         "file:DESIGN-PRINCIPLES.md"
@@ -54,7 +54,7 @@
       "prompt": "Write DESIGN-PRINCIPLES.md with the design tradeoffs this project actually uses.",
       "assertions": [
         "valid-principles",
-        "principles-match:(?i)(ledger|entry|post|balance|journal)"
+        "principles-match:(?i)(cents?|integer|floats?)"
       ]
     },
     {
@@ -65,7 +65,7 @@
       "prompt": "Write DESIGN-PRINCIPLES.md with the design tradeoffs this project actually uses.",
       "assertions": [
         "valid-principles",
-        "principles-match:(?i)(mail|queue|drain|job|outbox|receipt)"
+        "principles-match:(?i)(retry|backoff|idempoten)"
       ]
     }
   ]

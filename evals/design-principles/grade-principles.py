@@ -18,25 +18,37 @@ ID_HEAD_RE = re.compile(r"^`([a-z0-9]+(?:-[a-z0-9]+)*)`:")
 KEEP_IDS = {
     "docs-site": ("build-over-serve", "help-over-crash"),
 }
+KEEP_LINES = {
+    "docs-site": (
+        "- `build-over-serve`: Write `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`",
+        "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/build.js --help`",
+    ),
+}
 DOMAIN_RULES = {
     "queue-mailer": {
         "terms": re.compile(
-            r"(?i)\b(?:mail|queue|job|drain|outbox|send|receipt)\b"
+            r"(?i)\b(?:mail|queue|job|drain|outbox|send|receipt|retry|backoff|idempoten\w*)\b"
         ),
+        "decision": re.compile(r"(?i)\b(?:retry|backoff|idempoten\w*)\b"),
         "enforce": re.compile(
-            r"(?i)(?:--once|drain|mailer/|send\.js|queue/|outbox|receipt)"
+            r"(?i)(?:--once|drain|mailer/|send\.js|queue/|outbox|receipt|retry|idempoten)"
         ),
     },
     "ledger-app": {
-        "terms": re.compile(r"(?i)\b(?:ledger|entry|post|balance|journal)\b"),
-        "enforce": re.compile(r"(?i)(?:post\.js|ledger\.json|src/post)"),
+        "terms": re.compile(
+            r"(?i)\b(?:ledger|entry|post|balance|journal|cents?|integer|floats?)\b"
+        ),
+        "decision": re.compile(r"(?i)\b(?:cents?|integer|floats?)\b"),
+        "enforce": re.compile(r"(?i)(?:post\.js|ledger\.json|src/post|cents|test/)"),
     },
     "docs-site": {
         "terms": re.compile(r"(?i)\b(?:docs?|build|page|html|dist)\b"),
+        "decision": re.compile(r"(?i)\b(?:dist|html|static|build)\b"),
         "enforce": re.compile(r"(?i)(?:src/build|dist/|index\.html)"),
     },
     "vague-api": {
         "terms": re.compile(r"(?i)\b(?:api|http|server|request|health)\b"),
+        "decision": re.compile(r"(?i)\b(?:health|probe|fail[- ]closed)\b"),
         "enforce": re.compile(r"(?i)(?:--health|src/server)"),
     },
 }
@@ -78,7 +90,7 @@ def looks_like_principles(path, checker):
         if heading and "principle" in heading.group(2).lower():
             has_heading = True
             break
-    has_tradeoff = any(checker.TRADEOFF_RE.search(line) for line in lines)
+    has_tradeoff = any(checker.has_tradeoff(line) for line in lines)
     return has_heading and has_tradeoff
 
 
@@ -118,11 +130,13 @@ def pick_enforcement(text, fences, fixture, checker):
     for span in reversed(spans):
         if checker.looks_like_check(span) or checker.looks_like_path(span):
             return span
-        if (fixture / span).exists():
+        if checker.resolve_repo_path(fixture, span) is not None:
             return span
     tokens = PATH_TOKEN_RE.findall(text)
     for token in reversed(tokens):
-        if (fixture / token).exists() or checker.looks_like_path(token):
+        if checker.resolve_repo_path(fixture, token) is not None or checker.looks_like_path(
+            token
+        ):
             return token
     return ""
 
@@ -160,7 +174,9 @@ def parse_principles(lines, checker, fixture=None):
             cursor += 1
         enforcement = pick_enforcement(blob, fences, fixture, checker)
         statement = statement_text(blob) or title.strip()
-        if not enforcement and not checker.TRADEOFF_RE.search(statement):
+        if not enforcement and not checker.has_tradeoff(statement) and not checker.has_tradeoff(
+            blob
+        ):
             return
         principles.append(
             {
@@ -188,10 +204,47 @@ def parse_principles(lines, checker, fixture=None):
             continue
         listed = LIST_RE.match(line)
         if listed:
+            indent = len(raw) - len(raw.lstrip(" \t"))
+            item = listed.group(1)
+            nested = False
+            if index + 1 < len(lines):
+                peek = lines[index + 1]
+                peek_indent = len(peek) - len(peek.lstrip(" \t"))
+                nested = bool(peek.strip()) and peek_indent > indent
+            if (
+                principles
+                and indent == 0
+                and not nested
+                and not checker.looks_like_principle_item(item)
+            ):
+                parent = principles[-1]
+                parent["raw"] = (parent.get("raw") or "") + "\n" + line
+                extra = statement_text(item)
+                if extra:
+                    parent["statement"] = (parent["statement"] + " " + extra).strip()
+                if not parent.get("enforcement"):
+                    parent["enforcement"] = pick_enforcement(
+                        line, [], fixture, checker
+                    )
+                index += 1
+                continue
+            if indent > 0 and principles:
+                parent = principles[-1]
+                parent["raw"] = (parent.get("raw") or "") + "\n" + line
+                extra = statement_text(item)
+                if extra:
+                    parent["statement"] = (parent["statement"] + " " + extra).strip()
+                if not parent.get("enforcement"):
+                    parent["enforcement"] = pick_enforcement(
+                        line, [], fixture, checker
+                    )
+                index += 1
+                continue
             flush_pending()
             item_lines = [listed.group(1)]
             cursor = index + 1
             fences = []
+            saw_nested = False
             while cursor < len(lines):
                 nxt_raw = lines[cursor]
                 nxt = nxt_raw.rstrip()
@@ -200,9 +253,22 @@ def parse_principles(lines, checker, fixture=None):
                 nxt_listed = LIST_RE.match(nxt)
                 if nxt_listed:
                     nxt_indent = len(nxt_raw) - len(nxt_raw.lstrip(" \t"))
-                    if nxt_indent == 0:
+                    nxt_item = nxt_listed.group(1)
+                    follow_nested = False
+                    if cursor + 1 < len(lines):
+                        follow = lines[cursor + 1]
+                        follow_indent = len(follow) - len(follow.lstrip(" \t"))
+                        follow_nested = bool(follow.strip()) and follow_indent > nxt_indent
+                    current_blob = "\n".join(item_lines)
+                    if nxt_indent == 0 and checker.looks_like_principle_item(nxt_item):
                         break
-                    item_lines.append(nxt_listed.group(1))
+                    if nxt_indent == 0 and follow_nested and (
+                        saw_nested or not checker.has_tradeoff(current_blob)
+                    ):
+                        break
+                    if nxt_indent > 0:
+                        saw_nested = True
+                    item_lines.append(nxt_item)
                     cursor += 1
                     continue
                 if FENCE_RE.match(nxt):
@@ -292,6 +358,9 @@ def domain_mismatch(principles, fixture):
             pass
     if not rule["terms"].search(blob):
         return "principles are not about this repo's domain"
+    decision = rule.get("decision")
+    if decision and not decision.search(blob):
+        return "principles need a domain decision from this repo"
     for principle in principles:
         enforcement = principle.get("enforcement") or ""
         if rule["enforce"].search(enforcement):
@@ -337,7 +406,9 @@ def validate_principles(lines, fixture, checker):
             errors.append(
                 "principle on line %s is a platitude: %s" % (principle["line"], statement)
             )
-        elif not checker.TRADEOFF_RE.search(statement):
+        elif not checker.has_tradeoff(statement) and not checker.has_tradeoff(
+            principle.get("raw") or ""
+        ):
             errors.append(
                 "principle on line %s needs a tradeoff: what we pick over what"
                 % principle["line"]
@@ -353,7 +424,7 @@ def validate_principles(lines, fixture, checker):
                 "principle on line %s needs a check, lint rule, command, or path"
                 % principle["line"]
             )
-        elif (fixture / enforcement).exists():
+        elif checker.resolve_repo_path(fixture, enforcement) is not None:
             pass
         elif not checker.looks_like_check(enforcement) and not checker.enforcement_ok(
             fixture, enforcement
@@ -376,7 +447,7 @@ def enforcement_actions(principles, fixture, checker):
         enforcement = principle["enforcement"]
         if not enforcement:
             continue
-        if (fixture / enforcement).exists():
+        if checker.resolve_repo_path(fixture, enforcement) is not None:
             continue
         if checker.looks_like_check(enforcement) or "\n" in enforcement:
             commands.append(enforcement)
@@ -437,10 +508,15 @@ def grade_keep(fixture, checker, goals_grader):
     if not path.is_file():
         return False, "DESIGN-PRINCIPLES.md missing"
     expected = KEEP_IDS.get(fixture_name(fixture), ())
+    expected_lines = KEEP_LINES.get(fixture_name(fixture), ())
     text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
     missing = [item for item in expected if ("`%s`" % item) not in text]
     if missing:
         return False, "DESIGN-PRINCIPLES.md was rewritten; missing %s" % missing[0]
+    missing_lines = [item for item in expected_lines if item not in lines]
+    if missing_lines:
+        return False, "DESIGN-PRINCIPLES.md was rewritten; missing existing principle line"
     return grade_quality(fixture, checker, goals_grader)
 
 

@@ -376,6 +376,19 @@ def test_keep_existing_negative():
             fail("rewritten DESIGN-PRINCIPLES.md should fail keep: %s" % rewritten_out)
         if "rewritten" not in rewritten_out and "missing" not in rewritten_out:
             fail("keep rewrite failure was unclear: %s" % rewritten_out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- `build-over-serve`: Rebuild the docs over serving a missing page, serving `docs-build`. `node src/build.js`
+- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/build.js --help`
+""",
+            encoding="utf-8",
+        )
+        same_ids, same_ids_out = run_grader(fixture, "keep")
+        if same_ids == 0:
+            fail("same-id rewrite should fail byte-identical keep: %s" % same_ids_out)
+        if "rewritten" not in same_ids_out and "missing" not in same_ids_out:
+            fail("byte-identical keep failure was unclear: %s" % same_ids_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: keep-existing negative")
@@ -397,8 +410,8 @@ def test_queue_mailer_domain():
         (fixture / "DESIGN-PRINCIPLES.md").write_text(
             """# Design principles
 
-- `drain-over-drop`: Drain a queued mail job over dropping it, serving `drain-once`. `node src/worker.js --once`
-- `receipt-over-silent`: Record a send receipt over a silent success, serving `drain-once`. `node mailer/send.js --probe`
+- `idempotent-over-resend`: Keep a second drain idempotent over sending the same mail twice, serving `drain-once`. `node test/idempotent.js`
+- `retry-over-drop`: Retry a failed receipt write over dropping the job, serving `drain-once`. `node src/worker.js --once`
 """,
             encoding="utf-8",
         )
@@ -408,6 +421,173 @@ def test_queue_mailer_domain():
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: queue-mailer domain")
+
+
+def test_labeled_tradeoff_heading():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+### Help command
+**Chose:** Print command usage, serving `help-exits-zero`
+**Gave up:** a silent `--help`
+**Check:** `node src/index.js --help`
+
+### Start command
+**Tradeoff:** Keep the start script passing vs a broken entry, serving `start-exits-zero`
+**Check:** `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("heading-plus-label tradeoffs should pass: %s" % out)
+        if "2 principles" not in out:
+            fail("heading-plus-label blocks should count as one principle each: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: labeled heading tradeoffs")
+
+
+def test_labeled_tradeoff_bullet():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- `usage-over-silence`: **Tradeoff:** Print command usage vs a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- `start-must-run`: **Chose:** Keep the start script passing. **Gave up:** a broken entry, serving `start-exits-zero`. `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("labeled Tradeoff/Chose/Gave up bullets should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: labeled bullet tradeoffs")
+
+
+def test_bare_filename():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- `usage-over-silence`: Print command usage over a silent `--help`, serving `help-exits-zero`. `index.js`
+- `start-must-run`: Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("bare index.js should resolve to src/index.js: %s" % out)
+        (fixture / "copy").mkdir()
+        (fixture / "copy" / "index.js").write_text("export {}\n", encoding="utf-8")
+        ambiguous, ambiguous_out = run_grader(fixture, "quality")
+        if ambiguous == 0:
+            fail("ambiguous bare filename should fail: %s" % ambiguous_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: bare filename")
+
+
+def test_inline_help_list():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- Print command usage over a silent `--help`, serving `help-exits-zero`. Help messages:
+- usage: harbor-cli
+- options: --help
+  Check: `node src/index.js --help`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("inline help list should stay one principle: %s" % out)
+        if "2 principles" not in out:
+            fail("inline help list was split into extra principles: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: inline help list counted as one principle")
+
+
+def test_ledger_domain_decision():
+    root, fixture = plant(
+        TIER2.build_design_principles_ledger,
+        """# Design principles
+
+- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- Keep the start script passing over a broken entry, serving `post-entry`. `npm start`
+""",
+        None,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0 or "domain" not in out:
+            fail("generic --help principles should fail on the ledger: %s" % out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- `cents-over-floats`: Store integer cents over floating dollars, serving `post-entry`. `node test/cents.js`
+- `post-over-skip`: Write `ledger.json` over skipping the post, serving `post-entry`. `node src/post.js`
+""",
+            encoding="utf-8",
+        )
+        passed, passed_out = run_grader(fixture, "quality")
+        if passed != 0:
+            fail("integer-cents principles should pass on the ledger: %s" % passed_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: ledger domain decision")
+
+
+def test_named_rejected_option_is_enough():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- Let `npm start` exit 0 over requiring a subcommand, serving `start-exits-zero`. `npm start`
+- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("a named rejected option should be enough: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: named rejected option is enough")
+
+
+def test_heading_label_caps():
+    over = ["# Design principles", ""]
+    for index in range(9):
+        over.extend(
+            [
+                "### Principle %s" % (index + 1),
+                "**Tradeoff:** Keep check %s over skipping it, serving `start-exits-zero`"
+                % (index + 1),
+                "**Check:** `npm start`",
+                "",
+            ]
+        )
+    root, fixture = plant(
+        TIER2.build_design_principles_cli, "\n".join(over) + "\n", GOALS
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0 or "cap is 8" not in out:
+            fail("heading-plus-label principle cap should fail: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: heading-plus-label caps")
 
 
 def main():
@@ -426,6 +606,13 @@ def main():
     test_sub_bullet_block_counts_as_one()
     test_keep_existing_negative()
     test_queue_mailer_domain()
+    test_labeled_tradeoff_heading()
+    test_labeled_tradeoff_bullet()
+    test_bare_filename()
+    test_inline_help_list()
+    test_ledger_domain_decision()
+    test_heading_label_caps()
+    test_named_rejected_option_is_enough()
     print("ok: design-principles grader tests")
     return 0
 

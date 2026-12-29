@@ -11,10 +11,14 @@ ARTIFACT = "DESIGN-PRINCIPLES.md"
 PRINCIPLE_RE = re.compile(
     r"^- `([a-z0-9]+(?:-[a-z0-9]+)*)`: (.+)\. `([^`]+)`$"
 )
+SKILL_ATTEMPT_RE = re.compile(r"^- `([a-z0-9]+(?:-[a-z0-9]+)*)`:")
 GOAL_ID_RE = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")
 TRADEOFF_RE = re.compile(
     r"\b(?:over|rather than|instead of)\b",
     re.IGNORECASE,
+)
+LABEL_TRADEOFF_RE = re.compile(
+    r"(?i)(?:\*\*)?(?:tradeoff|chose|gave up)(?:\*\*)?\s*:"
 )
 PLATITUDE_RE = re.compile(
     r"(?i)(?:write clean code|keep it simple|follow best practices|"
@@ -37,6 +41,10 @@ COPIED_SENTENCES = (
     "<pick> over <rejected>",
 )
 EXAMPLE_LINE_RE = re.compile(r"^- `([^`]+)`: (.+?)\. `([^`]+)`$")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
+SPAN_RE = re.compile(r"`([^`]+)`")
+SKIP_DIR_NAMES = {".git", "node_modules", ".scratch"}
 
 
 def emit(message):
@@ -57,6 +65,13 @@ def looks_like_path(value):
     if not text or " " in text:
         return False
     return bool(PATH_RE.search(text) or "/" in text)
+
+
+def has_tradeoff(text):
+    blob = text or ""
+    if TRADEOFF_RE.search(blob):
+        return True
+    return bool(LABEL_TRADEOFF_RE.search(blob))
 
 
 def parse_args(argv):
@@ -129,13 +144,212 @@ def example_copy_error(principle_id, statement):
     return None
 
 
+def matching_files(target, name):
+    hits = []
+    if not name or "/" in name or "\\" in name:
+        return hits
+    try:
+        walker = target.rglob(name)
+    except OSError:
+        return hits
+    for path in walker:
+        if not path.is_file() or path.name != name:
+            continue
+        if any(part in SKIP_DIR_NAMES for part in path.parts):
+            continue
+        hits.append(path)
+    return hits
+
+
+def resolve_repo_path(target, value):
+    text = (value or "").strip()
+    if not text:
+        return None
+    candidate = target / text
+    if candidate.exists():
+        return candidate
+    if "/" in text or "\\" in text:
+        return None
+    hits = matching_files(target, text)
+    if len(hits) == 1:
+        return hits[0]
+    return None
+
+
 def enforcement_ok(target, check):
     value = check.strip()
     if looks_like_check(value):
         return True
     if looks_like_path(value):
-        return (target / value).exists()
+        return resolve_repo_path(target, value) is not None
     return False
+
+
+def looks_like_principle_item(text):
+    blob = (text or "").strip()
+    if not blob:
+        return False
+    lined = blob if blob.startswith("- ") else "- " + blob
+    if SKILL_ATTEMPT_RE.match(lined):
+        return True
+    if PRINCIPLE_RE.match(lined):
+        return True
+    if has_tradeoff(blob):
+        return True
+    for span in SPAN_RE.findall(blob):
+        value = span.strip()
+        if looks_like_check(value) or looks_like_path(value):
+            return True
+    if re.search(r"(?i)\b(?:decision|tradeoff|chose|gave up|check)\b", blob):
+        return True
+    return False
+
+
+def pick_block_enforcement(text):
+    spans = [span.strip() for span in SPAN_RE.findall(text) if span.strip()]
+    for span in reversed(spans):
+        if looks_like_check(span) or looks_like_path(span):
+            return span
+    return ""
+
+
+def statement_from_block(title, body):
+    blob = "\n".join([title] + body)
+    cleaned = SPAN_RE.sub(" ", blob)
+    cleaned = re.sub(r"[*_`#]+", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip(" :-")
+
+
+def parse_blocks(lines):
+    principles = []
+    errors = []
+    pending = None
+    current = None
+
+    def flush_pending():
+        nonlocal pending
+        if pending is None:
+            return
+        title, start, body = pending
+        pending = None
+        if title.strip().lower() in {"design principles", "principles"}:
+            return
+        raw = "\n".join(body)
+        enforcement = pick_block_enforcement(raw)
+        statement = statement_from_block(title, body)
+        if not enforcement and not has_tradeoff(raw + " " + title):
+            return
+        principles.append(
+            {
+                "line": start,
+                "id": "",
+                "statement": statement,
+                "raw": raw,
+                "enforcement": enforcement,
+                "skill": False,
+            }
+        )
+
+    def flush_current():
+        nonlocal current
+        if current is None:
+            return
+        principles.append(current)
+        current = None
+
+    for index, raw in enumerate(lines, start=1):
+        line = raw.rstrip()
+        if not line:
+            continue
+        heading = HEADING_RE.match(line)
+        if heading:
+            flush_current()
+            flush_pending()
+            pending = (heading.group(2).strip(), index, [])
+            continue
+        listed = LIST_RE.match(line)
+        indent = len(raw) - len(raw.lstrip(" \t"))
+        if listed and indent == 0:
+            item = listed.group(1)
+            skill = PRINCIPLE_RE.match(line)
+            attempt = SKILL_ATTEMPT_RE.match(line)
+            if skill:
+                flush_current()
+                flush_pending()
+                current = {
+                    "line": index,
+                    "id": skill.group(1),
+                    "statement": skill.group(2).strip(),
+                    "raw": line,
+                    "enforcement": skill.group(3).strip(),
+                    "skill": True,
+                }
+                continue
+            if attempt:
+                flush_current()
+                flush_pending()
+                errors.append(
+                    "line %s must look like - `id`: statement. `enforcement`" % index
+                )
+                continue
+            nested = False
+            if index < len(lines):
+                peek = lines[index]
+                peek_indent = len(peek) - len(peek.lstrip(" \t"))
+                nested = bool(peek.strip()) and peek_indent > indent
+            if current is not None and not nested and not looks_like_principle_item(item):
+                current["raw"] += "\n" + line
+                current["statement"] = (
+                    current["statement"] + " " + statement_from_block("", [item])
+                ).strip()
+                if not current["enforcement"]:
+                    current["enforcement"] = pick_block_enforcement(line)
+                continue
+            if pending is not None:
+                pending[2].append(raw)
+                continue
+            if nested or looks_like_principle_item(item):
+                flush_current()
+                current = {
+                    "line": index,
+                    "id": "",
+                    "statement": statement_from_block("", [item]),
+                    "raw": item,
+                    "enforcement": pick_block_enforcement(item),
+                    "skill": False,
+                }
+                continue
+            if current is not None:
+                current["raw"] += "\n" + line
+                continue
+            errors.append("line %s is not a principle bullet" % index)
+            continue
+        if listed and indent > 0:
+            if current is not None:
+                current["raw"] += "\n" + line
+                if not current["enforcement"]:
+                    current["enforcement"] = pick_block_enforcement(line)
+                continue
+            if pending is not None:
+                pending[2].append(raw)
+                continue
+        if pending is not None:
+            pending[2].append(raw)
+            continue
+        if current is not None:
+            current["raw"] += "\n" + line
+            if not current["enforcement"]:
+                current["enforcement"] = pick_block_enforcement(line)
+            extra = statement_from_block("", [line])
+            if extra:
+                current["statement"] = (current["statement"] + " " + extra).strip()
+            continue
+        if line.startswith("# Design principles"):
+            continue
+        errors.append("line %s is not a principle bullet" % index)
+    flush_current()
+    flush_pending()
+    return principles, errors
 
 
 def validate(lines, target):
@@ -145,44 +359,31 @@ def validate(lines, target):
             "%s has %s lines; cap is %s" % (ARTIFACT, len(lines), LINE_CAP)
         )
 
+    parsed, parse_errors = parse_blocks(lines)
+    errors.extend(parse_errors)
     principles = []
     seen_ids = set()
     cited_goals = set()
     known_goals = goal_ids(target)
 
-    for index, raw in enumerate(lines, start=1):
-        line = raw.rstrip()
-        if not line or line.startswith("# Design principles"):
-            continue
-        if line.startswith("#"):
-            errors.append("line %s is a heading other than # Design principles" % index)
-            continue
-        if not line.startswith("- "):
-            errors.append("line %s is not a principle bullet" % index)
-            continue
-        match = PRINCIPLE_RE.match(line)
-        if not match:
-            errors.append(
-                "line %s must look like - `id`: statement. `enforcement`" % index
-            )
-            continue
-        principle_id, statement, check = (
-            match.group(1),
-            match.group(2).strip(),
-            match.group(3).strip(),
-        )
-        if principle_id in seen_ids:
-            errors.append("duplicate principle id %s" % principle_id)
-        seen_ids.add(principle_id)
+    for principle in parsed:
+        principle_id = principle["id"] or "unknown"
+        statement = principle["statement"]
+        check = principle["enforcement"]
+        raw = principle.get("raw") or statement
+        if principle["id"]:
+            if principle["id"] in seen_ids:
+                errors.append("duplicate principle id %s" % principle["id"])
+            seen_ids.add(principle["id"])
         if not statement:
             errors.append("principle %s has an empty statement" % principle_id)
         elif PLATITUDE_RE.search(statement):
             errors.append("principle %s is a platitude: %s" % (principle_id, statement))
-        elif not TRADEOFF_RE.search(statement):
+        elif not has_tradeoff(statement) and not has_tradeoff(raw):
             errors.append(
                 "principle %s needs a tradeoff: what we pick over what" % principle_id
             )
-        copied = example_copy_error(principle_id, statement)
+        copied = example_copy_error(principle_id, statement + " " + raw)
         if copied:
             errors.append(copied)
         if not check:
@@ -193,7 +394,7 @@ def validate(lines, target):
                 % principle_id
             )
         if known_goals:
-            for goal_id in GOAL_ID_RE.findall(statement):
+            for goal_id in GOAL_ID_RE.findall(statement + " " + raw):
                 if goal_id in known_goals:
                     cited_goals.add(goal_id)
         principles.append(principle_id)
