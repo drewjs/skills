@@ -48,13 +48,13 @@ scripts/run-tier2.py --regrade <results-dir>
 
 With-skill against without-skill stays the default. `--baseline-ref <git-ref>` compares the working-tree skill against the same skill at that ref. Both arms install a skill and get the same prompts, fixtures, and grader. The grader and evals always come from the working tree. The harness fails if the ref or the skill at that ref is missing. It never changes the checkout.
 
-`--ablate <heading or exact text>` compares the skill against a temporary copy with that part removed. A missing or ambiguous match is an error. The source file is not edited.
+`--ablate <heading or exact text>` judges the removal: the ablated copy is the candidate and the full working-tree skill is the baseline. A missing or ambiguous match is an error. Headings inside fenced code blocks are ignored. The source file is not edited.
 
 `--case <id>` is repeatable. Unknown ids are an error. A partial run is labeled partial and cannot produce a passing promote verdict.
 
-`--change addition`, `--change rewrite`, or `--change removal` is required for a version comparison. The harness does not guess the change type from the diff. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, the verdict is no measurable difference. Raw pass counts are printed per case. With k=1 the result is labeled a smoke check and not proof.
+`--change addition`, `--change rewrite`, or `--change removal` is required for a version comparison. The harness does not guess the change type from the diff. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, the verdict is no measurable difference. A removal still passes in that case, because nothing got worse; those cases can't detect a difference. An addition or rewrite does not pass. The action line names what was judged, for example `removal of "Scratch notes": safe to remove` or `rewrite vs HEAD: revert`. Raw pass counts are printed per case. With k=1 the result is labeled a smoke check and not proof.
 
-`--regrade <results-dir>` scores saved outputs again with the current grader and makes no model calls. Live runs save the fixture state and transcripts graders need. Regrade refuses with a clear message when that state is missing.
+`--regrade <results-dir>` scores saved outputs again with the current grader and makes no model calls. Live runs save the fixture state and transcripts graders need. Regrade always requires that saved fixture and transcript. It writes a new directory under `regrades/` and leaves the original scores, duration, and judge results unchanged. A filtered or incomplete regrade is partial and cannot pass. A run that stopped at `--max-runs` stays stopped. Regrade refuses with a clear message when saved state is missing.
 
 Judge blinding still applies. Version-comparison arms are `arm_a` and `arm_b`. Neither side is labeled old or new.
 

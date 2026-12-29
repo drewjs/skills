@@ -15,7 +15,7 @@ When pstack is present, follow the poteto-mode eval playbook and `no-prose`. Do 
 ## Frame
 
 1. Name the skill under test. Default pair is with-skill against without-skill. Compare two skill versions with `--baseline-ref` or `--ablate`.
-2. Write `promote_prune_rule` before any run. With-skill against without-skill keeps the skill when it beats the control on the scoreboard and on holdout. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, report no measurable difference.
+2. Write `promote_prune_rule` before any run. With-skill against without-skill keeps the skill when it beats the control on the scoreboard and on holdout. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, report no measurable difference. A removal still passes in that case, because nothing got worse; those cases can't detect a difference. An addition or rewrite does not pass.
 3. Spec `replicates` is the `--full` count, usually 3. The default run is k=1. Use `--allow-quick` only for a local smoke check with `replicates` 1.
 4. Use real work samples: real repos or pull requests with known issues. A negative control is a case that should not trigger the skill. Add those so false positives show up.
 
@@ -37,4 +37,4 @@ When pstack is present, follow the poteto-mode eval playbook and `no-prose`. Do 
 
 ## Hill-climb
 
-Change one thing at a time. Pass `--change addition`, `--change rewrite`, or `--change removal`. Keep an addition or rewrite when the scoreboard improves and holdout does not get worse. Keep a removal when neither gets worse. Revert when those bars fail. If both versions score full marks, that is no measurable difference. Do not tune on holdout cases. If a holdout case itself was wrong and gets fixed, treat it as train and add a fresh holdout.
+Change one thing at a time. Pass `--change addition`, `--change rewrite`, or `--change removal`. Keep an addition or rewrite when the scoreboard improves and holdout does not get worse. Keep a removal when neither gets worse. Revert when those bars fail. If both versions score full marks, that is no measurable difference. A removal still passes then; an addition or rewrite does not. Do not tune on holdout cases. If a holdout case itself was wrong and gets fixed, treat it as train and add a fresh holdout.

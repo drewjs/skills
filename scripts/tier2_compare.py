@@ -13,23 +13,9 @@ from pathlib import Path
 
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+FENCE_RE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
 CHANGE_KINDS = ("addition", "rewrite", "removal")
 COMPARE_ARMS = ("arm_a", "arm_b")
-WORKDIR_ASSERTIONS = (
-    "workdir unchanged",
-    "valid-evals-json",
-    "valid-goals",
-    "no-vague-goals",
-    "no-goals-file",
-    "valid-principles",
-    "no-platitude-principles",
-    "no-principles-file",
-    "kept-principles",
-    "research-adopt",
-    "research-reject",
-    "research-checked",
-    "no-research-note",
-)
 
 
 @dataclass(frozen=True)
@@ -160,6 +146,28 @@ def text_files(skill_dir):
     return files
 
 
+def fenced_lines(lines):
+    fenced = [False] * len(lines)
+    fence = None
+    for index, line in enumerate(lines):
+        raw = line.rstrip("\n")
+        match = FENCE_RE.match(raw)
+        if fence is None:
+            if match:
+                fence = (match.group(2)[0], len(match.group(2)))
+                fenced[index] = True
+            continue
+        fenced[index] = True
+        if (
+            match
+            and match.group(2)[0] == fence[0]
+            and len(match.group(2)) >= fence[1]
+            and not match.group(3).strip()
+        ):
+            fence = None
+    return fenced
+
+
 def heading_matches(skill_dir, needle):
     title = needle.lstrip("#").strip()
     hits = []
@@ -168,7 +176,10 @@ def heading_matches(skill_dir, needle):
             lines = path.read_text(encoding="utf-8").splitlines()
         except (OSError, UnicodeDecodeError):
             continue
+        fenced = fenced_lines(lines)
         for index, line in enumerate(lines):
+            if fenced[index]:
+                continue
             match = HEADING_RE.match(line)
             if match and match.group(2).strip() == title:
                 hits.append((path, index, len(match.group(1))))
@@ -197,8 +208,11 @@ def exact_matches(skill_dir, needle):
 
 def drop_heading_section(path, line_index, level):
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    fenced = fenced_lines(lines)
     end = len(lines)
     for index in range(line_index + 1, len(lines)):
+        if fenced[index]:
+            continue
         match = HEADING_RE.match(lines[index].rstrip("\n"))
         if match and len(match.group(1)) <= level:
             end = index
@@ -289,7 +303,7 @@ def compare_verdict(change, candidate_rows, baseline_rows, partial, stopped):
     )
     if full:
         verdict = "no measurable difference"
-        kept = False
+        kept = change == "removal"
     elif change in ("addition", "rewrite"):
         kept = cand_pass > base_pass and cand_hold >= base_hold
         verdict = "keep" if kept else "reject"
@@ -315,15 +329,6 @@ def compare_verdict(change, candidate_rows, baseline_rows, partial, stopped):
         "partial": partial,
         "stopped": stopped,
     }
-
-
-def needs_fixture(case):
-    for text in case.assertions:
-        if text in WORKDIR_ASSERTIONS or text.startswith("file:") or text.startswith("absent:"):
-            return True
-        if text.startswith("principles-match:"):
-            return True
-    return False
 
 
 def artifact_dir(skill_dir, case_id, replicate, arm):
@@ -508,6 +513,49 @@ def write_compare_results(
     return verdict
 
 
+def action_line(plan, verdict):
+    if plan.change == "removal":
+        subject = 'removal of "%s"' % (plan.ablate or "skill text")
+        if verdict["verdict"] == "no measurable difference":
+            action = "safe to remove; these cases can't detect a difference"
+        elif verdict["kept"]:
+            action = "safe to remove"
+        else:
+            action = "revert"
+    else:
+        subject = "%s vs %s" % (plan.change, plan.baseline_ref or "baseline")
+        if verdict["verdict"] == "no measurable difference":
+            action = "no measurable difference"
+        elif verdict["kept"]:
+            action = "keep"
+        else:
+            action = "revert"
+    return "%s: %s" % (subject, action)
+
+
+def compare_exit(verdict, failed, stopped, partial):
+    if stopped:
+        print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
+        return 2
+    if failed:
+        print("error: tier 2 evals failed", file=sys.stderr)
+        return 1
+    if partial:
+        print("error: partial run cannot produce a passing promote verdict", file=sys.stderr)
+        return 1
+    if verdict["kept"]:
+        if verdict["verdict"] == "no measurable difference":
+            print("ok: no measurable difference")
+        else:
+            print("ok: version comparison kept")
+        return 0
+    if verdict["verdict"] == "no measurable difference":
+        print("error: no measurable difference", file=sys.stderr)
+        return 1
+    print("error: version comparison rejected", file=sys.stderr)
+    return 1
+
+
 def print_case_counts(plan, candidate_rows, baseline_rows):
     cand = case_counts(candidate_rows)
     base = case_counts(baseline_rows)
@@ -568,9 +616,9 @@ def build_plan(h, spec, args):
     candidate_dir = h.make_temp("skill-a.")
     baseline_dir = h.make_temp("skill-b.")
     scratch.extend([candidate_dir, baseline_dir])
-    copy_working_skill(h.ROOT, spec.skill_path, Path(candidate_dir) / spec.skill_name)
-    candidate = SkillTree("working-tree", str(Path(candidate_dir) / spec.skill_name))
     if args.baseline_ref:
+        copy_working_skill(h.ROOT, spec.skill_path, Path(candidate_dir) / spec.skill_name)
+        candidate = SkillTree("working-tree", str(Path(candidate_dir) / spec.skill_name))
         extract_skill_at_ref(
             h.ROOT, args.baseline_ref, spec.skill_name, Path(baseline_dir) / spec.skill_name
         )
@@ -579,9 +627,11 @@ def build_plan(h, spec, args):
         ablate = ""
         ref = args.baseline_ref
     else:
+        copy_working_skill(h.ROOT, spec.skill_path, Path(candidate_dir) / spec.skill_name)
+        ablate_skill(Path(candidate_dir) / spec.skill_name, args.ablate)
+        candidate = SkillTree("ablated", str(Path(candidate_dir) / spec.skill_name))
         copy_working_skill(h.ROOT, spec.skill_path, Path(baseline_dir) / spec.skill_name)
-        ablate_skill(Path(baseline_dir) / spec.skill_name, args.ablate)
-        baseline = SkillTree("ablated", str(Path(baseline_dir) / spec.skill_name))
+        baseline = SkillTree("working-tree", str(Path(baseline_dir) / spec.skill_name))
         mode = "ablate"
         ablate = args.ablate
         ref = ""
@@ -750,7 +800,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         "passed": passed,
                         "expectations": expectations,
                         "audit": audit,
-                        "transcript": str(transcript_dir / transcript_name),
+                        "transcript": "transcripts/%s" % transcript_name,
                     }
                     if result.usage:
                         row["usage"] = result.usage
@@ -853,25 +903,25 @@ def run_compare_live(h, spec, plan, args, partial):
     )
     print_case_counts(plan, candidate_rows, baseline_rows)
     print("verdict: %s" % verdict["verdict"])
+    print("action: %s" % action_line(plan, verdict))
     print("promote_prune_passed: %s" % ("true" if verdict["kept"] else "false"))
     print("results: %s" % out_root)
-    if stopped:
-        print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
-        return 2
-    if failed:
-        print("error: tier 2 evals failed", file=sys.stderr)
-        return 1
-    if partial:
-        print("error: partial run cannot produce a passing promote verdict", file=sys.stderr)
-        return 1
-    if verdict["verdict"] == "no measurable difference":
-        print("ok: no measurable difference")
-        return 0
-    if verdict["kept"]:
-        print("ok: version comparison kept")
-        return 0
-    print("error: version comparison rejected", file=sys.stderr)
-    return 1
+    write_run_meta(
+        skill_dir,
+        {
+            "skill_name": spec.skill_name,
+            "mode": plan.mode,
+            "change": plan.change,
+            "baseline_ref": plan.baseline_ref,
+            "ablate": plan.ablate,
+            "partial": partial,
+            "stopped": stopped,
+            "cases": [case.id for case in spec.cases],
+            "arm_map": {"arm_a": plan.candidate.label, "arm_b": plan.baseline.label},
+            "replicates": k,
+        },
+    )
+    return compare_exit(verdict, failed, stopped, partial)
 
 
 def find_regrade_skill_dir(path, skill_name):
@@ -887,16 +937,26 @@ def find_regrade_skill_dir(path, skill_name):
     raise hmod().SpecError("regrade needs a results directory with grading.json")
 
 
+def resolve_transcript(skill_dir, row):
+    raw = row.get("transcript") or ""
+    if not raw:
+        raise hmod().SpecError("regrade needs a saved transcript path")
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path(skill_dir) / path
+    elif not path.is_file():
+        path = Path(skill_dir) / "transcripts" / Path(raw).name
+    if not path.is_file():
+        raise hmod().SpecError("regrade needs saved transcript at %s" % path)
+    return path
+
+
 def regrade_row(h, spec, case, skill_dir, row):
     dest, meta, fixture = load_arm_artifacts(
         skill_dir, case.id, row["replicate"], row["arm"]
     )
-    transcript_path = Path(row.get("transcript") or "")
-    transcript = ""
-    if transcript_path.is_file():
-        transcript = transcript_path.read_text(encoding="utf-8")
-    elif needs_fixture(case):
-        raise h.SpecError("regrade needs saved transcript at %s" % transcript_path)
+    transcript_path = resolve_transcript(skill_dir, row)
+    transcript = transcript_path.read_text(encoding="utf-8")
     text = meta.get("text")
     if text is None:
         output_path = dest / "output.txt"
@@ -925,15 +985,31 @@ def regrade_row(h, spec, case, skill_dir, row):
     updated["expectations"] = expectations
     updated["runner_exit"] = runner_exit
     updated["timed_out"] = timed_out
+    updated["transcript"] = str(Path("transcripts") / transcript_path.name)
     return updated
+
+
+def regrade_output_dir(skill_dir):
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    dest = Path(skill_dir) / "regrades" / stamp
+    suffix = 1
+    while dest.exists():
+        dest = Path(skill_dir) / "regrades" / ("%s-%s" % (stamp, suffix))
+        suffix += 1
+    dest.mkdir(parents=True, exist_ok=False)
+    return dest
 
 
 def run_regrade(h, args):
     skill_dir = find_regrade_skill_dir(args.regrade, args.skill)
     grading_path = skill_dir / "grading.json"
+    benchmark_path = skill_dir / "benchmark.json"
     if not grading_path.is_file():
         raise h.SpecError("regrade needs grading.json at %s" % grading_path)
     grading = json.loads(grading_path.read_text(encoding="utf-8"))
+    benchmark = {}
+    if benchmark_path.is_file():
+        benchmark = json.loads(benchmark_path.read_text(encoding="utf-8"))
     run_meta = {}
     run_path = skill_dir / "run.json"
     if run_path.is_file():
@@ -942,8 +1018,10 @@ def run_regrade(h, args):
     if not skill_name:
         raise h.SpecError("regrade needs --skill or a saved skill_name")
     spec = h.load_skill_spec(args.evals_dir, skill_name, allow_quick=True)
+    filtered = False
     if args.case:
-        spec, _partial_filter = select_cases(spec, args.case)
+        spec, filtered = select_cases(spec, args.case)
+        filtered = True
     cases = {case.id: case for case in spec.cases}
     rows = []
     for row in grading.get("cases") or []:
@@ -956,6 +1034,14 @@ def run_regrade(h, args):
     mode = run_meta.get("mode") or "with-without"
     k = grading.get("replicates") or 1
     quick = k == 1
+    stopped = bool(benchmark.get("stopped") or run_meta.get("stopped"))
+    partial = bool(
+        filtered
+        or benchmark.get("partial")
+        or run_meta.get("partial")
+        or stopped
+    )
+    out_dir = regrade_output_dir(skill_dir)
     if mode in ("baseline-ref", "ablate"):
         plan = ComparePlan(
             mode=mode,
@@ -972,9 +1058,8 @@ def run_regrade(h, args):
         )
         if plan.change not in CHANGE_KINDS:
             raise h.SpecError("regrade needs a saved change type")
-        partial = bool(run_meta.get("partial"))
         verdict = write_compare_results(
-            skill_dir,
+            out_dir,
             spec,
             plan,
             k,
@@ -982,17 +1067,19 @@ def run_regrade(h, args):
             rows,
             [],
             0.0,
-            False,
+            stopped,
             partial,
         )
         candidate_rows = [row for row in rows if row["arm"] == "arm_a"]
         baseline_rows = [row for row in rows if row["arm"] == "arm_b"]
-        print("results: %s" % skill_dir)
+        print("results: %s" % out_dir)
         print("regrade: true")
         print("mode: %s" % plan.mode)
         print("change: %s" % plan.change)
         if partial:
             print("partial: true")
+        if stopped:
+            print("stopped: true")
         if k == 1:
             print("smoke check: k=1 is not proof")
         print(
@@ -1008,27 +1095,28 @@ def run_regrade(h, args):
         )
         print_case_counts(plan, candidate_rows, baseline_rows)
         print("verdict: %s" % verdict["verdict"])
+        print("action: %s" % action_line(plan, verdict))
         print("promote_prune_passed: %s" % ("true" if verdict["kept"] else "false"))
-        if partial:
-            print("error: partial run cannot produce a passing promote verdict", file=sys.stderr)
-            return 1
-        if verdict["verdict"] == "no measurable difference":
-            print("ok: no measurable difference")
-            return 0
-        if verdict["kept"]:
-            print("ok: version comparison kept")
-            return 0
-        print("error: version comparison rejected", file=sys.stderr)
-        return 1
+        return compare_exit(verdict, False, stopped, partial)
     delta, splits, promote = h.write_skill_results(
-        skill_dir, spec, k, quick, rows, [], 0.0, False
+        out_dir, spec, k, quick, rows, [], 0.0, stopped, partial
     )
-    print("results: %s" % skill_dir)
+    print("results: %s" % out_dir)
     print("regrade: true")
+    if partial:
+        print("partial: true")
+    if stopped:
+        print("stopped: true")
     print(
         "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
         % (delta, splits["holdout"]["delta"], "true" if promote else "false")
     )
+    if stopped:
+        print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
+        return 2
+    if partial:
+        print("error: partial run cannot produce a passing promote verdict", file=sys.stderr)
+        return 1
     if promote:
         print("ok: tier 2 evals passed")
         return 0

@@ -2006,6 +2006,18 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
         transcript_dir = skill_dir / "transcripts"
         skill_dir.mkdir(parents=True, exist_ok=True)
         transcript_dir.mkdir(parents=True, exist_ok=True)
+        compare = load_compare()
+        compare.write_run_meta(
+            skill_dir,
+            {
+                "skill_name": spec.skill_name,
+                "mode": "with-without",
+                "partial": partial,
+                "stopped": False,
+                "cases": [case.id for case in spec.cases],
+                "replicates": k,
+            },
+        )
         grading_rows = []
         sibling_paths = []
         print("skill: %s" % spec.skill_name)
@@ -2098,7 +2110,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
                             "passed": passed,
                             "expectations": expectations,
                             "audit": audit,
-                            "transcript": str(transcript_dir / transcript_name),
+                            "transcript": "transcripts/%s" % transcript_name,
                         }
                         if result.usage:
                             row["usage"] = result.usage
@@ -2154,6 +2166,17 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
                         if row["id"] == case.id and row["replicate"] == replicate:
                             row["judge"] = outcome
         duration = time.monotonic() - started
+        compare.write_run_meta(
+            skill_dir,
+            {
+                "skill_name": spec.skill_name,
+                "mode": "with-without",
+                "partial": partial,
+                "stopped": stopped,
+                "cases": [case.id for case in spec.cases],
+                "replicates": k,
+            },
+        )
         delta, splits, promote = write_skill_results(
             skill_dir,
             spec,

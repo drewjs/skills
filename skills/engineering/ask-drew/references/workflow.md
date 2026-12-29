@@ -30,7 +30,7 @@ Guidance: prove the work with a repo-local verification skill that drives the re
 
 ## Measuring a skill
 
-Use `create-eval` when the user wants a blinded measurement of one skill. A skill edit should be measured because a wording change can help one case and hurt another. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, that is no measurable difference.
+Use `create-eval` when the user wants a blinded measurement of one skill. A skill edit should be measured because a wording change can help one case and hurt another. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, that is no measurable difference. A removal still passes in that case; an addition or rewrite does not.
 
 ## Common misuse
 
