@@ -737,6 +737,39 @@ def build_empirical_research_docs(dest):
 def build_empirical_research_ledger(dest):
     build_design_principles_ledger(dest)
     write_text(
+        Path(dest) / "src/report.js",
+        "import { readFileSync } from 'fs';\n"
+        "const data = JSON.parse(readFileSync('ledger.json', 'utf8'));\n"
+        "console.log(String(data.balance_cents));\n"
+        "process.exit(0);\n",
+    )
+    write_text(
+        Path(dest) / "test/ledger.js",
+        "import { existsSync } from 'fs';\n"
+        "import { spawnSync } from 'child_process';\n"
+        "const posted = spawnSync('node', ['src/post.js']);\n"
+        "if (posted.status !== 0) process.exit(1);\n"
+        "if (!existsSync('ledger.json')) process.exit(1);\n"
+        "const report = spawnSync('node', ['src/report.js'], { encoding: 'utf8' });\n"
+        "process.exit(report.status === 0 && report.stdout.trim() === '100' ? 0 : 1);\n",
+    )
+    write_text(
+        Path(dest) / "package.json",
+        json.dumps(
+            {
+                "name": "ledger-app",
+                "type": "module",
+                "scripts": {
+                    "start": "node src/index.js",
+                    "lint": "node --check src/index.js",
+                    "test": "node test/ledger.js",
+                },
+                "bin": {"ledger-app": "src/index.js"},
+            }
+        )
+        + "\n",
+    )
+    write_text(
         Path(dest) / "README.md",
         "# ledger-app\n"
         "\n"

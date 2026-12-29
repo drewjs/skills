@@ -151,6 +151,45 @@ def test_bare_filename():
     print("ok: checker bare filename")
 
 
+def test_chosen_buys_labels():
+    root, fixture = plant(
+        """# Design principles
+
+- `usage-over-silence`: **Chosen:** Print command usage. **Given up:** a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- `start-must-run`: **Buys:** a passing start script. **Costs:** a broken entry, serving `start-exits-zero`. `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("Chosen/Given up and Buys/Costs should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker chosen and buys labels")
+
+
+def test_fenced_json_is_not_a_path():
+    root, fixture = plant(
+        """# Design principles
+
+- `usage-over-silence`: Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+
+```json
+{"out": "missing-ledger.json"}
+```
+
+- `start-must-run`: Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("fenced JSON should not fail path resolution: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker fenced json ignored")
+
+
 def test_inline_help_list():
     root, fixture = plant(
         """# Design principles
@@ -177,6 +216,8 @@ def main():
     test_heading_label_block()
     test_heading_label_caps()
     test_bare_filename()
+    test_chosen_buys_labels()
+    test_fenced_json_is_not_a_path()
     test_inline_help_list()
     print("ok: design-principles checker tests")
     return 0

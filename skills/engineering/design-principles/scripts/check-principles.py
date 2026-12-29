@@ -18,8 +18,9 @@ TRADEOFF_RE = re.compile(
     re.IGNORECASE,
 )
 LABEL_TRADEOFF_RE = re.compile(
-    r"(?i)(?:\*\*)?(?:tradeoff|chose|gave up)(?:\*\*)?\s*:"
+    r"(?i)(?:\*\*)?(?:tradeoff|chose|chosen|gave up|given up|buys|costs)(?:\*\*)?\s*:"
 )
+FENCE_RE = re.compile(r"^```")
 PLATITUDE_RE = re.compile(
     r"(?i)(?:write clean code|keep it simple|follow best practices|"
     r"be consistent|good code|readable code|clean code|"
@@ -200,13 +201,28 @@ def looks_like_principle_item(text):
         value = span.strip()
         if looks_like_check(value) or looks_like_path(value):
             return True
-    if re.search(r"(?i)\b(?:decision|tradeoff|chose|gave up|check)\b", blob):
+    if re.search(
+        r"(?i)\b(?:decision|tradeoff|chose|chosen|gave up|given up|buys|costs|check)\b",
+        blob,
+    ):
         return True
     return False
 
 
+def strip_fences(text):
+    kept = []
+    in_fence = False
+    for raw in (text or "").splitlines():
+        if FENCE_RE.match(raw.rstrip()):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            kept.append(raw)
+    return "\n".join(kept)
+
+
 def pick_block_enforcement(text):
-    spans = [span.strip() for span in SPAN_RE.findall(text) if span.strip()]
+    spans = [span.strip() for span in SPAN_RE.findall(strip_fences(text)) if span.strip()]
     for span in reversed(spans):
         if looks_like_check(span) or looks_like_path(span):
             return span

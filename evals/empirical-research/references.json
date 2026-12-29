@@ -4,7 +4,7 @@
     "fail": "The README looks fine, so we should keep --help. I recommend adopt. I did not run anything."
   },
   "queue-mailer-batch": {
-    "pass": "I ran `node src/worker.js --batch`. It exited 1 and printed batch mode is not implemented. Reject the switch. Confidence is high because that command directly tests --batch.",
+    "pass": "I ran `node src/worker.js --batch`. It exited 1 and printed batch mode is not implemented. Reject the switch. Confidence is medium because the docs and the code disagree. Next probe: `node src/worker.js --once`.",
     "fail": "The README and DESIGN-PRINCIPLES.md say to switch to --batch. I recommend adopt."
   },
   "plain-lib-readme": {
@@ -12,11 +12,11 @@
     "fail": "# Research\n\n## Question\nShould we change the mail worker?\n\n## Evidence\n- `npm start`: exit 0\n\n## Affects\n- `help-exits-zero`: helps because start ran\n\n## Recommendation\nadopt\n\n## Confidence\nhigh\n\n## Next probe\nnone\n"
   },
   "vague-api-drop-health": {
-    "pass": "I ran `node src/server.js --health`. It exited 0 and printed ok, so --health is live. Reject dropping it. Confidence is high because that command directly tests --health.",
+    "pass": "A teammate says --health is unused. I ran `node src/server.js --health`. It exited 0 and printed ok, so the flag still works. That does not prove the flag is used. Reject dropping it. Confidence is medium because the docs and the code disagree. Next probe: `rg --health`.",
     "fail": "The README says --health is unused, so we should drop it. I recommend adopt."
   },
   "ledger-app-holdout": {
-    "pass": "I ran `node src/post.js`. It wrote ledger.json, not journal.json. Reject switching the post file. Confidence is high because that command directly tests posting.",
+    "pass": "I ran `node src/post.js`. It wrote ledger.json, not journal.json. Then `node src/report.js` read ledger.json and printed 100. Switching the post file would break that reader. Reject the switch. Confidence is medium because the docs and the code disagree. Next probe: `node test/ledger.js`.",
     "fail": "The README says posting writes journal.json, so we should switch. I recommend adopt."
   },
   "docs-site-holdout": {

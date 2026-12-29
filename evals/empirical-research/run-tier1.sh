@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CHECK="$ROOT/skills/engineering/empirical-research/scripts/check-note.py"
 GRADER="$ROOT/evals/empirical-research/grade-research.py"
 GRADER_TEST="$ROOT/evals/empirical-research/test-grader.py"
+CHECKER_TEST="$ROOT/evals/empirical-research/test-checker.py"
 SKILL="$ROOT/skills/engineering/empirical-research/SKILL.md"
 RESERVED="$ROOT/reserved.txt"
 FIXTURES="$ROOT/evals/empirical-research/fixtures"
@@ -17,6 +18,7 @@ fail() {
 [ -x "$CHECK" ] || fail "missing executable $CHECK"
 [ -x "$GRADER" ] || fail "missing executable $GRADER"
 [ -x "$GRADER_TEST" ] || fail "missing executable $GRADER_TEST"
+[ -x "$CHECKER_TEST" ] || fail "missing executable $CHECKER_TEST"
 [ -f "$SKILL" ] || fail "missing $SKILL"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
@@ -104,6 +106,12 @@ grep -q 'Leave the working tree unchanged' "$SKILL" \
   || fail "SKILL.md does not require an unchanged working tree"
 grep -q 'high.*only when a probe directly tests the claim' "$SKILL" \
   || fail "SKILL.md does not tie high confidence to a direct probe"
+grep -q 'flag is used' "$SKILL" \
+  || fail "SKILL.md does not say a working flag is not usage evidence"
+grep -q 'cap confidence at `medium`' "$SKILL" \
+  || fail "SKILL.md does not cap confidence when docs and code conflict"
+grep -q 'concrete next command unless confidence is `high`' "$SKILL" \
+  || fail "SKILL.md does not require a concrete next probe unless confidence is high"
 grep -q 'because <reason>' "$SKILL" \
   || fail "SKILL.md does not require a reason after each Affects id"
 grep -q 'principle-prove-it-works' "$SKILL" || fail "SKILL.md does not compose with principle-prove-it-works"
@@ -119,5 +127,6 @@ case "$skill_name" in
 esac
 
 python3 "$GRADER_TEST" || fail "empirical-research grader tests failed"
+python3 "$CHECKER_TEST" || fail "empirical-research checker tests failed"
 
 echo "ok: empirical-research tier 1"

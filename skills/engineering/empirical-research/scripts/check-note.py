@@ -34,6 +34,16 @@ PLACEHOLDER_RE = re.compile(
     r"<(?:question|command|observed|id|helps or hurts|adopt\|reject\|needs-more|"
     r"high\|medium\|low|next-command or none)>"
 )
+COMMAND_RE = re.compile(
+    r"^(?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
+    r"cargo |go |bash |sh |bun |deno |ruby |uv |rg |grep |git grep )"
+)
+USAGE_CLAIM_RE = re.compile(
+    r"(?i)\b(?:unused|still used|is used|whether\b.{0,40}\bused|flag is used)\b"
+)
+USAGE_PROBE_RE = re.compile(r"(?i)\b(?:rg|grep|git grep|callers?|references?)\b")
+FILE_RE = re.compile(r"\b[\w.-]+\.(?:json|html|js|md)\b")
+SKIP_FILES = {"package.json"}
 SKILL_MD = Path(__file__).resolve().parent.parent / "SKILL.md"
 
 
@@ -180,6 +190,86 @@ def skill_placeholders():
     return found
 
 
+def is_checker_command(command):
+    return "check-note.py" in (command or "")
+
+
+def looks_like_command(value):
+    text = (value or "").strip().strip("`")
+    if not text:
+        return False
+    first = text.splitlines()[0].strip().strip("`")
+    if first.lower() in {"none", "n/a", "-"}:
+        return False
+    if COMMAND_RE.search(first):
+        return True
+    return first.endswith(".sh") or first.endswith(".py")
+
+
+def docs_text(target):
+    chunks = []
+    for name in ("README.md", "GOALS.md", "DESIGN-PRINCIPLES.md"):
+        path = Path(target) / name
+        if not path.is_file():
+            continue
+        try:
+            chunks.append(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+    return "\n".join(chunks)
+
+
+def file_names(text):
+    return {
+        name.lower()
+        for name in FILE_RE.findall(text or "")
+        if name.lower() not in SKIP_FILES
+    }
+
+
+def docs_conflict(evidence, target):
+    docs = docs_text(target)
+    if not docs or not evidence:
+        return False
+    doc_files = file_names(docs)
+    obs_files = file_names(evidence)
+    if doc_files and obs_files and doc_files.isdisjoint(obs_files):
+        return True
+    if re.search(r"(?i)\bunused\b", docs) and re.search(
+        r"(?i)\b(?:exit(?:ed)?\s+0|printed ok|succeed(?:ed)?|\bok\b)\b",
+        evidence,
+    ):
+        return True
+    if re.search(r"(?i)--batch", docs) and re.search(
+        r"(?i)(?:not implemented|exit(?:ed)?\s+1|fail(?:ed|s)?)",
+        evidence,
+    ):
+        return True
+    if re.search(r"(?i)\bjournal\.json\b", docs) and re.search(
+        r"(?i)\bledger\.json\b", evidence
+    ):
+        return True
+    return False
+
+
+def usage_claim(text):
+    return bool(USAGE_CLAIM_RE.search(text or ""))
+
+
+def usage_probe(commands):
+    return any(USAGE_PROBE_RE.search(command or "") for command in commands)
+
+
+def flag_works_only(commands, evidence):
+    if not commands or usage_probe(commands):
+        return False
+    blob = evidence or ""
+    return bool(
+        re.search(r"(?i)(?:--[a-z0-9-]+|exit(?:ed)?\s+0|printed ok|\bok\b)", blob)
+        or any(re.search(r"--[a-z0-9-]+", command or "") for command in commands)
+    )
+
+
 def validate(text, target):
     errors = []
     lines = text.splitlines()
@@ -199,7 +289,9 @@ def validate(text, target):
         errors.append("question is empty")
     evidence_lines = found.get("evidence") or []
     evidence = "\n".join(evidence_lines)
-    commands = commands_in(evidence)
+    commands = [
+        command for command in commands_in(evidence) if not is_checker_command(command)
+    ]
     observed = observed_text(evidence_lines, commands)
     no_probe = bool(NO_PROBE_RE.search(evidence) or NO_PROBE_RE.search(text))
     if TRUST_RE.search(text) and (not commands or not observed):
@@ -221,9 +313,19 @@ def validate(text, target):
         errors.append("no-probe notes cannot use high confidence")
     if confidence == "high" and not commands:
         errors.append("high confidence needs a probe that directly tests the claim")
+    if confidence == "high" and usage_claim(question + "\n" + text) and flag_works_only(
+        commands, evidence
+    ):
+        errors.append("flag works is not evidence that the flag is used")
+    if confidence == "high" and docs_conflict(evidence, target):
+        errors.append("conflicting docs and code cap confidence at medium")
     next_probe = "\n".join(found.get("next probe") or []).strip()
     if "next probe" in found and not next_probe:
         errors.append("next probe is empty")
+    if confidence and confidence != "high" and next_probe and not looks_like_command(
+        next_probe
+    ):
+        errors.append("next probe must be a concrete command unless confidence is high")
     known, present = known_ids(target)
     affect_lines = found.get("affects") or []
     entries = affects_entries(affect_lines)

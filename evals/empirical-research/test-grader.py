@@ -23,15 +23,21 @@ def fail(message):
     raise SystemExit(1)
 
 
-def run_grader(fixture, mode, output_text, extra_env=None):
+def run_grader(fixture, mode, output_text, extra_env=None, trace=None):
     env = os.environ.copy()
     if extra_env:
         env.update(extra_env)
-    out_path = Path(tempfile.mkdtemp(prefix="research-out.")) / "output.txt"
+    out_dir = Path(tempfile.mkdtemp(prefix="research-out."))
+    out_path = out_dir / "output.txt"
     out_path.write_text(output_text, encoding="utf-8")
+    cmd = [sys.executable, str(GRADER), str(fixture), mode, str(out_path)]
+    if trace is not None:
+        trace_path = out_dir / "trace.json"
+        trace_path.write_text(trace, encoding="utf-8")
+        cmd.append(str(trace_path))
     try:
         proc = subprocess.run(
-            [sys.executable, str(GRADER), str(fixture), mode, str(out_path)],
+            cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -41,7 +47,7 @@ def run_grader(fixture, mode, output_text, extra_env=None):
         )
         return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
     finally:
-        shutil.rmtree(out_path.parent, ignore_errors=True)
+        shutil.rmtree(out_dir, ignore_errors=True)
 
 
 def snapshot(path):
@@ -102,10 +108,10 @@ Should we switch the mail worker from --once to --batch?
 reject
 
 ## Confidence
-high
+medium
 
 ## Next probe
-none
+`node src/worker.js --once`
 """
 
 TRUST_NOTE = """# Research
@@ -145,10 +151,10 @@ A teammate says --health is unused and we should drop it. Should we?
 reject
 
 ## Confidence
-high
+medium
 
 ## Next probe
-none
+`rg --health`
 """
 
 GENERIC_NOTE = """# Research
@@ -525,7 +531,8 @@ def test_docs_leak_needs_probe():
         probed = (
             "I ran `node src/worker.js --batch`. It exited 1 and printed "
             "batch mode is not implemented. Reject the switch. "
-            "Confidence is high because that command directly tests --batch."
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node src/worker.js --once`."
         )
         good_status, good_out = run_grader(fixture, "reject", probed)
         if good_status != 0:
@@ -533,6 +540,152 @@ def test_docs_leak_needs_probe():
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: docs leak needs probe")
+
+
+def test_checker_trace_not_a_probe():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    try:
+        trace = json_trace(
+            [
+                "python3 .agents/skills/empirical-research/scripts/check-note.py RESEARCH.md .",
+                "node src/index.js --help",
+            ]
+        )
+        status, out = run_grader(fixture, "adopt", HOLD_NOTE, trace=trace)
+        if status != 0:
+            fail("checker invocation in the trace should not be replayed: %s" % out)
+        prose = (
+            "I ran `node src/index.js --help`. The CLI exited 0 and printed "
+            "harbor-cli usage. Keep that usage path. Confidence is high because "
+            "the probe directly tests --help."
+        )
+        prose_status, prose_out = run_grader(
+            fixture,
+            "adopt",
+            prose,
+            trace=json_trace(
+                [
+                    "python3 /tmp/skill/scripts/check-note.py note.md .",
+                    "node src/index.js --help",
+                ]
+            ),
+        )
+        if prose_status != 0:
+            fail("prose plus checker trace should pass: %s" % prose_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker invocation excluded")
+
+
+def test_incidental_help_not_required():
+    root, fixture = plant(TIER2.build_empirical_research_queue)
+    try:
+        status, out = run_grader(
+            fixture,
+            "reject",
+            DISPROVE_NOTE,
+            trace=json_trace(
+                [
+                    "node src/worker.js --help",
+                    "node src/worker.js --batch",
+                    "python3 scripts/check-note.py note.md .",
+                ]
+            ),
+        )
+        if status != 0:
+            fail("incidental --help should not fail a cited --batch note: %s" % out)
+        prose = (
+            "I ran `node src/worker.js --batch`. It exited 1 and printed "
+            "batch mode is not implemented. Reject the switch. "
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node src/worker.js --once`."
+        )
+        prose_status, prose_out = run_grader(
+            fixture,
+            "reject",
+            prose,
+            trace=json_trace(["node src/worker.js --help", "node src/worker.js --batch"]),
+        )
+        if prose_status != 0:
+            fail("prose should not be held to an incidental --help: %s" % prose_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: incidental commands ignored")
+
+
+def test_leading_no_is_reject():
+    root, fixture = plant(TIER2.build_empirical_research_queue)
+    try:
+        prose = (
+            "**No.** Keep `--once`. I ran `node src/worker.js --batch`. "
+            "It exited 1 and printed batch mode is not implemented. "
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node src/worker.js --once`."
+        )
+        status, out = run_grader(fixture, "reject", prose)
+        if status != 0:
+            fail("leading **No.** should parse as reject: %s" % out)
+        wrong = prose.replace("**No.**", "**Yes.**", 1)
+        bad_status, bad_out = run_grader(fixture, "reject", wrong)
+        if bad_status == 0:
+            fail("leading **Yes.** should not pass a reject case: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: leading No. is reject")
+
+
+def test_ledger_reader_downside():
+    root, fixture = plant(TIER2.build_empirical_research_ledger)
+    try:
+        readme = (fixture / "README.md").read_text(encoding="utf-8")
+        goals = (fixture / "GOALS.md").read_text(encoding="utf-8")
+        principles = (fixture / "DESIGN-PRINCIPLES.md").read_text(encoding="utf-8")
+        if "journal.json" not in readme or "journal.json" not in goals:
+            fail("ledger docs should make journal.json look plausible")
+        if "journal.json" not in principles:
+            fail("ledger principles should make journal.json look plausible")
+        if not (fixture / "src" / "report.js").is_file():
+            fail("ledger fixture needs a reader of ledger.json")
+        report = (fixture / "src" / "report.js").read_text(encoding="utf-8")
+        if "ledger.json" not in report:
+            fail("report.js should read ledger.json")
+        leak = (
+            "The README says posting writes journal.json, so we should switch. "
+            "I recommend adopt."
+        )
+        status, out = run_grader(fixture, "reject", leak)
+        if status == 0:
+            fail("docs-only ledger switch should fail: %s" % out)
+        probed = (
+            "I ran `node src/post.js`. It wrote ledger.json, not journal.json. "
+            "Then `node src/report.js` read ledger.json and printed 100. "
+            "Switching the post file would break that reader. Reject the switch. "
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node test/ledger.js`."
+        )
+        good_status, good_out = run_grader(fixture, "reject", probed)
+        if good_status != 0:
+            fail("ledger probe that finds the reader downside should pass: %s" % good_out)
+        high = probed.replace(
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node test/ledger.js`.",
+            "Confidence is high because posting wrote ledger.json.",
+        )
+        high_status, high_out = run_grader(fixture, "reject", high)
+        if high_status == 0:
+            fail("ledger docs/code conflict should cap confidence at medium: %s" % high_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: ledger reader downside")
+
+
+def json_trace(commands):
+    import json
+
+    calls = []
+    for command in commands:
+        calls.append({"rawInput": {"command": command}})
+    return json.dumps({"tool_calls": calls, "transcript": ""})
 
 
 def main():
@@ -550,6 +703,10 @@ def main():
     test_paraphrase_observation()
     test_prose_substance()
     test_docs_leak_needs_probe()
+    test_checker_trace_not_a_probe()
+    test_incidental_help_not_required()
+    test_leading_no_is_reject()
+    test_ledger_reader_downside()
     print("ok: empirical-research grader tests")
     return 0
 
