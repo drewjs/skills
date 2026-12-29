@@ -15,11 +15,7 @@ This skill is standalone. It has zero pstack dependency.
 ## Scan
 
 1. Stay read-only until the user approves a change. Do not edit files during the scan.
-2. Resolve this skill directory. A public install lives under `.agents/skills/shift-left/`. Run the bundled script by a path relative to that directory:
-
-   `scripts/scan-shift-left.sh <target>`
-
-   Do not assume the script is on `PATH`.
+2. Run `scripts/scan-shift-left.sh <target>` from this skill directory.
 3. Read every finding line and the `summary:` line. Each finding is `STATUS check-id: message`. `STATUS` is `OK` or `OPPORTUNITY`.
 4. Inspect recent git history and pull requests if they are available.
 5. Rank concrete shift-left proposals from highest leverage to lowest.

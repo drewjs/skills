@@ -190,6 +190,23 @@ def test_fenced_json_is_not_a_path():
     print("ok: checker fenced json ignored")
 
 
+def test_default_and_invariant():
+    root, fixture = plant(
+        """# Design principles
+
+- `help-must-print`: `--help` must exit 0 and print usage, serving `help-exits-zero`. `node src/index.js --help`
+- `start-default`: Default to a passing start script, serving `start-exits-zero`. `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("defaults and hard invariants should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker default and invariant")
+
+
 def test_inline_help_list():
     root, fixture = plant(
         """# Design principles
@@ -218,6 +235,7 @@ def main():
     test_bare_filename()
     test_chosen_buys_labels()
     test_fenced_json_is_not_a_path()
+    test_default_and_invariant()
     test_inline_help_list()
     print("ok: design-principles checker tests")
     return 0

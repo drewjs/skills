@@ -267,10 +267,10 @@ else
   emit WARN local-pr "missing .cursor/skills/pr/SKILL.md and .agents/skills/pr/SKILL.md"
 fi
 
-if file_exists .cursor/skills/verify/SKILL.md || file_exists .agents/skills/verify/SKILL.md; then
-  emit PASS local-verify "found a repo-local verify skill"
+if file_exists .cursor/skills/verify/SKILL.md || file_exists .agents/skills/verify/SKILL.md || file_exists .cursor/skills/repo-verify/SKILL.md || file_exists .agents/skills/repo-verify/SKILL.md; then
+  emit PASS local-verify "found a repo-local verify or repo-verify skill"
 else
-  emit WARN local-verify "missing .cursor/skills/verify/SKILL.md and .agents/skills/verify/SKILL.md"
+  emit WARN local-verify "missing a repo-local verify or repo-verify skill"
 fi
 
 printf 'summary: %s pass, %s warn, %s fail\n' "$pass_n" "$warn_n" "$fail_n"

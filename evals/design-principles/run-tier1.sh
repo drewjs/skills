@@ -106,11 +106,17 @@ $(cat "$WORKDIR/missing.err")"
 grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
 grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disable-model-invocation: true"
 grep -q 'Refuse a platitude' "$SKILL" || fail "SKILL.md does not refuse platitudes"
+grep -q 'default, or a hard invariant' "$SKILL" \
+  || fail "SKILL.md does not allow defaults and hard invariants"
+grep -q 'defaults, and hard invariants' "$SKILL" \
+  || fail "SKILL.md description does not mention defaults and hard invariants"
 grep -q 'check-principles.py' "$SKILL" || fail "SKILL.md does not mention check-principles.py"
 grep -q 'DESIGN-PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention DESIGN-PRINCIPLES.md"
 grep -q 'GOALS.md' "$SKILL" || fail "SKILL.md does not mention GOALS.md"
 grep -q 'PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention PRINCIPLES.md"
 grep -q '`<id>`: <pick> over <rejected>' "$SKILL" || fail "SKILL.md template is not a shape-only placeholder"
+grep -q '`<id>`: default to <choice>' "$SKILL" || fail "SKILL.md template is missing a default shape"
+grep -q '`<id>`: always <invariant>' "$SKILL" || fail "SKILL.md template is missing an invariant shape"
 grep -q 'Each principle must come from evidence in this repo' "$SKILL" \
   || fail "SKILL.md does not require principles from repo evidence"
 grep -q 'help-over-silence' "$SKILL" && fail "SKILL.md still contains the copied example id"

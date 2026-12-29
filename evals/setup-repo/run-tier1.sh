@@ -165,6 +165,21 @@ $pointer_out"
 printf '%s\n' "$pointer_out" | grep -q '^TODO claude-md:' && fail "pointer fixture printed TODO claude-md
 $pointer_out"
 
+REPO_VERIFY="$WORKDIR/repo-verify"
+cp -a "$HEALTHY" "$REPO_VERIFY"
+rm -rf "$REPO_VERIFY/.agents/skills/verify"
+mkdir -p "$REPO_VERIFY/.agents/skills/repo-verify"
+printf '%s\n' '# repo-verify' > "$REPO_VERIFY/.agents/skills/repo-verify/SKILL.md"
+set +e
+repo_verify_out="$("$PLAN" "$REPO_VERIFY" 2>"$WORKDIR/repo-verify.err")"
+repo_verify_status=$?
+set -e
+[ "$repo_verify_status" -eq 0 ] || fail "repo-verify fixture expected exit 0, got $repo_verify_status
+$repo_verify_out"
+printf '%s\n' "$repo_verify_out" | grep -q '^SKIP local-verify:' \
+  || fail "repo-verify fixture missing SKIP local-verify
+$repo_verify_out"
+
 grep -q '^disable-model-invocation: true$' "$SKILL" \
   || fail "SKILL.md missing disable-model-invocation: true"
 grep -q '^  internal: true$' "$SKILL" \
@@ -172,6 +187,8 @@ grep -q '^  internal: true$' "$SKILL" \
 grep -q 'setup-pstack' "$SKILL" || fail "SKILL.md does not mention setup-pstack"
 grep -q 'create-verification-skill' "$SKILL" \
   || fail "SKILL.md does not mention create-verification-skill"
+grep -q 'continue without pstack' "$SKILL" \
+  || fail "SKILL.md does not offer a no-pstack path"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
 grep -qx -- 'setup-repo' "$RESERVED" && fail "setup-repo is listed in reserved.txt"

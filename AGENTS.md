@@ -1,6 +1,6 @@
 # drewjs/skills
 
-Read `PRINCIPLES.md` for the three pillars.
+Read `PRINCIPLES.md` for the repo rules.
 `scripts/check-skills.sh` enforces those rules.
 Keep this file at or under 32 lines.
 

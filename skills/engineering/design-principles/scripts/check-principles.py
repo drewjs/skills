@@ -20,6 +20,11 @@ TRADEOFF_RE = re.compile(
 LABEL_TRADEOFF_RE = re.compile(
     r"(?i)(?:\*\*)?(?:tradeoff|chose|chosen|gave up|given up|buys|costs)(?:\*\*)?\s*:"
 )
+DEFAULT_RE = re.compile(
+    r"(?i)\b(?:default(?:s|ed)?(?:\s+to)?|always|never|must|shall|invariant|"
+    r"exits?|prints?|equals?|required)\b"
+)
+REMOTE_RE = re.compile(r"(?i)^(?:https?://|/)")
 FENCE_RE = re.compile(r"^```")
 PLATITUDE_RE = re.compile(
     r"(?i)(?:write clean code|keep it simple|follow best practices|"
@@ -73,6 +78,13 @@ def has_tradeoff(text):
     if TRADEOFF_RE.search(blob):
         return True
     return bool(LABEL_TRADEOFF_RE.search(blob))
+
+
+def has_decision(text):
+    blob = text or ""
+    if has_tradeoff(blob):
+        return True
+    return bool(DEFAULT_RE.search(blob))
 
 
 def parse_args(argv):
@@ -179,10 +191,13 @@ def resolve_repo_path(target, value):
 
 def enforcement_ok(target, check):
     value = check.strip()
+    if not value or REMOTE_RE.search(value):
+        return False
     if looks_like_check(value):
         return True
     if looks_like_path(value):
-        return resolve_repo_path(target, value) is not None
+        resolved = resolve_repo_path(target, value)
+        return resolved is not None and resolved.exists()
     return False
 
 
@@ -195,7 +210,7 @@ def looks_like_principle_item(text):
         return True
     if PRINCIPLE_RE.match(lined):
         return True
-    if has_tradeoff(blob):
+    if has_decision(blob):
         return True
     for span in SPAN_RE.findall(blob):
         value = span.strip()
@@ -253,7 +268,7 @@ def parse_blocks(lines):
         raw = "\n".join(body)
         enforcement = pick_block_enforcement(raw)
         statement = statement_from_block(title, body)
-        if not enforcement and not has_tradeoff(raw + " " + title):
+        if not enforcement and not has_decision(raw + " " + title):
             return
         principles.append(
             {
@@ -395,9 +410,9 @@ def validate(lines, target):
             errors.append("principle %s has an empty statement" % principle_id)
         elif PLATITUDE_RE.search(statement):
             errors.append("principle %s is a platitude: %s" % (principle_id, statement))
-        elif not has_tradeoff(statement) and not has_tradeoff(raw):
+        elif not has_decision(statement) and not has_decision(raw):
             errors.append(
-                "principle %s needs a tradeoff: what we pick over what" % principle_id
+                "principle %s needs a tradeoff, default, or invariant" % principle_id
             )
         copied = example_copy_error(principle_id, statement + " " + raw)
         if copied:
@@ -406,7 +421,7 @@ def validate(lines, target):
             errors.append("principle %s needs enforcement" % principle_id)
         elif not enforcement_ok(target, check):
             errors.append(
-                "principle %s needs a check, lint rule, command, or path in the repo"
+                "principle %s needs a repo-local check, lint rule, command, or path"
                 % principle_id
             )
         if known_goals:

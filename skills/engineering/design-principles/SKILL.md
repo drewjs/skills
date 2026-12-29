@@ -1,6 +1,6 @@
 ---
 name: design-principles
-description: Write or update a short DESIGN-PRINCIPLES.md of project-specific design tradeoffs with enforceable checks.
+description: Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 disable-model-invocation: true
 ---
 
@@ -14,24 +14,22 @@ Later agents read `DESIGN-PRINCIPLES.md` to decide tradeoffs. This skill only wr
 
 1. Read the repository: README, CI, package scripts, lint config, any existing `DESIGN-PRINCIPLES.md`, and `GOALS.md` if present. Leave `PRINCIPLES.md` untouched.
 2. Keep a small set of principles that are specific to this project. Each principle must come from evidence in this repo.
-3. Each principle states the tradeoff it decides: what we pick over what.
-4. Each principle points to a check, lint rule, command, or concrete path that already exists in the repo.
+3. Each principle states a tradeoff, a default, or a hard invariant.
+4. Each principle points to a check, lint rule, command, or path that already exists in the repo.
 5. If `GOALS.md` is present, cite the goal ids those principles serve. Do not write or edit `GOALS.md`.
 6. If `DESIGN-PRINCIPLES.md` already exists and still matches the repo, keep it.
-7. Refuse a platitude. Ask for the tradeoff and the check. Do not write "write clean code", "keep it simple", or similar wording with no tradeoff.
+7. Refuse a platitude. Ask for the decision and the check. Do not write "write clean code", "keep it simple", or similar wording with no decision.
 8. Keep `DESIGN-PRINCIPLES.md` at or under 32 lines. Use this shape:
 
    ```markdown
    # Design principles
 
    - `<id>`: <pick> over <rejected>, serving `<goal-id>`. `<command>`
+   - `<id>`: default to <choice>, serving `<goal-id>`. `<command>`
+   - `<id>`: always <invariant>, serving `<goal-id>`. `<command>`
    ```
 
-9. Resolve this skill directory. A public install lives under `.agents/skills/design-principles/`. Run the bundled checker by a path relative to that directory:
-
-   `scripts/check-principles.py <target>`
-
-   Do not assume the script is on `PATH`. Fix every error before finishing. Print the checker result.
+9. Run `scripts/check-principles.py <target>` from this skill directory. Fix every error before finishing.
 10. Do not write goals or research notes.
 
 When pstack is present, cite an existing `principle-*` skill by name when a project principle is the same decision. Do not recreate those skills.

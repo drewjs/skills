@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import re
 import shlex
 import shutil
@@ -1549,11 +1550,17 @@ def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths,
     }
 
 
-def strip_for_judge(text):
+def strip_for_judge(text, skill_name=None):
     text = SHA_RE.sub("[sha]", text)
     text = BRANCH_RE.sub("[branch]", text)
     text = ARM_LABEL_RE.sub("[arm]", text)
     text = AGENT_NOTE_RE.sub("", text)
+    if skill_name:
+        text = re.sub(
+            r"(?i)(?:\.agents/skills/|\.cursor/skills/|/)?%s\b" % re.escape(skill_name),
+            "[skill]",
+            text,
+        )
     return text
 
 
@@ -1582,23 +1589,40 @@ def invoke_judge(judge_cmd, payload):
     return {"winner": winner, "reason": str(raw.get("reason", ""))}
 
 
-def judge_pair(judge_cmd, with_output, without_output):
-    left_ab = {"output": strip_for_judge(with_output)}
-    right_ab = {"output": strip_for_judge(without_output)}
-    pass_ab = invoke_judge(judge_cmd, {"order": "AB", "left": left_ab, "right": right_ab})
-    pass_ba = invoke_judge(
-        judge_cmd,
-        {"order": "BA", "left": right_ab, "right": left_ab},
-    )
-    mapped_ab = {"left": "with_skill", "right": "without_skill", "tie": "tie"}[pass_ab["winner"]]
-    mapped_ba = {"left": "without_skill", "right": "with_skill", "tie": "tie"}[pass_ba["winner"]]
-    agreed = mapped_ab == mapped_ba
-    winner = mapped_ab if agreed else "tie"
+def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=None):
+    if seed is None:
+        seed = int.from_bytes(os.urandom(4), "big")
+    rng = random.Random(seed)
+    with_left_first = bool(rng.getrandbits(1))
+    with_clean = {"output": strip_for_judge(with_output, skill_name)}
+    without_clean = {"output": strip_for_judge(without_output, skill_name)}
+
+    def one_pass(with_on_left):
+        left = with_clean if with_on_left else without_clean
+        right = without_clean if with_on_left else with_clean
+        raw = invoke_judge(judge_cmd, {"left": left, "right": right})
+        if with_on_left:
+            mapped = {"left": "with_skill", "right": "without_skill", "tie": "tie"}[
+                raw["winner"]
+            ]
+        else:
+            mapped = {"left": "without_skill", "right": "with_skill", "tie": "tie"}[
+                raw["winner"]
+            ]
+        return {
+            "with_on": "left" if with_on_left else "right",
+            "winner": raw["winner"],
+            "mapped": mapped,
+            "reason": raw["reason"],
+        }
+
+    first = one_pass(with_left_first)
+    second = one_pass(not with_left_first)
+    agreed = first["mapped"] == second["mapped"]
+    winner = first["mapped"] if agreed else "tie"
     return {
-        "passes": [
-            {"order": "AB", "winner": pass_ab["winner"], "mapped": mapped_ab, "reason": pass_ab["reason"]},
-            {"order": "BA", "winner": pass_ba["winner"], "mapped": mapped_ba, "reason": pass_ba["reason"]},
-        ],
+        "seed": seed,
+        "passes": [first, second],
         "agreed": agreed,
         "winner": winner,
     }
@@ -1887,6 +1911,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
                         judge_cmd,
                         pair.get("with_skill", ""),
                         pair.get("without_skill", ""),
+                        spec.skill_name,
                     )
                     outcome["id"] = case.id
                     outcome["replicate"] = replicate
@@ -1915,8 +1940,8 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs):
             break
     print("results: %s" % out_root)
     if stopped:
-        print("ok: tier 2 evals stopped at max-runs")
-        return 0
+        print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
+        return 2
     if failed or not promotes or not all(promotes):
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1

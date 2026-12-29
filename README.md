@@ -33,9 +33,9 @@ These split on one axis: who can invoke them. **User-invoked** skills run only w
 **User-invoked**
 
 - **[create-eval](skills/engineering/create-eval/SKILL.md)**: Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
-- **[design-principles](skills/engineering/design-principles/SKILL.md)**: Write or update a short DESIGN-PRINCIPLES.md of project-specific design tradeoffs with enforceable checks.
+- **[design-principles](skills/engineering/design-principles/SKILL.md)**: Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 - **[empirical-research](skills/engineering/empirical-research/SKILL.md)**: Investigate a new ask or idea against this repository's evidence and return one short checked recommendation.
-- **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update a short GOALS.md of measurable project and subsystem goals.
+- **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update a short GOALS.md of measurable project and subsystem goals in priority order.
 - **[shift-left](skills/engineering/shift-left/SKILL.md)**: Run a structured engineering retro and propose moving late-caught bugs, manual checks, and prose rules into earlier deterministic checks.
 
 **Model-invoked**
@@ -60,7 +60,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 - `skills/experimental/`: drafts. Marked internal. Never listed here.
 - `evals/`: Tier 1 fixtures, Tier 2 specs, and the eval design notes.
 - `sources.json`: pinned upstream copies for vendored skills.
-- `PRINCIPLES.md`: the three pillars and the check that enforces each rule.
+- `PRINCIPLES.md`: the repo rules and the check that enforces each one.
 - `reserved.txt`: slash-command and skill names this repo must not reuse.
 
 ## Development

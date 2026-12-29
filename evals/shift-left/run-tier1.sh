@@ -157,6 +157,21 @@ $quoted_out"
 printf '%s\n' "$quoted_out" | grep -q '^OPPORTUNITY suppressions:' && fail "quoted fixture printed OPPORTUNITY suppressions
 $quoted_out"
 
+REPO_VERIFY="$WORKDIR/repo-verify"
+cp -a "$TIGHT" "$REPO_VERIFY"
+rm -rf "$REPO_VERIFY/.agents/skills/verify"
+mkdir -p "$REPO_VERIFY/.agents/skills/repo-verify"
+printf '%s\n' '# repo-verify' > "$REPO_VERIFY/.agents/skills/repo-verify/SKILL.md"
+set +e
+repo_verify_out="$("$SCAN" "$REPO_VERIFY" 2>"$WORKDIR/repo-verify.err")"
+repo_verify_status=$?
+set -e
+[ "$repo_verify_status" -eq 0 ] || fail "repo-verify fixture expected exit 0, got $repo_verify_status
+$repo_verify_out"
+printf '%s\n' "$repo_verify_out" | grep -q '^OK missing-verify:' \
+  || fail "repo-verify fixture missing OK missing-verify
+$repo_verify_out"
+
 grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
 grep -q 'standalone' "$SKILL" || fail "SKILL.md does not mention standalone"
 grep -q 'correct' "$SKILL" || fail "SKILL.md does not mention correct"

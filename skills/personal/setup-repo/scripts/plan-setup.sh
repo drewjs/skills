@@ -88,10 +88,10 @@ else
   emit TODO local-pr "missing .cursor/skills/pr/SKILL.md and .agents/skills/pr/SKILL.md"
 fi
 
-if file_exists .cursor/skills/verify/SKILL.md || file_exists .agents/skills/verify/SKILL.md; then
-  emit SKIP local-verify "found a repo-local verify skill"
+if file_exists .cursor/skills/verify/SKILL.md || file_exists .agents/skills/verify/SKILL.md || file_exists .cursor/skills/repo-verify/SKILL.md || file_exists .agents/skills/repo-verify/SKILL.md; then
+  emit SKIP local-verify "found a repo-local verify or repo-verify skill"
 else
-  emit TODO local-verify "missing .cursor/skills/verify/SKILL.md and .agents/skills/verify/SKILL.md"
+  emit TODO local-verify "missing a repo-local verify or repo-verify skill"
 fi
 
 stack_found=0

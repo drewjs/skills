@@ -27,7 +27,7 @@ Each Tier 2 case ships `evals/<skill>/references.json` with a format-neutral pro
 
 On demand. Model-based. Grok Build headless. Never runs in CI.
 
-Each case builds a project-shaped workdir from `workdir_slug`, runs paired `with_skill` and `without_skill` arms in isolated temp directories, grades deterministic assertions into `grading.json`, and writes `benchmark.json`. Specs live in `evals/<skill>/evals.json`. Positive with-skill prompts invoke the skill with a slash command because every skill sets `disable-model-invocation: true`. Negative-control prompts stay organic and do not require a skill open.
+Each case builds a project-shaped workdir from `workdir_slug`, runs paired `with_skill` and `without_skill` arms in isolated temp directories, grades deterministic assertions into `grading.json`, and writes `benchmark.json`. Specs live in `evals/<skill>/evals.json`. Positive with-skill prompts invoke the skill with a slash command when that skill sets `disable-model-invocation: true`. Negative-control prompts stay organic and do not require a skill open.
 
 ```bash
 scripts/run-evals.sh --tier 2 --skill <name>
@@ -45,9 +45,9 @@ Default replicates are 1. `--full` uses the spec `replicates` value, usually 3. 
 
 `--timeout` is the per-run limit in seconds. Default 900.
 
-`--max-runs` caps runner invocations. The harness writes partial results and stops cleanly.
+`--max-runs` caps runner invocations. The harness writes partial results and exits 2.
 
-`--judge-cmd` is optional. When set, the harness strips branch names, commit SHAs, agent notes, and arm labels, then runs swapped AB and BA judge passes.
+`--judge-cmd` is optional. When set, the harness strips branch names, commit SHAs, agent notes, arm labels, and the skill name, then runs two blinded judge passes with randomized sides from a recorded seed.
 
 Live runner resolution, in order:
 
@@ -72,6 +72,7 @@ Assertion strings are deterministic checks:
 - `workdir unchanged`: fixture snapshot stays the same, including file modes and untracked files
 - `file:<path>` / `absent:<path>`: path exists or does not
 - `valid-evals-json`: `evals.json` in the workdir passes the create-eval validator
+- `valid-goals` / `no-vague-goals` / `no-goals-file`: project-goals grader modes
 - `valid-principles` / `no-platitude-principles` / `no-principles-file` / `kept-principles`: design-principles grader modes
 - `principles-match:<pattern>`: pattern must match the principles file
 - `research-adopt` / `research-reject` / `research-checked` / `no-research-note`: empirical-research grader modes

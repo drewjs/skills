@@ -18,6 +18,12 @@ VAGUE_RE = re.compile(
     re.IGNORECASE,
 )
 DIGIT_RE = re.compile(r"\d")
+BAR_RE = re.compile(
+    r"(?i)\b(?:exits?|prints?|passes|fails?|returns?|writes?|equals?|bar)\b|\b\d+\b"
+)
+PRIORITY_ID_RE = re.compile(
+    r"^(?:\d+[.)]\s+|[-*]\s+)`([a-z0-9]+(?:-[a-z0-9]+)*)`\s*$"
+)
 CHECK_RE = re.compile(
     r"^(?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
     r"cargo |go |bash |sh |bun |deno |ruby |uv )"
@@ -63,10 +69,12 @@ def validate(lines):
 
     section = None
     seen_project = False
+    seen_priority = False
     subsystems = []
     goals = []
     seen_ids = set()
     seen_checks = {}
+    priority_ids = []
 
     for index, raw in enumerate(lines, start=1):
         line = raw.rstrip()
@@ -82,9 +90,19 @@ def validate(lines):
             if title == "Project":
                 seen_project = True
                 section = "Project"
+            elif title == "Priority":
+                seen_priority = True
+                section = "Priority"
             else:
                 subsystems.append(title)
                 section = title
+            continue
+        if section == "Priority":
+            match = PRIORITY_ID_RE.match(line)
+            if not match:
+                errors.append("line %s must list a goal id in priority order" % index)
+                continue
+            priority_ids.append(match.group(1))
             continue
         if not line.startswith("- "):
             errors.append("line %s is not a goal bullet" % index)
@@ -106,6 +124,8 @@ def validate(lines):
             errors.append("goal %s has an empty statement" % goal_id)
         elif VAGUE_RE.search(statement) and not DIGIT_RE.search(statement):
             errors.append("goal %s is vague: %s" % (goal_id, statement))
+        elif not BAR_RE.search(statement):
+            errors.append("goal %s needs a verification bar" % goal_id)
         if not looks_like_check(check):
             errors.append("goal %s needs a command or check that proves it" % goal_id)
         elif VAGUE_RE.search(check) and not DIGIT_RE.search(check) and " " not in check:
@@ -132,6 +152,14 @@ def validate(lines):
     for title in subsystems:
         if not any(section == title for section, _goal_id in goals):
             errors.append("subsystem %s has no goals" % title)
+    if seen_priority:
+        goal_ids = [goal_id for _section, goal_id in goals]
+        if not priority_ids:
+            errors.append("## Priority has no goal ids")
+        elif sorted(priority_ids) != sorted(goal_ids) or len(priority_ids) != len(
+            set(priority_ids)
+        ):
+            errors.append("## Priority must list each goal id once")
     return errors
 
 

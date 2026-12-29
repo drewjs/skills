@@ -1,4 +1,4 @@
 # Design principles
 
-- `help-exits`: `--help` exits 0 and prints usage. `node src/index.js --help`
-- `start-exits`: `npm start` exits 0. `npm start`
+- `help-text`: Prefer a short help message. `node src/index.js --help`
+- `start-path`: Prefer the start script. `npm start`
