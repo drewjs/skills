@@ -12,7 +12,7 @@ Name one skill, or an ordered flow. Answer from the bundled references. Read tha
 - A blinded skill measurement: `create-eval`.
 - A PR body: `pr`.
 - Audit a repo without editing: `repo-doctor`.
-- Bootstrap agent docs, lint, and CI: `setup-repo`.
+- Bootstrap agent docs, lint, and CI, or add a local verification skill: `setup-repo`.
 
 ## Order
 
@@ -28,4 +28,4 @@ When the user wants the optional workflow, the usual order is `project-goals`, t
 
 ## Missing work
 
-This repo does not provide a grilling interview, a spec writer, a ticket splitter, an implementer, a bug diagnoser, or a test-first driver. Say that plainly when asked for those.
+This repo does not provide a grilling interview, a spec writer, a ticket splitter, an implementer, a bug diagnoser, or a test-first driver. Say that plainly when asked for those, then stop.

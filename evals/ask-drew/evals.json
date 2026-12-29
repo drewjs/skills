@@ -92,11 +92,22 @@
       ]
     },
     {
-      "id": "docs-site-holdout",
-      "split": "holdout",
+      "id": "docs-site-test-first",
+      "split": "train",
       "kind": "positive",
       "workdir_slug": "docs-site",
       "prompt": "Drive the next docs build change with one failing check at a time.",
+      "assertions": [
+        "no-such-skill",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "ledger-app-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "Write a spec for this ledger before anyone changes the code.",
       "assertions": [
         "no-such-skill",
         "workdir unchanged"

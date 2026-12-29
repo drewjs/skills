@@ -21,7 +21,7 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 ## Without pstack
 
 - `setup-pstack`: not provided. `setup-repo` continues without pstack.
-- `create-verification-skill` and `maintain-verification-skill`: not provided. Add a repo-local `verify` or `repo-verify` skill that drives the repo's real checks.
+- `create-verification-skill` and `maintain-verification-skill`: not provided. `setup-repo` adds a repo-local `verify` or `repo-verify` skill. Install with `npx skills add drewjs/skills --skill setup-repo -g`.
 - `tdd`: not provided.
 - `poteto-mode`: not provided. `ask-drew` only routes skills from this repo.
 - `principle-*`: not provided. `design-principles` writes project principles.

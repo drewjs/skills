@@ -26,7 +26,7 @@ A problem is caught late. `shift-left` proposes an earlier check. The user appro
 
 ## Proof before review
 
-Guidance: prove the work with a repo-local verification skill that drives the real product. Then use `pr` to write the PR body with that evidence. This repo's `repo-verify` skill is one such local skill. `setup-repo` can add a local `verify` or `repo-verify` skill when one is missing.
+Guidance: prove the work with a repo-local verification skill that drives the real product. Then use `pr` to write the PR body with that evidence. This repo's `repo-verify` skill is one such local skill. When one is missing, `setup-repo` adds a local `verify` or `repo-verify` skill. Install with `npx skills add drewjs/skills --skill setup-repo -g`.
 
 ## Measuring a skill
 
