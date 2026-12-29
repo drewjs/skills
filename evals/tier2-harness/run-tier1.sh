@@ -74,8 +74,8 @@ $dry_out"
 grep -q 'arm: without_skill' <<<"$dry_out" \
   || fail "dry-run missing without_skill arm
 $dry_out"
-grep -q 'cwd: .*/notes-api\.[^/]*/notes-api' <<<"$dry_out" \
-  || fail "dry-run workdir is not derived from workdir_slug notes-api
+grep -q 'cwd: .*/blank-app\.[^/]*/blank-app' <<<"$dry_out" \
+  || fail "dry-run workdir is not derived from workdir_slug blank-app
 $dry_out"
 if grep -E 'cwd: .*(eval|test|judge|experiment|rubric|score|compare|benchmark|candidate|arena)' <<<"$dry_out"; then
   fail "dry-run workdir path leaked a forbidden word
@@ -84,7 +84,7 @@ fi
 
 set +e
 quick_out="$(
-  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --quick \
+  python3 "$ROOT/scripts/run-tier2.py" --skill setup-repo --quick \
     --runner-cmd "$AB_MOCK" --judge-cmd "$JUDGE_MOCK" 2>&1
 )"
 quick_status=$?
@@ -95,10 +95,10 @@ printf '%s\n' "$quick_out" | grep -q 'ok: tier 2 evals passed' \
   || fail "quick mock A/B run missing success line
 $quick_out"
 quick_results="$(printf '%s\n' "$quick_out" | awk '/^results: / { path=$2 } END { print path }')"
-[ -f "$quick_results/repo-doctor/benchmark.json" ] || fail "quick run missing benchmark.json"
-[ -f "$quick_results/repo-doctor/grading.json" ] || fail "quick run missing grading.json"
+[ -f "$quick_results/setup-repo/benchmark.json" ] || fail "quick run missing benchmark.json"
+[ -f "$quick_results/setup-repo/grading.json" ] || fail "quick run missing grading.json"
 
-python3 - "$quick_results/repo-doctor/benchmark.json" "$quick_results/repo-doctor/grading.json" <<'PY' \
+python3 - "$quick_results/setup-repo/benchmark.json" "$quick_results/setup-repo/grading.json" <<'PY' \
   || fail "quick benchmark.json or grading.json failed checks"
 import json
 import sys
@@ -143,7 +143,7 @@ PY
 
 set +e
 full_out="$(
-  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --full \
+  python3 "$ROOT/scripts/run-tier2.py" --skill setup-repo --full \
     --runner-cmd "$AB_MOCK" 2>&1
 )"
 full_status=$?
@@ -151,7 +151,7 @@ set -e
 [ "$full_status" -eq 0 ] || fail "k=3 mock A/B run should exit 0
 $full_out"
 full_results="$(printf '%s\n' "$full_out" | awk '/^results: / { path=$2 } END { print path }')"
-python3 - "$full_results/repo-doctor/benchmark.json" "$full_results/repo-doctor/grading.json" <<'PY' \
+python3 - "$full_results/setup-repo/benchmark.json" "$full_results/setup-repo/grading.json" <<'PY' \
   || fail "k=3 benchmark.json failed checks"
 import json
 import sys
@@ -169,7 +169,7 @@ PY
 
 set +e
 mutate_out="$(
-  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --quick \
+  python3 "$ROOT/scripts/run-tier2.py" --skill setup-repo --quick \
     --runner-cmd "$MUTATE_MOCK" 2>&1
 )"
 mutate_status=$?
@@ -180,7 +180,7 @@ printf '%s\n' "$mutate_out" | grep -q 'ok: tier 2 evals passed' \
   && fail "mutating mock printed the success line
 $mutate_out"
 mutate_results="$(printf '%s\n' "$mutate_out" | awk '/^results: / { path=$2 } END { print path }')"
-python3 - "$mutate_results/repo-doctor/grading.json" <<'PY' \
+python3 - "$mutate_results/setup-repo/grading.json" <<'PY' \
   || fail "mutating mock did not fail workdir unchanged"
 import json
 import sys
@@ -196,14 +196,14 @@ print("ok: mutate grading")
 PY
 
 BAD_EVALS="$WORKDIR/evals"
-mkdir -p "$BAD_EVALS/repo-doctor"
-python3 - "$ROOT/evals/create-eval/fixtures/underscore-slug.json" "$BAD_EVALS/repo-doctor/evals.json" <<'PY'
+mkdir -p "$BAD_EVALS/setup-repo"
+python3 - "$ROOT/evals/create-eval/fixtures/underscore-slug.json" "$BAD_EVALS/setup-repo/evals.json" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 raw = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-raw["skill_name"] = "repo-doctor"
+raw["skill_name"] = "setup-repo"
 Path(sys.argv[2]).write_text(json.dumps(raw), encoding="utf-8")
 PY
 INVOKE_LOG="$WORKDIR/invoked.log"
@@ -211,7 +211,7 @@ INVOKE_LOG="$WORKDIR/invoked.log"
 set +e
 bad_out="$(
   EVAL_INVOKE_LOG="$INVOKE_LOG" python3 "$ROOT/scripts/run-tier2.py" \
-    --skill repo-doctor --evals-dir "$BAD_EVALS" --runner-cmd "$LOG_MOCK" 2>&1
+    --skill setup-repo --evals-dir "$BAD_EVALS" --runner-cmd "$LOG_MOCK" 2>&1
 )"
 bad_status=$?
 set -e
@@ -226,7 +226,7 @@ $bad_out"
 
 set +e
 max_out="$(
-  python3 "$ROOT/scripts/run-tier2.py" --skill repo-doctor --quick --max-runs 1 \
+  python3 "$ROOT/scripts/run-tier2.py" --skill setup-repo --quick --max-runs 1 \
     --runner-cmd "$ROOT/evals/tier2-harness/mock-fail.sh" 2>&1
 )"
 max_status=$?

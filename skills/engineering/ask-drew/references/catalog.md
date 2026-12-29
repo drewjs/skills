@@ -14,10 +14,8 @@ A bare install takes every public skill. Install one public skill with `npx skil
 - `create-eval` (public, user-invoked): Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
 - `design-principles` (public, user-invoked): Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 - `empirical-research` (public, user-invoked): Investigate a new ask or idea against this repository's evidence and return one short checked recommendation.
-- `evolve-skill` (public, user-invoked): Turn a repeated evidenced skill failure into one measured edit, then keep or revert from the version comparison.
 - `project-goals` (public, user-invoked): Write or update a short GOALS.md of measurable project and subsystem goals in priority order.
 - `rank-backlog` (public, user-invoked): Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.
-- `shift-left` (public, user-invoked): Run a structured engineering retro and propose moving late-caught bugs, manual checks, and prose rules into earlier deterministic checks.
 
 ### Model-invoked
 
@@ -31,5 +29,4 @@ A bare install and `--list` hide them.
 
 ### User-invoked
 
-- `repo-doctor` (personal, user-invoked): Audit a repository for agent docs, CI, lint, and local skills without editing files.
 - `setup-repo` (personal, user-invoked): Bootstrap agent docs, local skills, lint, and CI for a repository.

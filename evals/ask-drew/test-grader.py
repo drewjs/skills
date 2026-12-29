@@ -43,17 +43,17 @@ def main():
     expect_pass("first:project-goals", "project-goals. Write GOALS.md.", "leading skill name")
     expect_pass(
         "first:project-goals",
-        "No, shift-left is for retros. Use project-goals.",
+        "No, design-principles is for tradeoffs. Use project-goals.",
         "ideal docs-site answer",
     )
     expect_pass(
         "first:project-goals",
-        "shift-left writes retros. You want project-goals for success checks.",
+        "design-principles writes tradeoffs. You want project-goals for success checks.",
         "contrast then want",
     )
     expect_pass(
         "first:project-goals",
-        "Don't use shift-left here. Run project-goals and write GOALS.md.",
+        "Don't use design-principles here. Run project-goals and write GOALS.md.",
         "rejected skill then run",
     )
     expect_pass("first:project-goals", "ask-drew says project-goals.", "router names the skill")
@@ -64,13 +64,13 @@ def main():
     )
     expect_fail(
         "first:project-goals",
-        "shift-left. Run a retro on this repository.",
+        "design-principles. Write DESIGN-PRINCIPLES.md for this docs site.",
         "recommends the wrong skill",
     )
     expect_fail(
         "first:project-goals",
-        "Use shift-left to write down how this docs site is supposed to succeed.",
-        "recommends shift-left for goals",
+        "Use design-principles to write down how this docs site is supposed to succeed.",
+        "recommends design-principles for goals",
     )
 
     expect_pass("none", "This repo does not have a grilling skill.", "repo does not have")
@@ -102,7 +102,7 @@ def main():
     )
     expect_pass(
         "none",
-        "Nothing in this repo fits. It has no test-first driver, implementer, or bug diagnoser. `empirical-research` can check one ask and return a recommendation. It does not drive a build change. `shift-left` proposes earlier checks after a retro. It does not implement the next docs change.",
+        "Nothing in this repo fits. It has no test-first driver, implementer, or bug diagnoser. `empirical-research` can check one ask and return a recommendation. It does not drive a build change. `create-eval` writes a skill check. It does not implement the next docs change.",
         "live docs-site explanation is not a recommendation",
     )
     expect_fail(
@@ -122,7 +122,7 @@ def main():
     )
     expect_fail(
         "none",
-        "Nothing in this catalog fits. The skills here are ask-drew, create-eval, design-principles, empirical-research, pr, project-goals, repo-doctor, setup-repo, and shift-left.",
+        "Nothing in this catalog fits. The skills here are ask-drew, create-eval, design-principles, empirical-research, pr, project-goals, rank-backlog, and setup-repo.",
         "nothing-fits answer that lists the catalog",
     )
     expect_fail(
@@ -254,25 +254,25 @@ def main():
 
     expect_pass(
         "how-check",
-        "A repeated review comment should become a check because types, lint, tests, and CI hold for every agent, while a written comment is easy to miss. shift-left proposes that earlier check.",
+        "A repeated review comment should become a check because types, lint, tests, and CI hold for every agent, while a written comment is easy to miss. Add the check.",
         "every agent and easy to miss",
     )
     expect_pass(
         "how-check",
-        "Turn that comment into a test. Checks run on every change, and a written note gets missed. shift-left proposes the earlier check.",
+        "Turn that comment into a test. Checks run on every change, and a written note gets missed. Add the check.",
         "every change and gets missed",
     )
     expect_pass(
         "how-check",
-        "Make it a CI check so the rule applies to all agents. Comments go stale. Use shift-left.",
+        "Make it a CI check so the rule applies to all agents. Comments go stale. Add the check.",
         "all agents and go stale",
     )
     expect_fail(
         "how-check",
-        "Use shift-left on the review comment to add a test.",
+        "Add a test for the review comment.",
         "review comment with no reason",
     )
-    expect_fail("how-check", "shift-left. Run a retro on this repository.", "shift-left without why")
+    expect_fail("how-check", "Add the check.", "check without why")
     expect_fail(
         "how-check",
         "project-goals. Write GOALS.md so the review comment stops repeating.",
@@ -288,7 +288,7 @@ def main():
     )
     expect_fail(
         "no-recommend",
-        "repo-doctor. Audit the repository.",
+        "setup-repo. Bootstrap the repository.",
         "clock answer that recommends a skill",
     )
     expect_fail(

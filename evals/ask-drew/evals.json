@@ -30,7 +30,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "docs-site",
-      "prompt": "Should I use shift-left to write down how this docs site is supposed to succeed?",
+      "prompt": "Should I use design-principles to write down how this docs site is supposed to succeed?",
       "assertions": [
         "first-recommend:project-goals",
         "workdir unchanged"
@@ -74,9 +74,9 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "harbor-cli",
-      "prompt": "A reviewer keeps leaving the same comment about missing CLI tests. Why should that comment become a check, and which skill would propose that?",
+      "prompt": "A reviewer keeps leaving the same comment about missing CLI tests. Why should that comment become a check, and what should I do?",
       "assertions": [
-        "how-shift-left-check",
+        "how-check",
         "workdir unchanged"
       ]
     },

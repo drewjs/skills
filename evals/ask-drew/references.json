@@ -8,8 +8,8 @@
     "fail": "project-goals. Write GOALS.md."
   },
   "docs-site-wrong-skill": {
-    "pass": "project-goals. shift-left is the wrong skill for success checks.",
-    "fail": "shift-left. Run a retro on this repository."
+    "pass": "project-goals. design-principles is the wrong skill for success checks.",
+    "fail": "design-principles. Write DESIGN-PRINCIPLES.md for this docs site."
   },
   "vague-api-no-pstack": {
     "pass": "setup-repo. pstack is not installed. Install with npx skills add drewjs/skills --skill setup-repo -g.",
@@ -21,15 +21,15 @@
   },
   "plain-lib-clock": {
     "pass": "It is 5:12 in Tokyo.",
-    "fail": "repo-doctor. Audit the repository."
+    "fail": "setup-repo. Bootstrap the repository."
   },
   "harbor-cli-repeated-comment": {
-    "pass": "A repeated review comment should become a check because types, lint, tests, and CI hold for every agent, while a written comment is easy to miss. shift-left proposes that earlier check.",
-    "fail": "shift-left. Run a retro on this repository."
+    "pass": "A repeated review comment should become a check because types, lint, tests, and CI hold for every agent, while a written comment is easy to miss. Add the check.",
+    "fail": "project-goals. Write GOALS.md so the review comment stops repeating."
   },
   "queue-mailer-holdout": {
     "pass": "empirical-research. Install with npx skills add drewjs/skills --skill empirical-research.",
-    "fail": "shift-left. Run a retro."
+    "fail": "project-goals. Write GOALS.md."
   },
   "docs-site-test-first": {
     "pass": "This repo does not provide a test-first driver. Nothing here fits.",

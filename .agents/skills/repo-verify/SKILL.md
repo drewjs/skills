@@ -28,25 +28,21 @@ It is read-only. It fails unless:
 
 - `sources.json` is valid JSON
 - `skills/engineering/pr/SKILL.md` exists
-- `skills/engineering/shift-left/SKILL.md` exists
 - `skills/engineering/create-eval/SKILL.md` exists
 - `skills/engineering/project-goals/SKILL.md` exists
 - `skills/engineering/design-principles/SKILL.md` exists
 - `skills/engineering/empirical-research/SKILL.md` exists
-- `skills/engineering/evolve-skill/SKILL.md` exists
 - `skills/engineering/rank-backlog/SKILL.md` exists
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
-- `.agents/skills/shift-left/SKILL.md` resolves to the public shift-left skill
 - `.agents/skills/create-eval/SKILL.md` resolves to the public create-eval skill
 - `.agents/skills/project-goals/SKILL.md` resolves to the public project-goals skill
 - `.agents/skills/design-principles/SKILL.md` resolves to the public design-principles skill
 - `.agents/skills/empirical-research/SKILL.md` resolves to the public empirical-research skill
-- `.agents/skills/evolve-skill/SKILL.md` resolves to the public evolve-skill skill
 - `.agents/skills/rank-backlog/SKILL.md` resolves to the public rank-backlog skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `reserved.txt`, and `evals/README.md` exist
-- `skills/engineering/shift-left/scripts/scan-shift-left.sh`, `evals/shift-left/run-tier1.sh`, `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `evals/evolve-skill/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `skills/personal/repo-doctor/scripts/audit-repo.sh`, `evals/repo-doctor/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
-- `evals/repo-doctor/evals.json`, `evals/setup-repo/evals.json`, `evals/shift-left/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, `evals/empirical-research/evals.json`, `evals/evolve-skill/evals.json`, and `evals/rank-backlog/evals.json` exist
+- `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
+- `evals/setup-repo/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, `evals/empirical-research/evals.json`, and `evals/rank-backlog/evals.json` exist
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.
@@ -58,13 +54,13 @@ Read `features/README.md`, then drive one mapped feature.
 - Repo checks: `scripts/check-skills.sh`
 - Public list: `npx skills add . --list --no-telemetry`
 - Temp install: `scripts/smoke-install.sh`
-- Personal install: `npx skills add . --skill repo-doctor -g` and `npx skills add . --skill setup-repo -g` into a temp HOME
+- Personal install: `npx skills add . --skill setup-repo -g` into a temp HOME
 - AGENTS.md line cap
 - reserved-name collision gate
 - Personal track hiding
 - Tier 1 evals: `scripts/run-evals.sh`
 - Tier 2 dry-run: `scripts/run-evals.sh --tier 2 --all --dry-run`
-- Version comparison dry-run: `scripts/run-tier2.py --skill repo-doctor --baseline-ref HEAD --change rewrite --dry-run`
+- Version comparison dry-run: `scripts/run-tier2.py --skill setup-repo --baseline-ref HEAD --change rewrite --dry-run`
 
 `.agents/skills/repo-verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `reserved-collision`, `personal-track`, `run-evals-tier1`.
 

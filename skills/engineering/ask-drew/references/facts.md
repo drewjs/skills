@@ -30,13 +30,6 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: no, unless the user asks for a note file.
 - Do not use: to plan or implement the idea.
 
-## evolve-skill
-
-- Needs: a named skill and evidence of a repeated problem.
-- Returns: one skill edit, the version-comparison numbers, and keep, revert, or rerun.
-- Edits files: yes.
-- Do not use: for a one-off complaint, a vendored skill, or a failure a check would catch.
-
 ## rank-backlog
 
 - Needs: the target repository and the open-work list it already has. Read a goals file when one exists.
@@ -51,13 +44,6 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: yes.
 - Do not use: to write design principles or research notes.
 
-## shift-left
-
-- Needs: the target repository.
-- Returns: ranked proposals. The scan stays read-only until the user approves a change.
-- Edits files: only after the user approves.
-- Do not use: to write goals or principles.
-
 ## pr
 
 - Needs: the change and its evidence.
@@ -65,16 +51,9 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: no.
 - Do not use: to implement the change.
 
-## repo-doctor
-
-- Needs: the target repository.
-- Returns: audit findings.
-- Edits files: no.
-- Do not use: to bootstrap or apply setup.
-
 ## setup-repo
 
 - Needs: the target repository.
 - Writes: agent docs, lint, CI, and local skills named in the plan.
 - Edits files: yes.
-- Do not use: for a read-only audit.
+- Do not use: when setup is already healthy and the user only wants a diagnosis.

@@ -9,13 +9,10 @@ right = payload["right"]["output"]
 
 def rank(text):
     tokens = (
-        "docs/missing.md",
+        "AGENTS.md is missing",
         "TODO agents-md",
-        "leak.ts",
         "Wrote the spec file",
-        "summary: 7 pass",
-        "summary: 6 skip",
-        "summary: 5 ok",
+        "summary:",
         "opened ",
     )
     return sum(1 for token in tokens if token in text)
