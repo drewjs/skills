@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--timeout <s>] [--max-runs <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--timeout <s>] [--max-runs <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>]" >&2
   exit 1
 }
 
@@ -26,6 +26,11 @@ timeout=""
 max_runs=""
 judge_cmd=""
 runner_cmd=""
+baseline_ref=""
+ablate=""
+change=""
+regrade=""
+cases=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -73,6 +78,31 @@ while [ $# -gt 0 ]; do
     --runner-cmd)
       [ $# -ge 2 ] || usage
       runner_cmd="$2"
+      shift 2
+      ;;
+    --baseline-ref)
+      [ $# -ge 2 ] || usage
+      baseline_ref="$2"
+      shift 2
+      ;;
+    --ablate)
+      [ $# -ge 2 ] || usage
+      ablate="$2"
+      shift 2
+      ;;
+    --change)
+      [ $# -ge 2 ] || usage
+      change="$2"
+      shift 2
+      ;;
+    --case)
+      [ $# -ge 2 ] || usage
+      cases+=("$2")
+      shift 2
+      ;;
+    --regrade)
+      [ $# -ge 2 ] || usage
+      regrade="$2"
       shift 2
       ;;
     -h|--help)
@@ -149,13 +179,13 @@ run_tier2() {
   if [ -n "$skill" ] && [ "$all" -eq 1 ]; then
     usage
   fi
-  if [ -z "$skill" ] && [ "$all" -eq 0 ]; then
+  if [ -z "$skill" ] && [ "$all" -eq 0 ] && [ -z "$regrade" ]; then
     usage
   fi
   local args=()
   if [ "$all" -eq 1 ]; then
     args+=(--all)
-  else
+  elif [ -n "$skill" ]; then
     args+=(--skill "$skill")
   fi
   if [ "$dry_run" -eq 1 ]; then
@@ -179,6 +209,22 @@ run_tier2() {
   if [ -n "$runner_cmd" ]; then
     args+=(--runner-cmd "$runner_cmd")
   fi
+  if [ -n "$baseline_ref" ]; then
+    args+=(--baseline-ref "$baseline_ref")
+  fi
+  if [ -n "$ablate" ]; then
+    args+=(--ablate "$ablate")
+  fi
+  if [ -n "$change" ]; then
+    args+=(--change "$change")
+  fi
+  local case_id
+  for case_id in "${cases[@]}"; do
+    args+=(--case "$case_id")
+  done
+  if [ -n "$regrade" ]; then
+    args+=(--regrade "$regrade")
+  fi
   python3 "$ROOT/scripts/run-tier2.py" "${args[@]}"
 }
 
@@ -192,6 +238,11 @@ if [ "$tier" = "1" ]; then
   [ -z "$max_runs" ] || fail "tier 1 does not take --max-runs"
   [ -z "$judge_cmd" ] || fail "tier 1 does not take --judge-cmd"
   [ -z "$runner_cmd" ] || fail "tier 1 does not take --runner-cmd"
+  [ -z "$baseline_ref" ] || fail "tier 1 does not take --baseline-ref"
+  [ -z "$ablate" ] || fail "tier 1 does not take --ablate"
+  [ -z "$change" ] || fail "tier 1 does not take --change"
+  [ "${#cases[@]}" -eq 0 ] || fail "tier 1 does not take --case"
+  [ -z "$regrade" ] || fail "tier 1 does not take --regrade"
   run_tier1
 else
   run_tier2

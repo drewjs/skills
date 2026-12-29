@@ -34,3 +34,4 @@ Preconditions:
 
 - Live Tier 2 needs `--tier 2 --skill <name>` or `--all` and a configured Grok CLI. Do not run a live Tier 2 model call as part of this feature.
 - The Tier 1 harness already runs `--tier 2 --all --dry-run` and the mock runner cases.
+- Version comparison uses `scripts/run-tier2.py --baseline-ref` or `--ablate` with `--change`. Default remains with-skill against without-skill. Do not run a live model call for that comparison in this feature.

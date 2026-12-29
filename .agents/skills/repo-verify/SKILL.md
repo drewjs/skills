@@ -60,6 +60,7 @@ Read `features/README.md`, then drive one mapped feature.
 - Personal track hiding
 - Tier 1 evals: `scripts/run-evals.sh`
 - Tier 2 dry-run: `scripts/run-evals.sh --tier 2 --all --dry-run`
+- Version comparison dry-run: `scripts/run-tier2.py --skill repo-doctor --baseline-ref HEAD --change rewrite --dry-run`
 
 `.agents/skills/repo-verify/helpers/drive.sh <feature>` runs one feature and writes evidence. Feature ids: `check-skills`, `list-public-skills`, `install-public-skills`, `install-personal-skill`, `agents-line-cap`, `reserved-collision`, `personal-track`, `run-evals-tier1`.
 
