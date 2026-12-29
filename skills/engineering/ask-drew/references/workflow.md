@@ -22,7 +22,9 @@ Guidance: types, lint, tests, and CI hold for every agent. Written rules are eas
 
 ## Improvement loop
 
-A problem is caught late. `shift-left` proposes an earlier check. The user approves it. After the check exists, delete the matching prose rule.
+A problem is caught late. Add an earlier check. After the check exists, delete the matching prose rule.
+
+When the same mistake keeps happening and a check would catch it: if pstack is installed, use `correct`. Otherwise add the check.
 
 ## Proof before review
 
@@ -38,7 +40,7 @@ Use `create-eval` when the user wants a blinded measurement of one skill. A skil
 
 ## Evolving a skill
 
-Use `evolve-skill` when the same skill failure shows up more than once and the user wants one measured edit. Quote the evidence. If a check would catch the failure, use `shift-left` instead. Keep on keep. Revert on reject. On no measurable difference, revert an addition or rewrite; a removal may stay. On inconclusive, rerun the named runs and never keep or revert. k=1 is a smoke check, not proof. When pstack is installed, `reflect` mines this conversation for skill edits and waits for approval, and `correct` makes a repeated mistake impossible with a check.
+When the same skill failure shows up more than once: if pstack is installed, use `reflect` to mine this conversation for skill edits and wait for approval. Then use `create-eval` to measure the edit. Keep on keep. Revert on reject. On no measurable difference, revert an addition or rewrite; a removal may stay. On inconclusive, rerun the named runs and never keep or revert. k=1 is a smoke check, not proof.
 
 ## Common misuse
 

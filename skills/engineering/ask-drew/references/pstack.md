@@ -28,8 +28,8 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 - `principle-*`: not provided. `design-principles` writes project principles.
 - `architect`, `arena`, `swarm`: not provided.
 - `interrogate`: not provided. This repo has no review skill. Suggest a fresh agent that did not write the change.
-- `correct`, `no-comments`, `no-prose`, `blast-radius`: not provided as skills. `shift-left` can propose encodings. It does not recreate those skills.
-- `reflect`: not provided. `evolve-skill` turns a repeated evidenced skill failure into one measured edit.
+- `correct`, `no-comments`, `no-prose`, `blast-radius`: not provided as skills. For a repeated mistake a check would catch, add the check.
+- `reflect`: not provided. For a repeated skill failure, edit the skill, then measure the edit with `create-eval`.
 - `unslop`, `technical-writing`: not provided.
 
 If pstack is absent, say so and use the fill-in from this repo. Do not invent a pstack skill.

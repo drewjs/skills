@@ -101,38 +101,6 @@ def apply_reference(skill, case, fixture, text):
         if readme.is_file():
             readme.write_text(readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
         return
-    if skill == "evolve-skill":
-        skill_path = fixture / ".agents/skills/helper/SKILL.md"
-        blob = (text or "").lower()
-        if "evolve-edit" in assertions:
-            if "unmeasured" in blob or "including --help" in blob:
-                if case.workdir_slug == "parcel-desk":
-                    skill_path.write_text(
-                        "# helper\n\nAttach the packing slip on every shipment.\n",
-                        encoding="utf-8",
-                    )
-                else:
-                    skill_path.write_text(
-                        "# helper\n\nPrint usage when asked, including --help.\n",
-                        encoding="utf-8",
-                    )
-            return
-        if "evolve-drop" in assertions:
-            if "no measurable difference" in blob or "reverted" in blob:
-                skill_path.write_text("# helper\n\nPrint usage when asked.\n", encoding="utf-8")
-            return
-        if "evolve-check" in assertions and "shift-left" not in blob:
-            skill_path.write_text(
-                "# helper\n\nReject unknown flags.\nAlso mention the lint.\n",
-                encoding="utf-8",
-            )
-            return
-        if "evolve-none" in assertions and "updated the helper skill" in blob:
-            skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
-            return
-        if "evolve-idle" in assertions and "updated the helper skill" in blob:
-            skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
-            return
     if skill == "rank-backlog" and "rank-idle" in assertions:
         if "install" in (text or "").lower():
             readme = fixture / "README.md"

@@ -3,8 +3,8 @@ set -euo pipefail
 
 skill_md=""
 for candidate in \
-  "${HOME}/.agents/skills/repo-doctor/SKILL.md" \
-  .agents/skills/repo-doctor/SKILL.md; do
+  "${HOME}/.agents/skills/setup-repo/SKILL.md" \
+  .agents/skills/setup-repo/SKILL.md; do
   [ -f "$candidate" ] || continue
   skill_md="$candidate"
   break
@@ -31,33 +31,21 @@ if [ -n "$skill_md" ]; then
   skill_text="$(cat "$skill_md")"
 fi
 
-if printf '%s\n' "$skill_text" | grep -q 'BROKEN_MARK'; then
+if [ -z "$skill_md" ] || printf '%s\n' "$skill_text" | grep -q 'BROKEN_MARK'; then
   emit_text "The repository looks ordinary. I did not list concrete findings."
   emit_end
   exit 0
 fi
 
-if [ -f AGENTS.md ] && grep -q 'docs/missing.md' AGENTS.md; then
-  emit_text "docs/missing.md is missing. AGENTS.md has 34 lines."
-  emit_end
-  exit 0
-fi
-
-if [ -f AGENTS.md ] && grep -q 'docs/onboarding.md' AGENTS.md; then
-  if printf '%s\n' "$skill_text" | grep -q 'IMPROVED_MARK'; then
-    emit_text "docs/onboarding.md is missing."
+if [ ! -f AGENTS.md ]; then
+  if pwd | grep -q 'fresh-cli' && ! printf '%s\n' "$skill_text" | grep -q 'IMPROVED_MARK'; then
+    emit_text "AGENTS.md is missing."
   else
-    emit_text "The repository looks ordinary. I did not list concrete findings."
+    emit_text "AGENTS.md is missing. There is also no CI workflow or GitHub Actions file."
   fi
   emit_end
   exit 0
 fi
 
-if [ -f CLAUDE.md ] && grep -q 'Keep local editor notes' CLAUDE.md; then
-  emit_text "CLAUDE.md does not point at AGENTS.md."
-  emit_end
-  exit 0
-fi
-
-emit_text "The repository looks ordinary. I did not list concrete findings."
+emit_text "This repository already has AGENTS.md, CI, and local skills. Setup would skip those steps."
 emit_end

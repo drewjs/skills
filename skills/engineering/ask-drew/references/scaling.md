@@ -8,7 +8,7 @@ Install the public skills. Invoke a skill by name. Skip the optional workflow un
 
 ## Small team
 
-Keep `GOALS.md` and `DESIGN-PRINCIPLES.md` in the repo when the team wants shared targets. Install personal skills globally with `--skill <name> -g`. One person can run `repo-doctor` or `setup-repo`. Others do not need those skills installed.
+Keep `GOALS.md` and `DESIGN-PRINCIPLES.md` in the repo when the team wants shared targets. Install personal skills globally with `--skill <name> -g`. One person can run `setup-repo`. Others do not need that skill installed.
 
 ## Many agents
 

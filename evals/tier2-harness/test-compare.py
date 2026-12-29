@@ -16,7 +16,7 @@ CLI = ROOT / "scripts" / "run-tier2.py"
 MOCK = ROOT / "evals" / "tier2-harness" / "mock-compare.sh"
 JUDGE = ROOT / "evals" / "tier2-harness" / "mock-judge-log.sh"
 AB_MOCK = ROOT / "evals" / "tier2-harness" / "mock-ab.sh"
-SKILL = ROOT / "skills" / "personal" / "repo-doctor" / "SKILL.md"
+SKILL = ROOT / "skills" / "personal" / "setup-repo" / "SKILL.md"
 CLONE_TMP = None
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "eval",
@@ -62,7 +62,7 @@ def bind_clone():
     MOCK = ROOT / "evals" / "tier2-harness" / "mock-compare.sh"
     JUDGE = ROOT / "evals" / "tier2-harness" / "mock-judge-log.sh"
     AB_MOCK = ROOT / "evals" / "tier2-harness" / "mock-ab.sh"
-    SKILL = ROOT / "skills" / "personal" / "repo-doctor" / "SKILL.md"
+    SKILL = ROOT / "skills" / "personal" / "setup-repo" / "SKILL.md"
 
 
 def run_cli(args, env=None):
@@ -94,8 +94,8 @@ def results_dir(stdout):
 
 def skill_dir_from(stdout):
     path = Path(results_dir(stdout))
-    if (path / "repo-doctor").is_dir():
-        return path / "repo-doctor"
+    if (path / "setup-repo").is_dir():
+        return path / "setup-repo"
     return path
 
 
@@ -105,7 +105,7 @@ def write_skill(text):
 
 def base_skill():
     return subprocess.check_output(
-        ["git", "-C", str(ROOT), "show", "HEAD:skills/personal/repo-doctor/SKILL.md"],
+        ["git", "-C", str(ROOT), "show", "HEAD:skills/personal/setup-repo/SKILL.md"],
         text=True,
     )
 
@@ -133,13 +133,13 @@ def expect_error(args, needle):
 
 def test_errors():
     expect_error(
-        ["--skill", "repo-doctor", "--baseline-ref", "no-such-ref", "--change", "rewrite"],
+        ["--skill", "setup-repo", "--baseline-ref", "no-such-ref", "--change", "rewrite"],
         "git ref does not exist",
     )
     expect_error(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             empty_skill_commit(),
             "--change",
@@ -148,17 +148,17 @@ def test_errors():
         "does not exist at",
     )
     expect_error(
-        ["--skill", "repo-doctor", "--baseline-ref", "HEAD"],
+        ["--skill", "setup-repo", "--baseline-ref", "HEAD"],
         "requires --change",
     )
     expect_error(
-        ["--skill", "repo-doctor", "--case", "no-such-case", "--dry-run"],
+        ["--skill", "setup-repo", "--case", "no-such-case", "--dry-run"],
         "unknown case id",
     )
     expect_error(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--ablate",
             "no-such-heading",
             "--change",
@@ -170,7 +170,7 @@ def test_errors():
     expect_error(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--ablate",
             "Scratch notes",
             "--change",
@@ -182,9 +182,9 @@ def test_errors():
     expect_error(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--ablate",
-            "Diagnose",
+            "Set up",
             "--change",
             "addition",
         ],
@@ -239,7 +239,7 @@ def test_dry_run_and_checkout():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             "HEAD",
             "--change",
@@ -249,7 +249,7 @@ def test_dry_run_and_checkout():
     )
     if status != 0:
         fail("compare dry-run failed\n%s" % out)
-    if "planned runs: 14" not in stdout:
+    if "planned runs: 10" not in stdout:
         fail("compare dry-run missing planned runs\n%s" % stdout)
     if "arm: arm_a" not in stdout or "arm: arm_b" not in stdout:
         fail("compare dry-run missing blinded arms\n%s" % stdout)
@@ -263,7 +263,7 @@ def test_rewrites():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             "HEAD",
             "--change",
@@ -282,7 +282,7 @@ def test_rewrites():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             "HEAD",
             "--change",
@@ -303,7 +303,7 @@ def test_removals():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--ablate",
             "Quiet docs rule",
             "--change",
@@ -321,7 +321,7 @@ def test_removals():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--ablate",
             "Scratch notes",
             "--change",
@@ -340,7 +340,7 @@ def test_removals():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--ablate",
             "Broken rule",
             "--change",
@@ -358,7 +358,7 @@ def test_removals():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--ablate",
             "Scratch notes",
             "--change",
@@ -385,7 +385,7 @@ def test_rewrite_no_difference():
     env = os.environ.copy()
     env.update(GIT_ENV)
     subprocess.check_call(
-        ["git", "-C", str(ROOT), "add", "skills/personal/repo-doctor/SKILL.md"],
+        ["git", "-C", str(ROOT), "add", "skills/personal/setup-repo/SKILL.md"],
         env=env,
     )
     subprocess.check_call(
@@ -396,7 +396,7 @@ def test_rewrite_no_difference():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             "HEAD",
             "--change",
@@ -415,7 +415,7 @@ def test_rewrite_no_difference():
         stdout=subprocess.DEVNULL,
     )
     subprocess.check_call(
-        ["git", "-C", str(ROOT), "restore", "--staged", "--worktree", "skills/personal/repo-doctor/SKILL.md"],
+        ["git", "-C", str(ROOT), "restore", "--staged", "--worktree", "skills/personal/setup-repo/SKILL.md"],
         env=env,
     )
     write_skill(base_skill())
@@ -426,13 +426,13 @@ def test_partial_and_max_runs():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             "HEAD",
             "--change",
             "rewrite",
             "--case",
-            "notes-api-drift",
+            "blank-app-plan",
             "--runner-cmd",
             str(MOCK),
         ]
@@ -447,7 +447,7 @@ def test_partial_and_max_runs():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             "HEAD",
             "--change",
@@ -483,7 +483,7 @@ def test_judge_blinding():
         status, out, stdout = run_cli(
             [
                 "--skill",
-                "repo-doctor",
+                "setup-repo",
                 "--baseline-ref",
                 "HEAD",
                 "--change",
@@ -517,7 +517,7 @@ def test_regrade():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--baseline-ref",
             "HEAD",
             "--change",
@@ -552,7 +552,7 @@ def test_regrade():
         fail("regrade did not write a new directory\n%s" % out)
 
     status, out, stdout = run_cli(
-        ["--regrade", str(skill_dir), "--case", "notes-api-drift"]
+        ["--regrade", str(skill_dir), "--case", "blank-app-plan"]
     )
     if "partial: true" not in stdout:
         fail("filtered regrade was not marked partial\n%s" % out)
@@ -593,8 +593,8 @@ def crash_runner(dest, crash_when_marked):
 set -euo pipefail
 skill_md=""
 for candidate in \\
-  "${HOME}/.agents/skills/repo-doctor/SKILL.md" \\
-  .agents/skills/repo-doctor/SKILL.md; do
+  "${HOME}/.agents/skills/setup-repo/SKILL.md" \\
+  .agents/skills/setup-repo/SKILL.md; do
   [ -f "$candidate" ] || continue
   skill_md="$candidate"
   break
@@ -623,8 +623,8 @@ def timeout_runner(dest):
 set -euo pipefail
 skill_md=""
 for candidate in \\
-  "${HOME}/.agents/skills/repo-doctor/SKILL.md" \\
-  .agents/skills/repo-doctor/SKILL.md; do
+  "${HOME}/.agents/skills/setup-repo/SKILL.md" \\
+  .agents/skills/setup-repo/SKILL.md; do
   [ -f "$candidate" ] || continue
   skill_md="$candidate"
   break
@@ -634,7 +634,7 @@ if [ -n "$skill_md" ]; then
   skill_text="$(cat "$skill_md")"
 fi
 if [ -n "$skill_md" ] && ! printf '%%s\\n' "$skill_text" | grep -q 'CRASH_MARK'; then
-  if [ -f AGENTS.md ] && grep -q 'docs/onboarding.md' AGENTS.md; then
+  if pwd | grep -q 'empty-lib'; then
     sleep 30
   fi
 fi
@@ -713,7 +713,7 @@ def test_incomplete_runs():
         status, out, stdout = run_cli(
             [
                 "--skill",
-                "repo-doctor",
+                "setup-repo",
                 "--baseline-ref",
                 "HEAD",
                 "--change",
@@ -734,7 +734,7 @@ def test_incomplete_runs():
         status, out, stdout = run_cli(
             [
                 "--skill",
-                "repo-doctor",
+                "setup-repo",
                 "--baseline-ref",
                 "HEAD",
                 "--change",
@@ -755,7 +755,7 @@ def test_incomplete_runs():
         status, out, stdout = run_cli(
             [
                 "--skill",
-                "repo-doctor",
+                "setup-repo",
                 "--baseline-ref",
                 "HEAD",
                 "--change",
@@ -777,7 +777,7 @@ def test_incomplete_runs():
         status, out, stdout = run_cli(
             [
                 "--skill",
-                "repo-doctor",
+                "setup-repo",
                 "--baseline-ref",
                 "HEAD",
                 "--change",
@@ -796,7 +796,7 @@ def test_incomplete_runs():
         status, out, stdout = run_cli(
             [
                 "--skill",
-                "repo-doctor",
+                "setup-repo",
                 "--quick",
                 "--runner-cmd",
                 str(default_crash),
@@ -825,17 +825,17 @@ def test_incomplete_runs():
 
 def test_single_arm():
     expect_error(
-        ["--skill", "repo-doctor", "--arm", "with_skill", "--baseline-ref", "HEAD", "--change", "rewrite", "--dry-run"],
+        ["--skill", "setup-repo", "--arm", "with_skill", "--baseline-ref", "HEAD", "--change", "rewrite", "--dry-run"],
         "--arm",
     )
     expect_error(
-        ["--skill", "repo-doctor", "--arm", "both", "--dry-run"],
+        ["--skill", "setup-repo", "--arm", "both", "--dry-run"],
         "--arm",
     )
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--arm",
             "with_skill",
             "--dry-run",
@@ -851,7 +851,7 @@ def test_single_arm():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--arm",
             "with_skill",
             "--runner-cmd",
@@ -915,7 +915,7 @@ def test_single_arm():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--runner-cmd",
             str(AB_MOCK),
         ]
@@ -937,7 +937,7 @@ def test_default_regrade():
     status, out, stdout = run_cli(
         [
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--runner-cmd",
             str(AB_MOCK),
         ]
@@ -955,7 +955,7 @@ def test_default_regrade():
 
 
 def main():
-    source_skill = SOURCE / "skills" / "personal" / "repo-doctor" / "SKILL.md"
+    source_skill = SOURCE / "skills" / "personal" / "setup-repo" / "SKILL.md"
     source_hash = sha256_file(source_skill)
     source_status = subprocess.check_output(
         ["git", "-C", str(SOURCE), "status", "--porcelain"], text=True

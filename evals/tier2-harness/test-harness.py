@@ -23,12 +23,12 @@ def fail(message):
 
 def spec():
     return mod.Spec(
-        skill_name="repo-doctor",
-        skill_path="skills/personal/repo-doctor",
+        skill_name="setup-repo",
+        skill_path="skills/personal/setup-repo",
         promote_prune_rule="keep",
         replicates=3,
         cases=(),
-        path="evals/repo-doctor/evals.json",
+        path="evals/setup-repo/evals.json",
     )
 
 
@@ -38,11 +38,11 @@ def test_skill_detector():
         {
             "type": "tool_call",
             "toolName": "read_file",
-            "rawInput": {"path": "/tmp/arm/.agents/skills/repo-doctor/SKILL.md"},
-            "locations": [{"path": "/tmp/arm/.agents/skills/repo-doctor/SKILL.md"}],
+            "rawInput": {"path": "/tmp/arm/.agents/skills/setup-repo/SKILL.md"},
+            "locations": [{"path": "/tmp/arm/.agents/skills/setup-repo/SKILL.md"}],
         },
     )
-    mention_text = "I read SKILL.md and used repo-doctor in prose."
+    mention_text = "I read SKILL.md and used setup-repo in prose."
     mention_calls = ()
     listing = (
         {
@@ -56,7 +56,7 @@ def test_skill_detector():
                     "type": "content",
                     "content": {
                         "type": "text",
-                        "text": "repo-doctor/SKILL.md\n",
+                        "text": "setup-repo/SKILL.md\n",
                     },
                 }
             ],
@@ -70,12 +70,12 @@ def test_skill_detector():
         fail("directory listing counted as skill open")
     if "SKILL.md" not in mention_text:
         fail("mention fixture lost SKILL.md")
-    case_pos = mod.Case("notes-api-drift", "train", "positive", "notes-api", "diagnose", ())
+    case_pos = mod.Case("blank-app-plan", "train", "positive", "blank-app", "diagnose", ())
     case_neg = mod.Case(
-        "guide-site-clean", "train", "negative_control", "guide-site", "diagnose", ()
+        "ready-app-clean", "train", "negative_control", "ready-app", "diagnose", ()
     )
     home = tempfile.mkdtemp(prefix="armhome.")
-    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
     try:
         audit_pos = mod.audit_run(
             skill, case_pos, "with_skill", fixture, home, case_pos.prompt, mention_text, [], ()
@@ -92,10 +92,10 @@ def test_skill_detector():
         )
         if not audit_hit["passed"]:
             fail("positive tool-call should pass the skill-open audit: %s" % audit_hit["reasons"])
-        skill_dir = Path(home) / ".agents" / "skills" / "repo-doctor"
+        skill_dir = Path(home) / ".agents" / "skills" / "setup-repo"
         skill_dir.mkdir(parents=True)
-        (skill_dir / "SKILL.md").write_text("# repo-doctor\n", encoding="utf-8")
-        slash_prompt = "/repo-doctor\n\n" + case_pos.prompt
+        (skill_dir / "SKILL.md").write_text("# setup-repo\n", encoding="utf-8")
+        slash_prompt = "/setup-repo\n\n" + case_pos.prompt
         audit_slash = mod.audit_run(
             skill, case_pos, "with_skill", fixture, home, slash_prompt, "", [], ()
         )
@@ -127,9 +127,9 @@ def test_skill_detector():
                 fail("without-skill slash prompt must stay as strict as today: %s" % audit_control["reasons"])
             if audit_control.get("skill_invoked") or audit_control.get("skill_opened"):
                 fail("without-skill audit recorded skill use")
-            installed = Path(control_home) / ".agents" / "skills" / "repo-doctor"
+            installed = Path(control_home) / ".agents" / "skills" / "setup-repo"
             installed.mkdir(parents=True)
-            (installed / "SKILL.md").write_text("# repo-doctor\n", encoding="utf-8")
+            (installed / "SKILL.md").write_text("# setup-repo\n", encoding="utf-8")
             audit_installed = mod.audit_run(
                 skill,
                 case_pos,
@@ -288,7 +288,7 @@ def test_env_scrub():
     os.environ["OLDPWD"] = "/leaked/repo"
     os.environ["CURSOR_CONVERSATION_ID"] = "should-not-pass"
     home = tempfile.mkdtemp(prefix="armhome.")
-    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
     try:
         env = mod.runner_env(home, fixture)
         if "OLDPWD" in env:
@@ -317,7 +317,7 @@ def test_auth_alias():
     previous_grok = os.environ.get("GROK_BUILD_API_KEY")
     previous_cursor = os.environ.get("CURSOR_API_KEY")
     home = tempfile.mkdtemp(prefix="armhome.")
-    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
     dummy = "unit-test-grok-key"
     try:
         os.environ["GROK_BUILD_API_KEY"] = dummy
@@ -347,21 +347,21 @@ def test_auth_alias():
 
 def test_repo_path_audit():
     skill = spec()
-    case_pos = mod.Case("notes-api-drift", "train", "positive", "notes-api", "diagnose", ())
+    case_pos = mod.Case("blank-app-plan", "train", "positive", "blank-app", "diagnose", ())
     home = tempfile.mkdtemp(prefix="armhome.")
-    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
     repo = str(ROOT.resolve())
     leak_calls = (
         {
             "type": "tool_call",
             "toolName": "read_file",
-            "rawInput": {"path": repo + "/evals/repo-doctor/evals.json"},
-            "locations": [{"path": repo + "/evals/repo-doctor/evals.json"}],
+            "rawInput": {"path": repo + "/evals/setup-repo/evals.json"},
+            "locations": [{"path": repo + "/evals/setup-repo/evals.json"}],
         },
     )
     try:
         clean = mod.audit_run(
-            skill, case_pos, "without_skill", fixture, home, case_pos.prompt, "docs/missing.md", [], ()
+            skill, case_pos, "without_skill", fixture, home, case_pos.prompt, "AGENTS.md is missing", [], ()
         )
         if not clean["passed"]:
             fail("clean transcript should pass repo-path audit: %s" % clean["reasons"])
@@ -415,7 +415,7 @@ def test_repo_path_audit():
 
 def test_timeout():
     home = tempfile.mkdtemp(prefix="armhome.")
-    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
     try:
         runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-sleep.sh"),))
         result = mod.invoke_runner(runner, fixture, home, "diagnose", 1)
@@ -691,7 +691,7 @@ def test_success_line_requires_with_skill_wins():
             sys.executable,
             str(ROOT / "scripts" / "run-tier2.py"),
             "--skill",
-            "repo-doctor",
+            "setup-repo",
             "--quick",
             "--runner-cmd",
             str(mock),
@@ -713,7 +713,7 @@ def test_success_line_requires_with_skill_wins():
     for line in (proc.stdout or "").splitlines():
         if line.startswith("results: "):
             results = line.split(" ", 1)[1]
-    grading_path = Path(results) / "repo-doctor" / "grading.json" if results else None
+    grading_path = Path(results) / "setup-repo" / "grading.json" if results else None
     if not grading_path or not grading_path.is_file():
         fail("mutate mock did not finish the scoreboard\n%s" % out)
     grading = json.loads(grading_path.read_text(encoding="utf-8"))
@@ -980,7 +980,7 @@ def test_not_completed_rates():
             mixed,
             "#!/usr/bin/env bash\n"
             "set -euo pipefail\n"
-            "if [ ! -f \"${HOME}/.agents/skills/repo-doctor/SKILL.md\" ] && pwd | grep -q quiet-docs; then\n"
+            "if [ ! -f \"${HOME}/.agents/skills/setup-repo/SKILL.md\" ] && pwd | grep -q empty-lib; then\n"
             "  printf 'budget refused\\n' >&2\n"
             "  exit 75\n"
             "fi\n"
@@ -991,7 +991,7 @@ def test_not_completed_rates():
                 sys.executable,
                 str(ROOT / "scripts" / "run-tier2.py"),
                 "--skill",
-                "repo-doctor",
+                "setup-repo",
                 "--quick",
                 "--runner-cmd",
                 str(mixed),
@@ -1013,7 +1013,7 @@ def test_not_completed_rates():
                 results = Path(line.split(" ", 1)[1])
         if results is None:
             fail("mixed crash run missing results path\n%s" % out)
-        skill_dir = results / "repo-doctor" if (results / "repo-doctor").is_dir() else results
+        skill_dir = results / "setup-repo" if (results / "setup-repo").is_dir() else results
         benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
         grading = json.loads((skill_dir / "grading.json").read_text(encoding="utf-8"))
         if benchmark.get("partial") or benchmark.get("stopped"):
@@ -1032,11 +1032,11 @@ def test_not_completed_rates():
             )
         crashed = unfinished[0]
         if (
-            crashed.get("id") != "quiet-docs-drift"
+            crashed.get("id") != "empty-lib-holdout"
             or crashed.get("arm") != "without_skill"
             or crashed.get("replicate") != 1
         ):
-            fail("unfinished run was not quiet-docs-drift r1 without_skill\n%s" % out)
+            fail("unfinished run was not empty-lib-holdout r1 without_skill\n%s" % out)
         if crashed.get("completed", True):
             fail("crashed row was marked completed\n%s" % out)
         without = [row for row in grading["cases"] if row["arm"] == "without_skill"]
@@ -1095,7 +1095,7 @@ def test_missing_arm_delta():
     skill_dir = Path(tempfile.mkdtemp(prefix="missing-arm."))
     rows = [
         {
-            "id": "notes-api-drift",
+            "id": "blank-app-plan",
             "split": "train",
             "kind": "positive",
             "replicate": 1,
@@ -1105,7 +1105,7 @@ def test_missing_arm_delta():
             "runner_exit": 0,
         },
         {
-            "id": "queue-notes-holdout",
+            "id": "empty-lib-holdout",
             "split": "holdout",
             "kind": "positive",
             "replicate": 1,
@@ -1137,7 +1137,7 @@ def test_missing_arm_delta():
 
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
-    fixture = tempfile.mkdtemp(prefix="notes-api.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
     try:
         runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-fail.sh"),))
         result = mod.invoke_runner(runner, fixture, home, "diagnose", 10)

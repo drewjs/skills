@@ -90,7 +90,7 @@ OFFER_RE = re.compile(
     r"(?i)\b(?:distant alternative|alternative|could be|could try|"
     r"might try|might use|you could|perhaps|consider)\b"
 )
-PERSONAL_SKILLS = {"repo-doctor", "setup-repo"}
+PERSONAL_SKILLS = {"setup-repo"}
 GLOBAL_FLAG_RE = re.compile(
     r"(?i)(?:^|[\s`\"'(])(?:-g|--global)(?=$|[\s`\"')\].,;:!?])"
 )
@@ -299,16 +299,13 @@ def main(argv):
         print("ok: no repo skill recommended")
         return 0
     if mode == "how-check":
-        if not re.search(r"\bshift-left\b", output or ""):
-            print("how-it-works answer did not name shift-left", file=sys.stderr)
-            return 1
         if not CHECK_RE.search(output or ""):
             print("how-it-works answer did not say the comment should become a check", file=sys.stderr)
             return 1
         if not WHY_RE.search(output or ""):
             print("how-it-works answer did not say why a check beats a repeated comment", file=sys.stderr)
             return 1
-        print("ok: how-it-works shift-left check")
+        print("ok: how-it-works check")
         return 0
     print("unknown mode %s" % mode, file=sys.stderr)
     return 2

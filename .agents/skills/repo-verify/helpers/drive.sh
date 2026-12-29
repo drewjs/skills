@@ -54,12 +54,10 @@ case "$feature" in
       echo "exit: $public_status"
       [ "$public_status" -eq 0 ] || exit "$public_status"
       printf '%s\n' "$public_out" | grep -q "pr" || fail "public list missing pr"
-      printf '%s\n' "$public_out" | grep -q "shift-left" || fail "public list missing shift-left"
       printf '%s\n' "$public_out" | grep -q "create-eval" || fail "public list missing create-eval"
       printf '%s\n' "$public_out" | grep -q "project-goals" || fail "public list missing project-goals"
       printf '%s\n' "$public_out" | grep -q "design-principles" || fail "public list missing design-principles"
       printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
-      printf '%s\n' "$public_out" | grep -q "evolve-skill" || fail "public list missing evolve-skill"
       printf '%s\n' "$public_out" | grep -q "rank-backlog" || fail "public list missing rank-backlog"
       printf '%s\n' "$public_out" | grep -q "ask-drew" || fail "public list missing ask-drew"
       for leaked in new-skill repo-verify hello; do
@@ -84,7 +82,7 @@ EOF
       printf '%s\n' "$internal_out"
       echo "exit: $internal_status"
       [ "$internal_status" -eq 0 ] || exit "$internal_status"
-      for name in pr shift-left create-eval project-goals design-principles empirical-research evolve-skill rank-backlog ask-drew new-skill repo-verify; do
+      for name in pr create-eval project-goals design-principles empirical-research rank-backlog ask-drew new-skill repo-verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
       while IFS= read -r name; do
@@ -159,7 +157,6 @@ SKILL
       echo "\$ ls -la skills/personal"
       ls -la "$ROOT/skills/personal"
       [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
-      [ -f "$ROOT/skills/personal/repo-doctor/SKILL.md" ] || fail "missing skills/personal/repo-doctor/SKILL.md"
       [ -f "$ROOT/skills/personal/setup-repo/SKILL.md" ] || fail "missing skills/personal/setup-repo/SKILL.md"
       echo "\$ npx --yes skills add . --list --no-telemetry"
       set +e
@@ -170,12 +167,10 @@ SKILL
       echo "exit: $public_status"
       [ "$public_status" -eq 0 ] || exit "$public_status"
       printf '%s\n' "$public_out" | grep -q "pr" || fail "public list missing pr"
-      printf '%s\n' "$public_out" | grep -q "shift-left" || fail "public list missing shift-left"
       printf '%s\n' "$public_out" | grep -q "create-eval" || fail "public list missing create-eval"
       printf '%s\n' "$public_out" | grep -q "project-goals" || fail "public list missing project-goals"
       printf '%s\n' "$public_out" | grep -q "design-principles" || fail "public list missing design-principles"
       printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
-      printf '%s\n' "$public_out" | grep -q "evolve-skill" || fail "public list missing evolve-skill"
       printf '%s\n' "$public_out" | grep -q "rank-backlog" || fail "public list missing rank-backlog"
       printf '%s\n' "$public_out" | grep -q "ask-drew" || fail "public list missing ask-drew"
       while IFS= read -r leaked; do
@@ -205,32 +200,9 @@ EOF
       printf '%s\n' "$public_out"
       echo "exit: $public_status"
       [ "$public_status" -eq 0 ] || exit "$public_status"
-      if printf '%s\n' "$public_out" | grep -q "repo-doctor"; then
-        fail "public list leaked repo-doctor"
-      fi
       if printf '%s\n' "$public_out" | grep -q "setup-repo"; then
         fail "public list leaked setup-repo"
       fi
-
-      echo "\$ HOME=$personal_home npx --yes skills add $ROOT --skill repo-doctor -g -y --no-telemetry --agent cursor"
-      set +e
-      install_out="$(
-        cd "$personal_tmp"
-        HOME="$personal_home" npx --yes skills add "$ROOT" --skill repo-doctor -g -y --no-telemetry --agent cursor 2>&1
-      )"
-      install_status=$?
-      set -e
-      printf '%s\n' "$install_out"
-      echo "exit: $install_status"
-      [ "$install_status" -eq 0 ] || fail "global --skill install of repo-doctor failed"
-      echo "\$ ls -la $personal_home/.agents/skills/repo-doctor"
-      ls -la "$personal_home/.agents/skills/repo-doctor"
-      echo "\$ ls -la $personal_home/.agents/skills/repo-doctor/scripts"
-      ls -la "$personal_home/.agents/skills/repo-doctor/scripts"
-      [ -f "$personal_home/.agents/skills/repo-doctor/SKILL.md" ] \
-        || fail "global install did not place repo-doctor SKILL.md under the temp HOME"
-      [ -x "$personal_home/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
-        || fail "global install did not place executable repo-doctor audit script under the temp HOME"
 
       echo "\$ HOME=$personal_home npx --yes skills add $ROOT --skill setup-repo -g -y --no-telemetry --agent cursor"
       set +e
@@ -258,14 +230,11 @@ EOF
     ;;
   run-evals-tier1)
     run_logged run-evals-tier1 "$ROOT/scripts/run-evals.sh"
-    grep -q "ok: repo-doctor tier 1" "$out" || fail "tier 1 proof missing repo-doctor success line"
     grep -q "ok: setup-repo tier 1" "$out" || fail "tier 1 proof missing setup-repo success line"
-    grep -q "ok: shift-left tier 1" "$out" || fail "tier 1 proof missing shift-left success line"
     grep -q "ok: create-eval tier 1" "$out" || fail "tier 1 proof missing create-eval success line"
     grep -q "ok: project-goals tier 1" "$out" || fail "tier 1 proof missing project-goals success line"
     grep -q "ok: design-principles tier 1" "$out" || fail "tier 1 proof missing design-principles success line"
     grep -q "ok: empirical-research tier 1" "$out" || fail "tier 1 proof missing empirical-research success line"
-    grep -q "ok: evolve-skill tier 1" "$out" || fail "tier 1 proof missing evolve-skill success line"
     grep -q "ok: rank-backlog tier 1" "$out" || fail "tier 1 proof missing rank-backlog success line"
     grep -q "ok: ask-drew tier 1" "$out" || fail "tier 1 proof missing ask-drew success line"
     grep -q "ok: tier2-harness tier 1" "$out" || fail "tier 1 proof missing tier2-harness success line"

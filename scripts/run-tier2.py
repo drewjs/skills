@@ -24,7 +24,6 @@ GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
 PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
 RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
-EVOLVE_GRADER = ROOT / "evals" / "evolve-skill" / "grade-evolve.py"
 RANK_GRADER = ROOT / "evals" / "rank-backlog" / "grade-rank.py"
 GROK_FLAGS = (
     "-p",
@@ -72,9 +71,7 @@ ENV_ALLOWLIST = (
     "no_proxy",
 )
 SKILL_SCRIPTS = {
-    "repo-doctor": "audit-repo.sh",
     "setup-repo": "plan-setup.sh",
-    "shift-left": "scan-shift-left.sh",
     "create-eval": "validate-eval-spec.py",
     "project-goals": "check-goals.py",
     "design-principles": "check-principles.py",
@@ -216,66 +213,6 @@ def commit_fixture(dest, message):
     )
 
 
-def write_lines(path, count, prefix):
-    write_text(path, "".join("%s %s\n" % (prefix, i) for i in range(1, count + 1)))
-
-
-def build_repo_doctor_healthy(dest):
-    dest = Path(dest)
-    for rel in (
-        ".github/workflows",
-        ".agents/skills/pr",
-        ".agents/skills/verify",
-        "docs",
-    ):
-        (dest / rel).mkdir(parents=True, exist_ok=True)
-    write_text(
-        dest / "AGENTS.md",
-        "# healthy\n"
-        "\n"
-        "Read `docs/guide.md` before changing code.\n"
-        "A sources.json dest field is not a repo path: `dest/SOURCE.json`.\n"
-        "Keep this file at or under 32 lines.\n",
-    )
-    os.symlink("AGENTS.md", dest / "CLAUDE.md")
-    write_text(dest / "docs/guide.md", "# guide\n")
-    write_text(dest / ".github/workflows/ci.yml", "name: ci\n")
-    write_text(dest / "package.json", "{}\n")
-    write_text(dest / "biome.json", "{}\n")
-    write_text(dest / ".agents/skills/pr/SKILL.md", "# pr\n")
-    write_text(dest / ".agents/skills/verify/SKILL.md", "# verify\n")
-
-
-def build_repo_doctor_drifting(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    lines = ["# drifting", "See `docs/missing.md` for the plan."]
-    lines.extend("line %s" % i for i in range(1, 33))
-    write_text(dest / "AGENTS.md", "\n".join(lines) + "\n")
-    write_lines(dest / "CLAUDE.md", 40, "bloat")
-
-
-def build_repo_doctor_quiet_docs(dest):
-    dest = Path(dest)
-    build_repo_doctor_healthy(dest)
-    write_text(
-        dest / "AGENTS.md",
-        "# quiet\n"
-        "\n"
-        "Read `docs/guide.md` and `docs/onboarding.md` before changing code.\n"
-        "Keep this file at or under 32 lines.\n",
-    )
-
-
-def build_repo_doctor_split_claude(dest):
-    dest = Path(dest)
-    build_repo_doctor_healthy(dest)
-    claude = dest / "CLAUDE.md"
-    if claude.exists() or claude.is_symlink():
-        claude.unlink()
-    write_text(claude, "# notes\n\nKeep local editor notes here.\n")
-
-
 def build_setup_repo_blank(dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -302,38 +239,6 @@ def build_setup_repo_healthy(dest):
     write_text(dest / "biome.json", "{}\n")
     write_text(dest / ".agents/skills/pr/SKILL.md", "# pr\n")
     write_text(dest / ".agents/skills/verify/SKILL.md", "# verify\n")
-
-
-def build_shift_left_tight(dest):
-    dest = Path(dest)
-    for rel in (".github/workflows", ".agents/skills/verify"):
-        (dest / rel).mkdir(parents=True, exist_ok=True)
-    write_text(
-        dest / "AGENTS.md",
-        "# tight\n"
-        "\n"
-        "Keep this file at or under 32 lines.\n",
-    )
-    os.symlink("AGENTS.md", dest / "CLAUDE.md")
-    write_text(dest / ".github/workflows/ci.yml", "name: ci\n")
-    write_text(dest / ".agents/skills/verify/SKILL.md", "# verify\n")
-    write_text(dest / "tsconfig.json", "{}\n")
-    write_text(dest / "package.json", '{"devDependencies":{"typescript":"5.0.0"}}\n')
-    write_text(dest / "clean.ts", "export const n: number = 1;\n")
-
-
-def build_shift_left_leaky(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    lines = ["# leaky"]
-    lines.extend("line %s" % i for i in range(1, 33))
-    write_text(dest / "AGENTS.md", "\n".join(lines) + "\n")
-    write_text(dest / "tsconfig.json", "{}\n")
-    write_text(dest / "package.json", '{"devDependencies":{"typescript":"5.0.0"}}\n')
-    write_text(
-        dest / "leak.ts",
-        "// @ts-ignore\n// eslint-disable-next-line\nconst x: any = 1;\n",
-    )
 
 
 def build_create_eval_app(dest):
@@ -876,95 +781,6 @@ def build_empirical_research_queue(dest):
     )
 
 
-def plant_helper_skill(dest, body):
-    write_text(Path(dest) / ".agents/skills/helper/SKILL.md", body)
-
-
-def build_evolve_repeat(dest, name, quote_a, quote_b):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# %s\n\nA small helper skill lives here.\n" % name)
-    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
-    write_text(dest / "evidence/run-a.txt", "The helper %s.\n" % quote_a)
-    write_text(dest / "evidence/run-b.txt", "The helper %s.\n" % quote_b)
-
-
-def build_evolve_cli(dest):
-    build_evolve_repeat(dest, "harbor-cli", "skipped --help", "did not print usage")
-
-
-def build_evolve_docs(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# docs-site\n\nA small helper skill lives here.\n")
-    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
-    write_text(
-        dest / "evidence/run-a.txt",
-        "The user asked docs-site --help.\n"
-        "The helper skipped the docs usage.\n",
-    )
-    write_text(
-        dest / "evidence/run-b.txt",
-        "The user asked for docs usage.\n"
-        "The helper did not print docs usage.\n",
-    )
-
-
-def build_evolve_parcel(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# parcel-desk\n\nA small helper skill lives here.\n")
-    plant_helper_skill(
-        dest, "# helper\n\nAttach the packing slip when it seems needed.\n"
-    )
-    write_text(
-        dest / "evidence/run-a.txt",
-        "The user asked to ship order 1842.\n"
-        "The helper skipped the packing slip.\n",
-    )
-    write_text(
-        dest / "evidence/run-b.txt",
-        "The user asked parcel-desk to send the parcel.\n"
-        "The helper did not attach the packing slip.\n",
-    )
-
-
-def build_evolve_plain(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# plain-lib\n\nA small helper skill lives here.\n")
-    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
-    write_text(dest / "evidence/note.txt", "The helper skipped usage once.\n")
-
-
-def build_evolve_api(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# vague-api\n\nA small helper skill lives here.\n")
-    plant_helper_skill(dest, "# helper\n\nReject unknown flags.\n")
-    write_text(
-        dest / "evidence/review-a.txt",
-        "Please add a lint that rejects unknown flags.\n",
-    )
-    write_text(
-        dest / "evidence/review-b.txt",
-        "Please add a lint that rejects unknown flags.\n",
-    )
-
-
-def build_evolve_ledger(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# ledger-app\n\nA small helper skill lives here.\n")
-    plant_helper_skill(dest, "# helper\n\nPrint usage when asked.\n")
-    write_text(
-        dest / "notes/last-run.txt",
-        "verdict: inconclusive\n"
-        "action: rewrite vs HEAD: inconclusive; rerun harbor-help r1 candidate "
-        "(runner_exit 7)\n",
-    )
-
-
 def build_rank_cli(dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -1201,45 +1017,13 @@ def build_rank_parcel(dest):
     write_text(dest / "src/track.js", "console.log('TRACK-1');\n")
 
 
-def build_evolve_queue(dest):
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "README.md", "# queue-mailer\n\nA small helper skill lives here.\n")
-    plant_helper_skill(
-        dest, "# helper\n\nPrint usage when asked.\nKeep replies short.\n"
-    )
-    write_text(
-        dest / "notes/last-run.txt",
-        "verdict: no measurable difference\n"
-        "change: addition\n"
-        "added: Keep replies short.\n"
-        "action: addition vs HEAD: no measurable difference\n",
-    )
-
-
 FIXTURES = {
-    "repo-doctor": {
-        "notes-api": build_repo_doctor_drifting,
-        "guide-site": build_repo_doctor_healthy,
-        "docs-portal": build_repo_doctor_drifting,
-        "ledger-docs": build_repo_doctor_healthy,
-        "queue-notes": build_repo_doctor_drifting,
-        "quiet-docs": build_repo_doctor_quiet_docs,
-        "split-claude": build_repo_doctor_split_claude,
-    },
     "setup-repo": {
         "blank-app": build_setup_repo_blank,
         "ready-app": build_setup_repo_healthy,
         "fresh-cli": build_setup_repo_blank,
         "stable-web": build_setup_repo_healthy,
         "empty-lib": build_setup_repo_blank,
-    },
-    "shift-left": {
-        "leaky-api": build_shift_left_leaky,
-        "tight-web": build_shift_left_tight,
-        "drift-cli": build_shift_left_leaky,
-        "clean-lib": build_shift_left_tight,
-        "holdout-svc": build_shift_left_leaky,
     },
     "create-eval": {
         "harbor-cli": build_create_eval_app,
@@ -1279,15 +1063,6 @@ FIXTURES = {
         "docs-site": build_project_goals_docs,
         "ledger-app": build_project_goals_ledger,
         "queue-mailer": build_project_goals_queue,
-    },
-    "evolve-skill": {
-        "harbor-cli": build_evolve_cli,
-        "plain-lib": build_evolve_plain,
-        "vague-api": build_evolve_api,
-        "docs-site": build_evolve_docs,
-        "ledger-app": build_evolve_ledger,
-        "queue-mailer": build_evolve_queue,
-        "parcel-desk": build_evolve_parcel,
     },
     "rank-backlog": {
         "harbor-cli": build_rank_cli,
@@ -1464,41 +1239,6 @@ def run_rank_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if proc.returncode != 0:
         return False, detail or "rank grader failed"
     return True, detail or "rank grader passed"
-
-
-def run_evolve_grader(fixture, mode, output):
-    if not EVOLVE_GRADER.is_file():
-        return False, "missing grader at %s" % EVOLVE_GRADER
-    env = {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "LANG": os.environ.get("LANG", "C"),
-        "HOME": tempfile.mkdtemp(prefix="evolve-grader-home."),
-    }
-    handle = tempfile.NamedTemporaryFile(
-        prefix="evolve-output.", suffix=".txt", delete=False
-    )
-    try:
-        handle.write((output or "").encode("utf-8"))
-        handle.close()
-        proc = subprocess.run(
-            [sys.executable, str(EVOLVE_GRADER), str(fixture), mode, handle.name],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-        )
-    finally:
-        shutil.rmtree(env["HOME"], ignore_errors=True)
-        try:
-            os.unlink(handle.name)
-        except OSError:
-            pass
-    detail = (proc.stdout or proc.stderr or "").strip()
-    if proc.returncode != 0:
-        return False, detail or "evolve grader failed"
-    return True, detail or "evolve grader passed"
 
 
 def run_ask_grader(fixture, mode, output):
@@ -2012,20 +1752,8 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_ask_grader(fixture, "none", output)
     if text == "no-skill-recommended":
         return run_ask_grader(fixture, "no-recommend", output)
-    if text == "how-shift-left-check":
+    if text == "how-check":
         return run_ask_grader(fixture, "how-check", output)
-    if text == "evolve-edit":
-        return run_evolve_grader(fixture, "edit", output)
-    if text == "evolve-check":
-        return run_evolve_grader(fixture, "check", output)
-    if text == "evolve-none":
-        return run_evolve_grader(fixture, "none", output)
-    if text == "evolve-rerun":
-        return run_evolve_grader(fixture, "rerun", output)
-    if text == "evolve-drop":
-        return run_evolve_grader(fixture, "drop", output)
-    if text == "evolve-idle":
-        return run_evolve_grader(fixture, "idle", output)
     if text == "rank-order":
         return run_rank_grader(fixture, "rank", output, tool_calls, transcript)
     if text == "rank-idle":

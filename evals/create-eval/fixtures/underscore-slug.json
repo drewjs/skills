@@ -1,5 +1,5 @@
 {
-  "skill_name": "shift-left",
+  "skill_name": "setup-repo",
   "promote_prune_rule": "Keep the skill if with-skill pass rate beats without-skill by 0.10 on train and holdout, with no extra findings on the clean repo.",
   "replicates": 3,
   "cases": [

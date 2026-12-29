@@ -140,9 +140,6 @@ $EXPECTED_PUBLIC
 EOF
 
 [ -f "$TMP/.agents/skills/pr/SKILL.md" ] || fail "bare install did not place pr SKILL.md"
-[ -f "$TMP/.agents/skills/shift-left/SKILL.md" ] || fail "bare install did not place shift-left SKILL.md"
-[ -x "$TMP/.agents/skills/shift-left/scripts/scan-shift-left.sh" ] \
-  || fail "bare install did not place executable shift-left scan script"
 [ -f "$TMP/.agents/skills/create-eval/SKILL.md" ] || fail "bare install did not place create-eval SKILL.md"
 [ -x "$TMP/.agents/skills/create-eval/scripts/validate-eval-spec.py" ] \
   || fail "bare install did not place executable create-eval validator"
@@ -161,7 +158,6 @@ EOF
   || fail "bare install did not place ask-drew catalog.md"
 [ -f "$TMP/.agents/skills/ask-drew/references/facts.md" ] \
   || fail "bare install did not place ask-drew facts.md"
-[ ! -e "$TMP/.agents/skills/repo-doctor" ] || fail "bare install leaked repo-doctor"
 [ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
 
 if [ -n "$EXPECTED_PERSONAL" ]; then
@@ -179,10 +175,6 @@ if [ -n "$EXPECTED_PERSONAL" ]; then
     ) || fail "global --skill install of personal skill '$name' failed"
     [ -f "$PERSONAL_HOME/.agents/skills/$name/SKILL.md" ] \
       || fail "global install did not place $name under the temp HOME"
-    if [ "$name" = "repo-doctor" ]; then
-      [ -x "$PERSONAL_HOME/.agents/skills/repo-doctor/scripts/audit-repo.sh" ] \
-        || fail "global install did not place executable repo-doctor audit script under the temp HOME"
-    fi
     if [ "$name" = "setup-repo" ]; then
       [ -x "$PERSONAL_HOME/.agents/skills/setup-repo/scripts/plan-setup.sh" ] \
         || fail "global install did not place executable setup-repo plan script under the temp HOME"

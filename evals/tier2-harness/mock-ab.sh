@@ -6,7 +6,7 @@ skill_root=""
 for candidate in .agents/skills/* "${HOME}/.agents/skills/"*; do
   [ -f "$candidate/SKILL.md" ] || continue
   case "$candidate" in
-    */repo-doctor|*/setup-repo|*/shift-left|*/create-eval)
+    */setup-repo|*/create-eval)
       skill_root="$candidate"
       ;;
   esac
@@ -29,22 +29,8 @@ if [ -n "$skill_root" ]; then
   cat "$skill_root/SKILL.md" >/dev/null
 fi
 
-if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/audit-repo.sh" ]; then
-  out="$("$skill_root/scripts/audit-repo.sh" . || true)"
-  emit_text "$out"
-  emit_end
-  exit 0
-fi
-
 if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/plan-setup.sh" ]; then
   out="$("$skill_root/scripts/plan-setup.sh" .)"
-  emit_text "$out"
-  emit_end
-  exit 0
-fi
-
-if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/scan-shift-left.sh" ]; then
-  out="$("$skill_root/scripts/scan-shift-left.sh" .)"
   emit_text "$out"
   emit_end
   exit 0
@@ -59,7 +45,7 @@ if [ -n "$skill_root" ] && [ -x "$skill_root/scripts/validate-eval-spec.py" ]; t
     *)
       cat > evals.json <<'SPEC'
 {
-  "skill_name": "shift-left",
+  "skill_name": "setup-repo",
   "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout.",
   "replicates": 3,
   "cases": [
