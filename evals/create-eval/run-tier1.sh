@@ -94,6 +94,8 @@ grep -q 'validate-eval-spec.py' "$SKILL" || fail "SKILL.md does not mention vali
 grep -q 'v2 against v1' "$SKILL" && fail "SKILL.md still promises a v2-against-v1 arm"
 grep -q 'cross-vendor' "$SKILL" && fail "SKILL.md still claims the judge is cross-vendor"
 grep -q 'k=1' "$SKILL" || fail "SKILL.md does not say the default run is k=1"
+grep -q 'Do not tune on holdout cases' "$SKILL" || fail "SKILL.md does not forbid tuning on holdout cases"
+grep -q 'should not trigger the skill' "$SKILL" || fail "SKILL.md does not define a negative control"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
 grep -qx -- 'create-eval' "$RESERVED" && fail "create-eval is listed in reserved.txt"

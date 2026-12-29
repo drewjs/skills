@@ -106,6 +106,7 @@ grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disa
 grep -q 'Refuse a vague goal' "$SKILL" || fail "SKILL.md does not refuse vague goals"
 grep -q 'priority order' "$SKILL" || fail "SKILL.md does not ask for priority order"
 grep -q 'verification bar' "$SKILL" || fail "SKILL.md does not ask for a verification bar"
+grep -q 'exits 0 with 0 failures' "$SKILL" || fail "SKILL.md example does not show a verification bar"
 grep -q 'check-goals.py' "$SKILL" || fail "SKILL.md does not mention check-goals.py"
 grep -q 'GOALS.md' "$SKILL" || fail "SKILL.md does not mention GOALS.md"
 grep -q 'Keep this file at or under 32 lines' "$SKILL" && fail "SKILL.md template still has the cap line"

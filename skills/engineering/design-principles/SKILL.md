@@ -1,6 +1,6 @@
 ---
 name: design-principles
-description: Write or update a short DESIGN-PRINCIPLES.md of project-specific design tradeoffs with enforceable checks.
+description: Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 disable-model-invocation: true
 ---
 
@@ -25,6 +25,8 @@ Later agents read `DESIGN-PRINCIPLES.md` to decide tradeoffs. This skill only wr
    # Design principles
 
    - `<id>`: <pick> over <rejected>, serving `<goal-id>`. `<command>`
+   - `<id>`: default to <choice>, serving `<goal-id>`. `<command>`
+   - `<id>`: always <invariant>, serving `<goal-id>`. `<command>`
    ```
 
 9. Run `scripts/check-principles.py <target>` from this skill directory. Fix every error before finishing.

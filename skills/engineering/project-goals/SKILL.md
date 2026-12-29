@@ -1,6 +1,6 @@
 ---
 name: project-goals
-description: Write or update a short GOALS.md of measurable project and subsystem goals.
+description: Write or update a short GOALS.md of measurable project and subsystem goals in priority order.
 disable-model-invocation: true
 ---
 
@@ -24,7 +24,7 @@ Later agents read `GOALS.md` to judge tradeoffs. This skill only defines those g
 
    ## Project
 
-   - `tests-pass`: `npm test` passes. `npm test`
+   - `tests-pass`: `npm test` exits 0 with 0 failures. `npm test`
 
    ## cli
 

@@ -17,7 +17,7 @@ When pstack is present, follow the poteto-mode eval playbook and `no-prose`. Do 
 1. Name the skill under test. Pair with-skill against without-skill. The harness has no v2-against-v1 arm.
 2. Write `promote_prune_rule` before any run. Keep a change only when the scoreboard and the holdout split both improve. Revert when either is worse.
 3. Spec `replicates` is the `--full` count, usually 3. The default run is k=1. Use `--allow-quick` only for a local smoke check with `replicates` 1.
-4. Use real work samples: real repos or pull requests with known issues. Add clean negative samples so false positives show up.
+4. Use real work samples: real repos or pull requests with known issues. A negative control is a case that should not trigger the skill. Add those so false positives show up.
 
 ## Author
 
@@ -37,4 +37,4 @@ When pstack is present, follow the poteto-mode eval playbook and `no-prose`. Do 
 
 ## Hill-climb
 
-Change one thing at a time. Keep the change when the scoreboard and the holdouts improve. Revert it when they get worse.
+Change one thing at a time. Keep the change when the scoreboard and the holdouts improve. Revert it when they get worse. Do not tune on holdout cases. If a holdout case itself was wrong and gets fixed, treat it as train and add a fresh holdout.
