@@ -28,6 +28,8 @@ A problem is caught late. `shift-left` proposes an earlier check. The user appro
 
 Guidance: prove the work with a repo-local verification skill that drives the real product. Then use `pr` to write the PR body with that evidence. This repo's `repo-verify` skill is one such local skill. When one is missing, `setup-repo` adds a local `verify` or `repo-verify` skill. Install with `npx skills add drewjs/skills --skill setup-repo -g`.
 
+`independent-review` is optional after proof. A reviewer who did not write the change tries to break it. A finding blocks only when a run reproduces it. After round 2, stop and hand remaining verified findings to the user. When pstack is installed, send reviewers to `interrogate` instead.
+
 ## Measuring a skill
 
 Use `create-eval` when the user wants a blinded measurement of one skill. A skill edit should be measured because a wording change can help one case and hurt another. An addition or rewrite must improve the scoreboard and must not make holdout worse. A removal passes when neither gets worse. If both versions already score full marks, that is no measurable difference. A removal still passes in that case; an addition or rewrite does not. A crash, timeout, or audit failure is inconclusive; rerun those runs.

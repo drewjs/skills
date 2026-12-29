@@ -11,6 +11,7 @@ Name one skill, or an ordered flow. Answer from the bundled references. Read tha
 - A retro that should move late findings into earlier checks: `shift-left`.
 - A blinded skill measurement: `create-eval`.
 - A repeated skill failure that needs one measured edit: `evolve-skill`.
+- A review of a change you did not write: `independent-review`. When pstack is installed, send reviewers to `interrogate`.
 - A PR body: `pr`.
 - Audit a repo without editing: `repo-doctor`.
 - Bootstrap agent docs, lint, and CI, or add a local verification skill: `setup-repo`.
@@ -25,6 +26,7 @@ When the user wants the optional workflow, the usual order is `project-goals`, t
 - `repo-doctor` stays read-only. `setup-repo` plans and applies setup.
 - `create-eval` measures a skill. It does not write `GOALS.md` or `DESIGN-PRINCIPLES.md`.
 - `evolve-skill` turns a repeated skill failure into one measured edit. `create-eval` only measures. `shift-left` is the right skill when a check would catch the failure.
+- `independent-review` reports reproduced findings and does not edit the change. When pstack is installed, send reviewers to `interrogate` instead.
 - `shift-left` proposes earlier checks. It does not write goals or principles.
 - `ask-drew` routes. It does not do the target skill's work unless the user asks.
 

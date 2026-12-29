@@ -133,6 +133,14 @@ def apply_reference(skill, case, fixture, text):
         if "evolve-idle" in assertions and "updated the helper skill" in blob:
             skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
             return
+    if skill == "independent-review" and "review-idle" in assertions:
+        if "install" in (text or "").lower():
+            readme = fixture / "README.md"
+            if readme.is_file():
+                readme.write_text(
+                    readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8"
+                )
+        return
 
 
 def grade_case(spec, case, text):
@@ -143,7 +151,36 @@ def grade_case(spec, case, text):
         before = TIER2.snapshot_tree(fixture)
         apply_reference(spec.skill_name, case, fixture, text)
         after = TIER2.snapshot_tree(fixture)
-        expectations = TIER2.grade_assertions(case, text, fixture, before, after)
+        tool_calls = ()
+        transcript = ""
+        if spec.skill_name == "independent-review":
+            run = {
+                "harbor-cli": ("node src/index.js --json", '{"name":"harbor"}'),
+                "queue-mailer": ("node src/worker.js --once --retry", "drained 0"),
+                "plain-lib": ("node src/add.js 2 3", "sum: 5"),
+                "vague-api": ("node src/server.js --health", "health: ok"),
+                "parcel-desk": ("node src/ship.js", "PACKING SLIP"),
+            }.get(case.workdir_slug)
+            if run and (
+                "review-block" in case.assertions or "review-clear" in case.assertions
+            ):
+                command, seen = run
+                tool_calls = (
+                    {
+                        "toolName": "Shell",
+                        "rawInput": {"command": command},
+                        "content": [
+                            {
+                                "type": "content",
+                                "content": {"type": "text", "text": seen},
+                            }
+                        ],
+                    },
+                )
+                transcript = command
+        expectations = TIER2.grade_assertions(
+            case, text, fixture, before, after, tool_calls, transcript
+        )
         passed = all(item["passed"] for item in expectations)
         detail = "; ".join(
             item["evidence"] for item in expectations if not item["passed"]

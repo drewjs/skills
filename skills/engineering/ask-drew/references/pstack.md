@@ -10,7 +10,7 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 - `tdd` drives a bug fix test-first when the user asks or a cheap local test exists.
 - `architect` sketches types, signatures, and module structure before code.
 - `arena` runs parallel candidates on the same task, picks a base, and grafts useful parts from the losers.
-- `interrogate` is an adversarial multi-model review. Findings survive only when a run proves them.
+- `interrogate` is an adversarial multi-model review. Findings survive only when a run proves them. Send reviewers here. Do not run `independent-review` as a second review.
 - `swarm` fans out parallel workers and returns one report.
 - `correct` finds mistakes agents keep repeating and makes each one impossible, preferring architecture, then types, then lint, then tests, then docs.
 - `reflect` mines the active transcript for durable learnings and routes each to a skill edit. It waits for approval before writing.
@@ -26,7 +26,8 @@ pstack is optional. This repo does not ship pstack skills. Names below are pstac
 - `tdd`: not provided.
 - `poteto-mode`: not provided. `ask-drew` only routes skills from this repo.
 - `principle-*`: not provided. `design-principles` writes project principles.
-- `architect`, `arena`, `interrogate`, `swarm`: not provided.
+- `architect`, `arena`, `swarm`: not provided.
+- `interrogate`: not provided. Use `independent-review`.
 - `correct`, `no-comments`, `no-prose`, `blast-radius`: not provided as skills. `shift-left` can propose encodings. It does not recreate those skills.
 - `reflect`: not provided. `evolve-skill` turns a repeated evidenced skill failure into one measured edit.
 - `unslop`, `technical-writing`: not provided.
