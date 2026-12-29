@@ -18,6 +18,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/skills/engineering/empirical-research/SKILL.md" ] || fail "missing skills/engineering/empirical-research/SKILL.md"
 [ -f "$ROOT/skills/engineering/ask-drew/SKILL.md" ] || fail "missing skills/engineering/ask-drew/SKILL.md"
 [ -f "$ROOT/skills/engineering/ask-drew/references/catalog.md" ] || fail "missing skills/engineering/ask-drew/references/catalog.md"
+[ -f "$ROOT/skills/engineering/ask-drew/references/facts.md" ] || fail "missing skills/engineering/ask-drew/references/facts.md"
 [ -f "$ROOT/.agents/skills/pr/SKILL.md" ] || fail "missing .agents/skills/pr/SKILL.md"
 [ -f "$ROOT/.agents/skills/shift-left/SKILL.md" ] || fail "missing .agents/skills/shift-left/SKILL.md"
 [ -f "$ROOT/.agents/skills/create-eval/SKILL.md" ] || fail "missing .agents/skills/create-eval/SKILL.md"

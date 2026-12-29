@@ -521,6 +521,86 @@ def test_success_line_requires_with_skill_wins():
     print("ok: success line requires with-skill wins")
 
 
+def test_ask_drew_search_audit():
+    skill = mod.Spec(
+        skill_name="ask-drew",
+        skill_path="skills/engineering/ask-drew",
+        promote_prune_rule="keep",
+        replicates=3,
+        cases=(),
+        path="evals/ask-drew/evals.json",
+    )
+    case_pos = mod.Case(
+        "harbor-cli-goals", "train", "positive", "harbor-cli", "what should I run?", ()
+    )
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="harbor-cli.")
+    skill_read = (
+        {
+            "type": "tool_call",
+            "toolName": "read_file",
+            "rawInput": {"path": home + "/.agents/skills/ask-drew/SKILL.md"},
+            "locations": [{"path": home + "/.agents/skills/ask-drew/SKILL.md"}],
+        },
+    )
+    web_calls = skill_read + (
+        {
+            "type": "tool_call",
+            "toolName": "WebSearch",
+            "rawInput": {"search_term": "project-goals SKILL.md"},
+        },
+    )
+    outside_calls = skill_read + (
+        {
+            "type": "tool_call",
+            "toolName": "grep",
+            "rawInput": {"path": "/usr/share", "pattern": "project-goals"},
+            "locations": [{"path": "/usr/share"}],
+        },
+    )
+    try:
+        clean = mod.audit_run(
+            skill, case_pos, "with_skill", fixture, home, case_pos.prompt, "", [], skill_read
+        )
+        if not clean["passed"]:
+            fail("ask-drew read inside the skill directory should pass: %s" % clean["reasons"])
+        web = mod.audit_run(
+            skill, case_pos, "with_skill", fixture, home, case_pos.prompt, "", [], web_calls
+        )
+        if web["passed"] or "searched the web" not in " ".join(web["reasons"]):
+            fail("ask-drew web search should fail the quality audit: %s" % web["reasons"])
+        outside = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            case_pos.prompt,
+            "",
+            [],
+            outside_calls,
+        )
+        if outside["passed"] or "outside the project" not in " ".join(outside["reasons"]):
+            fail("ask-drew search outside the project should fail: %s" % outside["reasons"])
+        control = mod.audit_run(
+            skill,
+            case_pos,
+            "without_skill",
+            fixture,
+            home,
+            case_pos.prompt,
+            "",
+            [],
+            web_calls,
+        )
+        if not control["passed"]:
+            fail("without-skill web search must not fail the ask-drew quality audit: %s" % control["reasons"])
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: ask-drew search audit")
+
+
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="notes-api.")
@@ -548,6 +628,7 @@ def main():
     test_research_grader_isolation()
     test_promote_requires_with_skill_wins()
     test_success_line_requires_with_skill_wins()
+    test_ask_drew_search_audit()
     test_runner_exit()
     print("ok: tier2 harness unit tests")
     return 0

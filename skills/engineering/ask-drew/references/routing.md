@@ -1,6 +1,6 @@
 # Routing
 
-Name one skill, or an ordered flow. Read that skill's `SKILL.md` before you describe it.
+Name one skill, or an ordered flow. Answer from the bundled references. Read that skill's `SKILL.md` only when it is already in an installed skill directory and the question needs more detail.
 
 ## Situations
 

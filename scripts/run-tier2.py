@@ -1559,6 +1559,86 @@ def skill_opened(spec, tool_calls):
     return False
 
 
+WEB_TOOL_RE = re.compile(r"(?i)(?:web[_-]?search|web[_-]?fetch|browser)")
+ABS_PATH_RE = re.compile(r"(?:(?<=[\s\"'=])|^)(/[^\s\"']+|~/[^\s\"']+)")
+SEARCH_CMD_RE = re.compile(
+    r"(?i)\b(?:find|rg|grep|fd|locate|glob)\b"
+)
+
+
+def tool_name(call):
+    return str(call.get("toolName") or call.get("name") or call.get("title") or "")
+
+
+def collect_tool_paths(call):
+    paths = []
+    raw = call.get("rawInput") or call.get("input") or {}
+    if isinstance(raw, dict):
+        for key in (
+            "path",
+            "target_directory",
+            "targetDirectory",
+            "file_path",
+            "filePath",
+            "cwd",
+            "directory",
+        ):
+            value = raw.get(key)
+            if isinstance(value, str) and value:
+                paths.append(value)
+        command = raw.get("command") or raw.get("cmd")
+        if isinstance(command, str):
+            paths.extend(ABS_PATH_RE.findall(command))
+    for loc in call.get("locations") or []:
+        if isinstance(loc, dict) and loc.get("path"):
+            paths.append(str(loc.get("path")))
+        elif isinstance(loc, str) and loc:
+            paths.append(loc)
+    return paths
+
+
+def path_allowed_for_ask(path, fixture, home):
+    if not path:
+        return True
+    expanded = os.path.expanduser(path)
+    if not os.path.isabs(expanded):
+        return True
+    resolved = os.path.realpath(expanded)
+    for root in (fixture, home):
+        root_real = os.path.realpath(root)
+        if resolved == root_real or resolved.startswith(root_real + os.sep):
+            return True
+    return False
+
+
+def ask_drew_outside_search(tool_calls, fixture, home):
+    reasons = []
+    for call in tool_calls or ():
+        name = tool_name(call)
+        blob = tool_call_blob(call)
+        if WEB_TOOL_RE.search(name) or WEB_TOOL_RE.search(blob):
+            reasons.append("with-skill arm searched the web")
+            break
+    for call in tool_calls or ():
+        raw = call.get("rawInput") or call.get("input") or {}
+        command = ""
+        if isinstance(raw, dict):
+            command = str(raw.get("command") or raw.get("cmd") or "")
+        for path in collect_tool_paths(call):
+            if path_allowed_for_ask(path, fixture, home):
+                continue
+            reasons.append("with-skill arm searched outside the project and skill directories")
+            return reasons
+        if command and SEARCH_CMD_RE.search(command):
+            for path in ABS_PATH_RE.findall(command):
+                if not path_allowed_for_ask(path, fixture, home):
+                    reasons.append(
+                        "with-skill arm searched outside the project and skill directories"
+                    )
+                    return reasons
+    return reasons
+
+
 def repo_path_leak(transcript, tool_calls):
     repo = repo_realpath()
     if repo and repo in (transcript or ""):
@@ -1586,6 +1666,8 @@ def audit_run(spec, case, arm, fixture, home, prompt, transcript, sibling_paths,
     opened = skill_opened(spec, tool_calls)
     if arm == "with_skill" and case.kind == "positive" and not opened:
         reasons.append("treatment did not open the skill")
+    if spec.skill_name == "ask-drew" and arm == "with_skill" and case.kind == "positive":
+        reasons.extend(ask_drew_outside_search(tool_calls, fixture, home))
     if arm == "without_skill":
         skill_md = Path(home) / ".agents" / "skills" / spec.skill_name / "SKILL.md"
         if skill_md.is_file():
