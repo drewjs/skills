@@ -767,7 +767,9 @@ def test_not_completed_rates():
     work = Path(tempfile.mkdtemp(prefix="tier2-not-completed."))
     try:
         mixed = work / "mixed-crash.sh"
-        mock = str(ROOT / "evals" / "tier2-harness" / "mock-ab.sh")
+        mock = work / "mock-ab.sh"
+        shutil.copy2(ROOT / "evals" / "tier2-harness" / "mock-ab.sh", mock)
+        os.chmod(mock, 0o755)
         write_exec(
             mixed,
             "#!/usr/bin/env bash\n"
@@ -776,7 +778,7 @@ def test_not_completed_rates():
             "  printf 'budget refused\\n' >&2\n"
             "  exit 75\n"
             "fi\n"
-            "exec " + mock + ' "$@"\n',
+            "exec " + str(mock) + ' "$@"\n',
         )
         proc = subprocess.run(
             [
@@ -810,19 +812,34 @@ def test_not_completed_rates():
         grading = json.loads((skill_dir / "grading.json").read_text(encoding="utf-8"))
         if benchmark.get("partial") or benchmark.get("stopped"):
             fail("wrapper refusal should stay a finished harness run, not a max-runs stop\n%s" % out)
-        crashed = [
+        unfinished = [
             row
             for row in grading["cases"]
-            if row.get("runner_exit") not in (0, None) or row.get("timed_out")
+            if row.get("completed") is False
+            or row.get("runner_exit") not in (0, None)
+            or row.get("timed_out")
         ]
-        if not crashed:
-            fail("mixed crash run recorded no crashed rows\n%s" % out)
-        if any(row.get("completed", True) for row in crashed):
-            fail("crashed rows were marked completed\n%s" % out)
+        if len(unfinished) != 1:
+            fail(
+                "expected exactly one unfinished run, got %s\n%s"
+                % (len(unfinished), out)
+            )
+        crashed = unfinished[0]
+        if (
+            crashed.get("id") != "quiet-docs-drift"
+            or crashed.get("arm") != "without_skill"
+            or crashed.get("replicate") != 1
+        ):
+            fail("unfinished run was not quiet-docs-drift r1 without_skill\n%s" % out)
+        if crashed.get("completed", True):
+            fail("crashed row was marked completed\n%s" % out)
         without = [row for row in grading["cases"] if row["arm"] == "without_skill"]
         completed_without = [row for row in without if row.get("completed", True)]
-        if not completed_without:
-            fail("mixed crash left no completed without_skill rows")
+        if len(completed_without) != len(without) - 1:
+            fail(
+                "mixed crash completed without_skill rows: %s of %s\n%s"
+                % (len(completed_without), len(without), out)
+            )
         expected = sum(1 for row in completed_without if row["passed"]) / float(
             len(completed_without)
         )
