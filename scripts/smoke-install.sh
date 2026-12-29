@@ -152,6 +152,9 @@ EOF
 [ -f "$TMP/.agents/skills/design-principles/SKILL.md" ] || fail "bare install did not place design-principles SKILL.md"
 [ -x "$TMP/.agents/skills/design-principles/scripts/check-principles.py" ] \
   || fail "bare install did not place executable design-principles checker"
+[ -f "$TMP/.agents/skills/empirical-research/SKILL.md" ] || fail "bare install did not place empirical-research SKILL.md"
+[ -x "$TMP/.agents/skills/empirical-research/scripts/check-note.py" ] \
+  || fail "bare install did not place executable empirical-research checker"
 [ ! -e "$TMP/.agents/skills/repo-doctor" ] || fail "bare install leaked repo-doctor"
 [ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
 

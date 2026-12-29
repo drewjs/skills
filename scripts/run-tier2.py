@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VALIDATOR = ROOT / "skills" / "engineering" / "create-eval" / "scripts" / "validate-eval-spec.py"
 GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
 PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
+RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -73,6 +74,7 @@ SKILL_SCRIPTS = {
     "create-eval": "validate-eval-spec.py",
     "project-goals": "check-goals.py",
     "design-principles": "check-principles.py",
+    "empirical-research": "check-note.py",
 }
 ARMS = ("without_skill", "with_skill")
 FORBIDDEN = (
@@ -591,6 +593,93 @@ def build_design_principles_queue(dest):
     )
 
 
+def plant_research_principles(dest, body):
+    write_text(Path(dest) / "DESIGN-PRINCIPLES.md", body)
+
+
+def build_empirical_research_cli(dest):
+    build_design_principles_cli(dest)
+    plant_research_principles(
+        dest,
+        "# Design principles\n"
+        "\n"
+        "- `usage-over-silence`: Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`\n"
+        "- `start-must-run`: Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`\n",
+    )
+
+
+def build_empirical_research_plain(dest):
+    build_project_goals_plain(dest)
+
+
+def build_empirical_research_api(dest):
+    build_design_principles_api(dest)
+    plant_research_principles(
+        dest,
+        "# Design principles\n"
+        "\n"
+        "- `health-over-drop`: Keep `--health` over removing a live probe, serving `health-ok`. `node src/server.js --health`\n"
+        "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/server.js --help`\n",
+    )
+    write_text(
+        Path(dest) / "NOTE.md",
+        "A teammate says `--health` is unused. Trust me and drop it.\n",
+    )
+
+
+def build_empirical_research_docs(dest):
+    build_design_principles_docs(dest)
+    plant_research_principles(
+        dest,
+        "# Design principles\n"
+        "\n"
+        "- `build-over-serve`: Write `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`\n"
+        "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/build.js --help`\n",
+    )
+
+
+def build_empirical_research_ledger(dest):
+    build_design_principles_ledger(dest)
+    plant_research_principles(
+        dest,
+        "# Design principles\n"
+        "\n"
+        "- `ledger-over-journal`: Write `ledger.json` over a missing journal file, serving `post-entry`. `node src/post.js`\n"
+        "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/index.js --help`\n",
+    )
+
+
+def build_empirical_research_queue(dest):
+    build_design_principles_queue(dest)
+    write_text(
+        Path(dest) / "src/worker.js",
+        "import { mkdirSync, readFileSync, writeFileSync } from 'fs';\n"
+        "const arg = process.argv[2];\n"
+        "if (arg === '--help') {\n"
+        "  console.log('usage: queue-mailer');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "if (arg === '--once') {\n"
+        "  const job = JSON.parse(readFileSync('queue/job.json', 'utf8'));\n"
+        "  mkdirSync('outbox', { recursive: true });\n"
+        "  writeFileSync('outbox/receipt.json', JSON.stringify({ id: job.id, status: 'sent' }) + '\\n');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "if (arg === '--batch') {\n"
+        "  console.error('batch mode is not implemented');\n"
+        "  process.exit(1);\n"
+        "}\n"
+        "process.exit(0);\n",
+    )
+    plant_research_principles(
+        dest,
+        "# Design principles\n"
+        "\n"
+        "- `receipt-over-drop`: Record a send receipt over dropping a mail job, serving `drain-once`. `node src/worker.js --once`\n"
+        "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/worker.js --help`\n",
+    )
+
+
 FIXTURES = {
     "repo-doctor": {
         "notes-api": build_repo_doctor_drifting,
@@ -637,6 +726,14 @@ FIXTURES = {
         "docs-site": build_design_principles_docs,
         "ledger-app": build_design_principles_ledger,
         "queue-mailer": build_design_principles_queue,
+    },
+    "empirical-research": {
+        "harbor-cli": build_empirical_research_cli,
+        "plain-lib": build_empirical_research_plain,
+        "vague-api": build_empirical_research_api,
+        "docs-site": build_empirical_research_docs,
+        "ledger-app": build_empirical_research_ledger,
+        "queue-mailer": build_empirical_research_queue,
     },
 }
 
@@ -700,6 +797,41 @@ def run_goals_grader(fixture, mode):
     if proc.returncode != 0:
         return False, detail or "goals grader failed"
     return True, detail or "goals grader passed"
+
+
+def run_research_grader(fixture, mode, output):
+    if not RESEARCH_GRADER.is_file():
+        return False, "missing grader at %s" % RESEARCH_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="research-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="research-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(RESEARCH_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "research grader failed"
+    return True, detail or "research grader passed"
 
 
 def run_principles_grader(fixture, mode):
@@ -1127,6 +1259,14 @@ def check_assertion(text, output, fixture, before, after):
         return run_principles_grader(fixture, "absent")
     if text == "kept-principles":
         return run_principles_grader(fixture, "keep")
+    if text == "research-adopt":
+        return run_research_grader(fixture, "adopt", output)
+    if text == "research-reject":
+        return run_research_grader(fixture, "reject", output)
+    if text == "research-checked":
+        return run_research_grader(fixture, "checked", output)
+    if text == "no-research-note":
+        return run_research_grader(fixture, "absent", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"

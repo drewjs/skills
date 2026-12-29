@@ -14,7 +14,8 @@ Every PR. Free. Deterministic.
 - `evals/create-eval/run-tier1.sh` checks `skills/engineering/create-eval/scripts/validate-eval-spec.py` against valid, blinding-leak, underscore-slug, holdout, negative-control, and replicates fixtures.
 - `evals/project-goals/run-tier1.sh` checks `skills/engineering/project-goals/scripts/check-goals.py` against valid, vague, missing-check, missing-subsystem, over-cap, and duplicate-command fixtures, then runs `evals/project-goals/test-grader.py` for tolerant parsing, isolated command execution, env scrub, and write isolation.
 - `evals/design-principles/run-tier1.sh` checks `skills/engineering/design-principles/scripts/check-principles.py` against valid, platitude, missing-tradeoff, missing-enforcement, over-cap, and example-copy fixtures, then runs `evals/design-principles/test-grader.py` for tolerant parsing, sub-bullet blocks, isolated command execution, env scrub, write isolation, example-copy failures, and the keep-existing negative.
-- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, auth alias, repo-path audit, timeout, project-goals grader isolation, and design-principles grader isolation.
+- `evals/empirical-research/run-tier1.sh` checks `skills/engineering/empirical-research/scripts/check-note.py` against valid, missing-command, missing-observed, bad-recommendation, unknown-id, trust-me, over-cap, and placeholder-copy fixtures, then runs `evals/empirical-research/test-grader.py` for holds-up, disproved, unchecked trust-me, empty-diff, domain substance, env scrub, and write isolation.
+- `evals/tier2-harness/run-tier1.sh` validates every `evals/*/evals.json`, runs Tier 2 dry-run, drives mock A/B runners through the real CLI, and checks the skill-use detector, env scrub, auth alias, repo-path audit, timeout, project-goals grader isolation, design-principles grader isolation, and empirical-research grader isolation.
 
 `scripts/run-evals.sh` with no args, or `--tier 1`, runs the baseline and every `evals/*/run-tier1.sh`.
 
@@ -71,6 +72,7 @@ Assertion strings are deterministic checks:
 - `valid-evals-json`: `evals.json` in the workdir passes the create-eval validator
 - `valid-principles` / `no-platitude-principles` / `no-principles-file` / `kept-principles`: design-principles grader modes
 - `principles-match:<pattern>`: pattern must match the principles file
+- `research-adopt` / `research-reject` / `research-checked` / `no-research-note`: empirical-research grader modes
 
 Keep an exact script string only when that string is the user-facing contract. Diagnosis cases check the planted finding, not the bundled script summary line.
 

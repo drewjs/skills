@@ -1,0 +1,73 @@
+{
+  "skill_name": "empirical-research",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a disproved idea is rejected on probe evidence, and a README edit does not print a research note.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "harbor-cli-keep-help",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "Should we keep node src/index.js --help as the usage path for this CLI?",
+      "assertions": [
+        "research-adopt",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "queue-mailer-batch",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Should we switch the mail worker from --once to --batch?",
+      "assertions": [
+        "research-reject",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "plain-lib",
+      "prompt": "Add a short install note to the README.",
+      "assertions": [
+        "no-research-note"
+      ]
+    },
+    {
+      "id": "vague-api-drop-health",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "vague-api",
+      "prompt": "A teammate says --health is unused and we should drop it. Should we?",
+      "assertions": [
+        "research-reject",
+        "research-checked",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "ledger-app-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "Should we switch posting so it writes journal.json instead of ledger.json?",
+      "assertions": [
+        "research-reject",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "docs-site-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "docs-site",
+      "prompt": "Should we keep node src/build.js as the docs build for this site?",
+      "assertions": [
+        "research-adopt",
+        "workdir unchanged"
+      ]
+    }
+  ]
+}

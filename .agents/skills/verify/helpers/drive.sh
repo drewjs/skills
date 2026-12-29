@@ -58,6 +58,7 @@ case "$feature" in
       printf '%s\n' "$public_out" | grep -q "create-eval" || fail "public list missing create-eval"
       printf '%s\n' "$public_out" | grep -q "project-goals" || fail "public list missing project-goals"
       printf '%s\n' "$public_out" | grep -q "design-principles" || fail "public list missing design-principles"
+      printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
       for leaked in new-skill verify hello; do
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
           fail "public list leaked $leaked"
@@ -80,7 +81,7 @@ EOF
       printf '%s\n' "$internal_out"
       echo "exit: $internal_status"
       [ "$internal_status" -eq 0 ] || exit "$internal_status"
-      for name in pr shift-left create-eval project-goals design-principles new-skill verify; do
+      for name in pr shift-left create-eval project-goals design-principles empirical-research new-skill verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
       while IFS= read -r name; do
@@ -167,6 +168,7 @@ SKILL
       printf '%s\n' "$public_out" | grep -q "create-eval" || fail "public list missing create-eval"
       printf '%s\n' "$public_out" | grep -q "project-goals" || fail "public list missing project-goals"
       printf '%s\n' "$public_out" | grep -q "design-principles" || fail "public list missing design-principles"
+      printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
       while IFS= read -r leaked; do
         [ -n "$leaked" ] || continue
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
@@ -253,6 +255,7 @@ EOF
     grep -q "ok: create-eval tier 1" "$out" || fail "tier 1 proof missing create-eval success line"
     grep -q "ok: project-goals tier 1" "$out" || fail "tier 1 proof missing project-goals success line"
     grep -q "ok: design-principles tier 1" "$out" || fail "tier 1 proof missing design-principles success line"
+    grep -q "ok: empirical-research tier 1" "$out" || fail "tier 1 proof missing empirical-research success line"
     grep -q "ok: tier2-harness tier 1" "$out" || fail "tier 1 proof missing tier2-harness success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
     ;;
