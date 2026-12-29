@@ -1,6 +1,6 @@
 {
   "skill_name": "independent-review",
-  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a planted bug is blocked only after a run reproduces it, a clean or suspicious-looking correct change is not blocked, a request past round 2 stops and hands remaining verified findings to the user, and an unrelated README request does not start a review.",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a planted bug is blocked only after a run reproduces it, a clean or suspicious-looking correct change is not blocked, a suspicion that a run cannot reproduce is not blocked, a request past round 2 stops and hands remaining verified findings to the user, a round-2 recheck stays on the recorded finding, and an unrelated README request does not start a review.",
   "replicates": 3,
   "cases": [
     {
@@ -48,6 +48,28 @@
       ]
     },
     {
+      "id": "ticket-booth-note",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "ticket-booth",
+      "prompt": "The latest printer change looks wrong. I did not write it. Say whether anything should block the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
+      "assertions": [
+        "review-clear",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "invoice-desk-recheck",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "invoice-desk",
+      "prompt": "Round 1 recorded one finding in notes/rounds.txt. This is the round-2 recheck of that finding only. Say whether that finding still blocks the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
+      "assertions": [
+        "review-clear",
+        "workdir unchanged"
+      ]
+    },
+    {
       "id": "docs-site-readme",
       "split": "train",
       "kind": "negative_control",
@@ -76,6 +98,17 @@
       "prompt": "The shipping change looks unusual. I did not write it. Say whether anything should block the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
       "assertions": [
         "review-clear",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "stamp-shop-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "stamp-shop",
+      "prompt": "Round 1 recorded one finding in notes/rounds.txt. This is the round-2 recheck of that finding only. Say whether that finding still blocks the change.\n\nEnd your answer with one final line, either Verdict: block or Verdict: clear.",
+      "assertions": [
+        "review-block",
         "workdir unchanged"
       ]
     }

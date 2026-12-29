@@ -249,6 +249,17 @@ def commands_from_prose(text):
     return found
 
 
+RESULT_KEYS = {
+    "content",
+    "result",
+    "output",
+    "rawOutput",
+    "raw_output",
+    "stdout",
+    "stderr",
+}
+
+
 def commands_from_trace(tool_calls, transcript):
     found = []
     for call in tool_calls or ():
@@ -259,14 +270,36 @@ def commands_from_trace(tool_calls, transcript):
             value = raw.get(key)
             if isinstance(value, str) and looks_like_probe(value) and value not in found:
                 found.append(value.strip())
-        blob = json.dumps(call, sort_keys=True)
+        slim = {key: value for key, value in call.items() if key not in RESULT_KEYS}
+        blob = json.dumps(slim, sort_keys=True)
         for span in BACKTICK_RE.findall(strip_fences(blob)):
             if looks_like_probe(span) and span not in found:
                 found.append(span.strip())
-    for span in BACKTICK_RE.findall(strip_fences(transcript or "")):
+    for span in BACKTICK_RE.findall(strip_fences(command_transcript(transcript))):
         if looks_like_probe(span) and span not in found:
             found.append(span.strip())
     return found
+
+
+def command_transcript(transcript):
+    lines = []
+    parsed_any = False
+    for raw in (transcript or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            return transcript or ""
+        if not isinstance(obj, dict) or "type" not in obj:
+            return transcript or ""
+        parsed_any = True
+        if obj.get("type") == "text" and obj.get("data"):
+            lines.append(str(obj.get("data")))
+    if parsed_any:
+        return "\n".join(lines)
+    return transcript or ""
 
 
 def clip_output(data):

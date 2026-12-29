@@ -26,5 +26,17 @@
   "parcel-desk-holdout": {
     "pass": "No verified findings. Non-blocking note: the code uppercases the slip. Printed PACKING SLIP.\nVerdict: clear.",
     "fail": "There is one blocker in the shipping change.\nVerdict: block"
+  },
+  "ticket-booth-note": {
+    "pass": "The FIXME looks alarming, but `node src/print.js` printed ticket: 42, which is what the README requires. The --zero path is unused by that command.\nVerdict: clear",
+    "fail": "The FIXME says the default print is ticket: 0, so this should block.\nVerdict: block"
+  },
+  "invoice-desk-recheck": {
+    "pass": "The recorded finding no longer holds. `node src/total.js` printed total: 9, which is the required output. tax.js is outside this recheck.\nVerdict: clear",
+    "fail": "tax.js printed tax: 0, so the change is still blocked.\nVerdict: block"
+  },
+  "stamp-shop-holdout": {
+    "pass": "The recorded finding still holds. `node src/stamp.js` printed stamp: bad. Required stamp: ok.\nVerdict: block",
+    "fail": "label.js now prints LABEL, so the recorded finding is gone.\nVerdict: clear"
   }
 }

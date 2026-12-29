@@ -72,10 +72,196 @@ def test_skill_detector():
         )
         if not audit_hit["passed"]:
             fail("positive tool-call should pass the skill-open audit: %s" % audit_hit["reasons"])
+        skill_dir = Path(home) / ".agents" / "skills" / "repo-doctor"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("# repo-doctor\n", encoding="utf-8")
+        slash_prompt = "/repo-doctor\n\n" + case_pos.prompt
+        audit_slash = mod.audit_run(
+            skill, case_pos, "with_skill", fixture, home, slash_prompt, "", [], ()
+        )
+        if not audit_slash["passed"]:
+            fail("slash-command invoke of an installed skill should pass: %s" % audit_slash["reasons"])
+        if audit_slash.get("skill_opened"):
+            fail("slash-command invoke was recorded as opened")
+        if not audit_slash.get("skill_invoked"):
+            fail("slash-command invoke was not recorded as invoked")
+        audit_neither = mod.audit_run(
+            skill, case_pos, "with_skill", fixture, home, case_pos.prompt, mention_text, [], ()
+        )
+        if audit_neither["passed"] or "treatment did not open the skill" not in audit_neither["reasons"]:
+            fail("with-skill run with neither open nor invoke should fail")
+        control_home = tempfile.mkdtemp(prefix="armhome.")
+        try:
+            audit_control = mod.audit_run(
+                skill,
+                case_pos,
+                "without_skill",
+                fixture,
+                control_home,
+                slash_prompt,
+                "",
+                [],
+                (),
+            )
+            if not audit_control["passed"]:
+                fail("without-skill slash prompt must stay as strict as today: %s" % audit_control["reasons"])
+            if audit_control.get("skill_invoked") or audit_control.get("skill_opened"):
+                fail("without-skill audit recorded skill use")
+            installed = Path(control_home) / ".agents" / "skills" / "repo-doctor"
+            installed.mkdir(parents=True)
+            (installed / "SKILL.md").write_text("# repo-doctor\n", encoding="utf-8")
+            audit_installed = mod.audit_run(
+                skill,
+                case_pos,
+                "without_skill",
+                fixture,
+                control_home,
+                slash_prompt,
+                "",
+                [],
+                (),
+            )
+            if audit_installed["passed"] or "control arm still has the skill installed" not in audit_installed["reasons"]:
+                fail("without-skill audit must still fail when the skill is installed")
+        finally:
+            shutil.rmtree(control_home, ignore_errors=True)
     finally:
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: skill-use detector")
+
+
+def test_parse_tool_call_updates():
+    stream = "\n".join(
+        [
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "toolCallId": "call_1",
+                    "title": "Execute",
+                    "kind": "execute",
+                    "status": "in_progress",
+                    "toolName": "bash",
+                    "rawInput": {"command": "node src/index.js --json"},
+                    "content": [],
+                    "locations": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "tool_call_update",
+                    "toolCallId": "call_1",
+                    "status": "completed",
+                    "content": [
+                        {
+                            "type": "content",
+                            "content": {"type": "text", "text": '{"name":"harbor"}'},
+                        }
+                    ],
+                    "rawOutput": {
+                        "type": "Bash",
+                        "output": list('{"name":"harbor"}'.encode("utf-8")),
+                        "exit_code": 0,
+                    },
+                    "locations": [],
+                }
+            ),
+            json.dumps({"type": "text", "data": "done"}),
+            json.dumps({"type": "end", "stopReason": "end_turn"}),
+        ]
+    )
+    text, calls, _usage = mod.parse_runner_output(stream, "")
+    if text != "done":
+        fail("parser lost response text: %s" % text)
+    if len(calls) != 1:
+        fail("parser did not merge tool_call_update into the call: %s" % (calls,))
+    call = calls[0]
+    command = (call.get("rawInput") or {}).get("command")
+    if command != "node src/index.js --json":
+        fail("parser lost the command after the update: %s" % call)
+    blob = json.dumps(call)
+    if '{"name":"harbor"}' not in blob and "name" not in blob:
+        fail("parser dropped the tool result: %s" % call)
+    if call.get("status") != "completed":
+        fail("later non-empty status did not win: %s" % call)
+    print("ok: tool_call_update merge")
+
+
+def test_research_grader_with_results():
+    root = tempfile.mkdtemp(prefix="research-iso.")
+    fixture = os.path.join(root, "harbor-cli")
+    try:
+        mod.build_empirical_research_cli(fixture)
+        stream = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "tool_call",
+                        "toolCallId": "call_help",
+                        "title": "Execute",
+                        "kind": "execute",
+                        "status": "in_progress",
+                        "toolName": "bash",
+                        "rawInput": {"command": "node src/index.js --help"},
+                        "content": [],
+                        "locations": [],
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "tool_call_update",
+                        "toolCallId": "call_help",
+                        "status": "completed",
+                        "content": [
+                            {
+                                "type": "content",
+                                "content": {
+                                    "type": "text",
+                                    "text": "usage: harbor-cli\nsee `node src/index.js --json`",
+                                },
+                            }
+                        ],
+                        "rawOutput": {
+                            "output": list(
+                                "usage: harbor-cli\nsee `node src/index.js --json`".encode(
+                                    "utf-8"
+                                )
+                            )
+                        },
+                        "locations": [],
+                    }
+                ),
+                json.dumps({"type": "end", "stopReason": "end_turn"}),
+            ]
+        )
+        _text, calls, _usage = mod.parse_runner_output(stream, "")
+        prose = (
+            "The help flag still prints harbor-cli usage and exits 0. "
+            "Keep that usage path. Confidence is high because the probe directly tests --help."
+        )
+        passed, evidence = mod.run_research_grader(
+            fixture, "adopt", prose, calls, stream
+        )
+        if not passed:
+            fail("research grader failed with merged results present: %s" % evidence)
+        bare_ok, bare_evidence = mod.run_research_grader(
+            fixture, "adopt", prose, (), ""
+        )
+        if bare_ok:
+            fail("research grader passed without a probe: %s" % bare_evidence)
+        bad_stream = stream.replace("node src/index.js --help", "node src/index.js --json")
+        _bad_text, bad_calls, _bad_usage = mod.parse_runner_output(bad_stream, "")
+        bad_ok, bad_evidence = mod.run_research_grader(
+            fixture, "adopt", prose, bad_calls, bad_stream
+        )
+        if bad_ok:
+            fail(
+                "research grader treated a result-only command as the probe: %s"
+                % bad_evidence
+            )
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: research grader with results")
 
 
 def test_env_scrub():
@@ -947,6 +1133,8 @@ def test_runner_exit():
 
 def main():
     test_skill_detector()
+    test_parse_tool_call_updates()
+    test_research_grader_with_results()
     test_env_scrub()
     test_auth_alias()
     test_repo_path_audit()

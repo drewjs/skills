@@ -436,7 +436,7 @@ def audit_compare(h, spec, case, fixture, home, transcript, sibling_paths, tool_
         "with_skill",
         fixture,
         home,
-        case.prompt,
+        invoked_compare_prompt(spec, case),
         transcript,
         sibling_paths,
         tool_calls,
