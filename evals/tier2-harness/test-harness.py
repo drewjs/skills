@@ -758,6 +758,133 @@ def test_ask_drew_search_audit():
     print("ok: ask-drew search audit")
 
 
+def write_exec(path, body):
+    Path(path).write_text(body, encoding="utf-8")
+    os.chmod(path, 0o755)
+
+
+def test_not_completed_rates():
+    work = Path(tempfile.mkdtemp(prefix="tier2-not-completed."))
+    try:
+        mixed = work / "mixed-crash.sh"
+        mock = work / "mock-ab.sh"
+        shutil.copy2(ROOT / "evals" / "tier2-harness" / "mock-ab.sh", mock)
+        os.chmod(mock, 0o755)
+        write_exec(
+            mixed,
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "if [ ! -f \"${HOME}/.agents/skills/repo-doctor/SKILL.md\" ] && pwd | grep -q quiet-docs; then\n"
+            "  printf 'budget refused\\n' >&2\n"
+            "  exit 75\n"
+            "fi\n"
+            "exec " + str(mock) + ' "$@"\n',
+        )
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "run-tier2.py"),
+                "--skill",
+                "repo-doctor",
+                "--quick",
+                "--runner-cmd",
+                str(mixed),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        out = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode == 0:
+            fail("mixed crash run should not pass\n%s" % out)
+        if "not completed" not in out:
+            fail("mixed crash run did not show not completed\n%s" % out)
+        if "verdict: inconclusive" not in out:
+            fail("mixed crash run missing inconclusive verdict\n%s" % out)
+        results = None
+        for line in (proc.stdout or "").splitlines():
+            if line.startswith("results: "):
+                results = Path(line.split(" ", 1)[1])
+        if results is None:
+            fail("mixed crash run missing results path\n%s" % out)
+        skill_dir = results / "repo-doctor" if (results / "repo-doctor").is_dir() else results
+        benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
+        grading = json.loads((skill_dir / "grading.json").read_text(encoding="utf-8"))
+        if benchmark.get("partial") or benchmark.get("stopped"):
+            fail("wrapper refusal should stay a finished harness run, not a max-runs stop\n%s" % out)
+        unfinished = [
+            row
+            for row in grading["cases"]
+            if row.get("completed") is False
+            or row.get("runner_exit") not in (0, None)
+            or row.get("timed_out")
+        ]
+        if len(unfinished) != 1:
+            fail(
+                "expected exactly one unfinished run, got %s\n%s"
+                % (len(unfinished), out)
+            )
+        crashed = unfinished[0]
+        if (
+            crashed.get("id") != "quiet-docs-drift"
+            or crashed.get("arm") != "without_skill"
+            or crashed.get("replicate") != 1
+        ):
+            fail("unfinished run was not quiet-docs-drift r1 without_skill\n%s" % out)
+        if crashed.get("completed", True):
+            fail("crashed row was marked completed\n%s" % out)
+        without = [row for row in grading["cases"] if row["arm"] == "without_skill"]
+        completed_without = [row for row in without if row.get("completed", True)]
+        if len(completed_without) != len(without) - 1:
+            fail(
+                "mixed crash completed without_skill rows: %s of %s\n%s"
+                % (len(completed_without), len(without), out)
+            )
+        expected = sum(1 for row in completed_without if row["passed"]) / float(
+            len(completed_without)
+        )
+        got = benchmark["arms"]["without_skill"]["pass_rate_mean"]
+        if abs(got - expected) > 1e-9:
+            fail(
+                "without_skill pass rate counted unfinished runs: got %s expected %s"
+                % (got, expected)
+            )
+        naive = sum(1 for row in without if row["passed"]) / float(len(without))
+        if abs(got - naive) < 1e-9 and len(completed_without) != len(without):
+            fail("without_skill pass rate still used the unfinished denominator")
+
+        regrade = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "run-tier2.py"),
+                "--regrade",
+                str(skill_dir),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        re_out = (regrade.stdout or "") + (regrade.stderr or "")
+        if "not completed" not in re_out:
+            fail("regrade did not show not completed\n%s" % re_out)
+        re_results = None
+        for line in (regrade.stdout or "").splitlines():
+            if line.startswith("results: "):
+                re_results = Path(line.split(" ", 1)[1])
+        if re_results is None:
+            fail("regrade missing results path\n%s" % re_out)
+        re_bench = json.loads((re_results / "benchmark.json").read_text(encoding="utf-8"))
+        re_got = re_bench["arms"]["without_skill"]["pass_rate_mean"]
+        if abs(re_got - expected) > 1e-9:
+            fail(
+                "regrade pass rate counted unfinished runs: got %s expected %s"
+                % (re_got, expected)
+            )
+        print("ok: not completed runs excluded from rates")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def test_runner_exit():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="notes-api.")
@@ -787,6 +914,7 @@ def main():
     test_success_line_requires_with_skill_wins()
     test_ask_drew_search_audit()
     test_runner_exit()
+    test_not_completed_rates()
     compare = ROOT / "evals" / "tier2-harness" / "test-compare.py"
     proc = subprocess.run([sys.executable, str(compare)])
     if proc.returncode != 0:

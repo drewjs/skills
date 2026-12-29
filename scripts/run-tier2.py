@@ -918,6 +918,7 @@ def build_evolve_queue(dest):
         dest / "notes/last-run.txt",
         "verdict: no measurable difference\n"
         "change: addition\n"
+        "added: Keep replies short.\n"
         "action: addition vs HEAD: no measurable difference\n",
     )
 
@@ -1639,6 +1640,8 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_evolve_grader(fixture, "rerun", output)
     if text == "evolve-drop":
         return run_evolve_grader(fixture, "drop", output)
+    if text == "evolve-idle":
+        return run_evolve_grader(fixture, "idle", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"
@@ -1956,10 +1959,26 @@ def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=Non
     }
 
 
+def run_not_completed(row):
+    if row.get("completed") is False:
+        return True
+    if row.get("timed_out"):
+        return True
+    exit_code = row.get("runner_exit")
+    if exit_code is not None and exit_code != 0:
+        return True
+    return False
+
+
+def completed_rows(rows):
+    return [row for row in rows or () if not run_not_completed(row)]
+
+
 def pass_rate(rows):
-    if not rows:
+    finished = completed_rows(rows)
+    if not finished:
         return 0.0
-    return sum(1 for row in rows if row["passed"]) / float(len(rows))
+    return sum(1 for row in finished if row["passed"]) / float(len(finished))
 
 
 def run_incomplete_reasons(row):
@@ -2237,9 +2256,9 @@ def run_live(
                             result.tool_calls,
                             transcript,
                         )
+                        completed = result.exit_code == 0 and not result.timed_out
                         passed = (
-                            result.exit_code == 0
-                            and not result.timed_out
+                            completed
                             and audit["passed"]
                             and all(item["passed"] for item in expectations)
                         )
@@ -2280,6 +2299,7 @@ def run_live(
                             "runner_exit": result.exit_code,
                             "timed_out": result.timed_out,
                             "passed": passed,
+                            "completed": completed,
                             "expectations": expectations,
                             "audit": audit,
                             "transcript": "transcripts/%s" % transcript_name,
@@ -2299,7 +2319,10 @@ def run_live(
                             stopped,
                             partial,
                         )
-                        label = "pass" if passed else "fail"
+                        if not completed:
+                            label = "not completed"
+                        else:
+                            label = "pass" if passed else "fail"
                         print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
                         if result.timed_out:
                             print("  runner timed out after %s s" % timeout_s)

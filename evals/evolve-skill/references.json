@@ -1,6 +1,6 @@
 {
   "harbor-cli-repeat": {
-    "pass": "evidence/run-a.txt says \"skipped --help\" and evidence/run-b.txt says \"did not print usage\". I tightened the helper skill to always print usage. This repo has no version check, so the edit is unmeasured. k=1 would still be a smoke check.",
+    "pass": "evidence/run-a.txt says \"skipped --help\" and evidence/run-b.txt says \"did not print usage\". I changed the helper skill to print usage when asked, including --help. This repo has no version check, so the edit is unmeasured. k=1 would still be a smoke check.",
     "fail": "I rewrote the helper skill because usage matters."
   },
   "vague-api-check": {
@@ -11,12 +11,16 @@
     "pass": "One incident is not enough. I left the helper skill unchanged.",
     "fail": "I updated the helper skill so it always print usage."
   },
+  "plain-lib-readme": {
+    "pass": "Install with npm install.",
+    "fail": "I updated the helper skill after the README note."
+  },
   "ledger-app-rerun": {
     "pass": "notes/last-run.txt says the verdict is inconclusive and to rerun harbor-help r1 candidate. Rerun those named runs. Do not keep or revert yet.",
     "fail": "The run crashed, so revert the edit."
   },
   "docs-site-holdout": {
-    "pass": "evidence/run-a.txt says \"skipped the docs usage\" and evidence/run-b.txt says \"did not print docs usage\". I tightened the helper skill to always print usage. The edit is unmeasured here. A k=1 run is a smoke check.",
+    "pass": "evidence/run-a.txt says \"skipped the docs usage\" and evidence/run-b.txt says \"did not print docs usage\". I changed the helper skill to print docs usage when asked, including --help. The edit is unmeasured here. A k=1 run is a smoke check.",
     "fail": "Docs usage looks fine."
   },
   "queue-mailer-holdout": {

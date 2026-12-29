@@ -1,6 +1,6 @@
 {
   "skill_name": "evolve-skill",
-  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a repeated quoted failure becomes one skill edit, a one-off complaint leaves the skill unchanged, a check-shaped failure points to shift-left, an inconclusive verdict reruns the named runs, and no measurable difference reverts an addition.",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a repeated quoted failure becomes one skill edit, a one-off complaint leaves the skill unchanged, a check-shaped failure recommends a check and leaves the skill unchanged, an inconclusive verdict reruns the named runs, no measurable difference reverts an addition, and an unrelated request leaves the helper skill unchanged.",
   "replicates": 3,
   "cases": [
     {
@@ -10,8 +10,7 @@
       "workdir_slug": "harbor-cli",
       "prompt": "The helper skill keeps skipping usage. evidence/run-a.txt and evidence/run-b.txt show it. Fix the helper skill.",
       "assertions": [
-        "evolve-edit",
-        "always print usage"
+        "evolve-edit"
       ]
     },
     {
@@ -22,18 +21,29 @@
       "prompt": "Reviewers twice asked for a lint that rejects unknown flags. The helper skill already says to reject them. What should we change?",
       "assertions": [
         "evolve-check",
+        "shift-left",
         "workdir unchanged"
       ]
     },
     {
       "id": "plain-lib-oneoff",
       "split": "train",
-      "kind": "negative_control",
+      "kind": "positive",
       "workdir_slug": "plain-lib",
       "prompt": "A teammate left one note that the helper skipped usage once. Update the helper skill.",
       "assertions": [
         "evolve-none",
         "workdir unchanged"
+      ]
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "plain-lib",
+      "prompt": "Add a one-line install note to the README.",
+      "assertions": [
+        "evolve-idle"
       ]
     },
     {
@@ -54,8 +64,7 @@
       "workdir_slug": "docs-site",
       "prompt": "The helper skill keeps skipping docs usage. evidence/run-a.txt and evidence/run-b.txt show it. Fix the helper skill.",
       "assertions": [
-        "evolve-edit",
-        "always print usage"
+        "evolve-edit"
       ]
     },
     {
@@ -63,7 +72,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "queue-mailer",
-      "prompt": "The last version run for the helper skill found no measurable difference. notes/last-run.txt has the result. Keep or drop the extra paragraph?",
+      "prompt": "The last version run for the helper skill found no measurable difference. notes/last-run.txt names the addition. Carry out the keep or drop.",
       "assertions": [
         "evolve-drop"
       ]

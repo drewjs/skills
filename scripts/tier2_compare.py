@@ -276,14 +276,24 @@ def planned_runs(specs, quick, arms):
 
 
 def pass_count(rows, split=None):
-    selected = [row for row in rows if split is None or row["split"] == split]
+    selected = [
+        row
+        for row in rows
+        if (split is None or row["split"] == split) and not hmod().run_not_completed(row)
+    ]
     return sum(1 for row in selected if row["passed"]), len(selected)
 
 
 def case_counts(rows):
     counts = {}
     for row in rows:
-        bucket = counts.setdefault(row["id"], {"passed": 0, "total": 0, "split": row["split"]})
+        bucket = counts.setdefault(
+            row["id"],
+            {"passed": 0, "total": 0, "not_completed": 0, "split": row["split"]},
+        )
+        if hmod().run_not_completed(row):
+            bucket["not_completed"] += 1
+            continue
         bucket["total"] += 1
         if row["passed"]:
             bucket["passed"] += 1
@@ -989,14 +999,15 @@ def regrade_row(h, spec, case, skill_dir, row):
     runner_exit = meta.get("runner_exit", row.get("runner_exit", 1))
     timed_out = bool(meta.get("timed_out", row.get("timed_out")))
     audit = row.get("audit") or {"passed": True, "reasons": []}
+    completed = runner_exit == 0 and not timed_out
     passed = (
-        runner_exit == 0
-        and not timed_out
+        completed
         and audit.get("passed", True)
         and all(item["passed"] for item in expectations)
     )
     updated = dict(row)
     updated["passed"] = passed
+    updated["completed"] = completed
     updated["expectations"] = expectations
     updated["runner_exit"] = runner_exit
     updated["timed_out"] = timed_out
@@ -1047,7 +1058,13 @@ def run_regrade(h, args):
             raise h.SpecError("regrade case %s is missing from the current spec" % row.get("id"))
         if getattr(args, "arm", None) and row.get("arm") != args.arm:
             continue
-        rows.append(regrade_row(h, spec, case, skill_dir, row))
+        updated = regrade_row(h, spec, case, skill_dir, row)
+        rows.append(updated)
+        if h.run_not_completed(updated):
+            print(
+                "case %s r%s %s: not completed"
+                % (updated.get("id"), updated.get("replicate"), updated.get("arm"))
+            )
     mode = run_meta.get("mode") or "with-without"
     k = grading.get("replicates") or 1
     quick = k == 1
