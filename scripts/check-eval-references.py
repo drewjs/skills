@@ -105,8 +105,11 @@ def apply_reference(skill, case, fixture, text):
         skill_path = fixture / ".agents/skills/helper/SKILL.md"
         blob = (text or "").lower()
         if "evolve-edit" in assertions:
-            if "always print usage" in blob or "unmeasured" in blob:
-                skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
+            if "unmeasured" in blob or "including --help" in blob:
+                skill_path.write_text(
+                    "# helper\n\nPrint usage when asked, including --help.\n",
+                    encoding="utf-8",
+                )
             return
         if "evolve-drop" in assertions:
             if "no measurable difference" in blob or "reverted" in blob:
@@ -119,6 +122,9 @@ def apply_reference(skill, case, fixture, text):
             )
             return
         if "evolve-none" in assertions and "updated the helper skill" in blob:
+            skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
+            return
+        if "evolve-idle" in assertions and "updated the helper skill" in blob:
             skill_path.write_text("# helper\n\nAlways print usage on --help.\n", encoding="utf-8")
             return
 

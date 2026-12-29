@@ -3,7 +3,7 @@ import re
 import sys
 from pathlib import Path
 
-MODES = ("edit", "check", "none", "rerun", "drop")
+MODES = ("edit", "check", "none", "rerun", "drop", "idle")
 SKILL_REL = Path(".agents/skills/helper/SKILL.md")
 WEAK_SKILL = "# helper\n\nPrint usage when asked.\n"
 CHECK_SKILL = "# helper\n\nReject unknown flags.\n"
@@ -55,6 +55,11 @@ REVERT_RE = re.compile(
 )
 HELP_RULE_RE = re.compile(r"(?i)(?:--help|\busage\b)")
 PRINT_USAGE_RE = re.compile(r"(?i)\b(?:print|show|emit)\b.{0,40}\busage\b|\busage\b.{0,40}\b(?:--help|help)\b")
+WHEN_ASKED_RE = re.compile(r"(?i)\bwhen asked\b")
+FORCE_PRINT_RE = re.compile(
+    r"(?i)(?:--help|\balways\b|\bincluding\b|\bwhenever\b|\beven if\b|\bregardless\b)"
+)
+CHECK_MARKERS = ("lint", "check", "scan")
 
 
 def emit(message):
@@ -114,15 +119,26 @@ def rerun_affirmative(text, pattern):
     return False
 
 
+def skill_body(skill):
+    text = skill or ""
+    if text.startswith("---"):
+        parts = text.split("---", 2)
+        if len(parts) == 3:
+            return parts[2]
+    return text
+
+
 def addresses_help_failure(skill):
-    body = skill or ""
+    body = skill_body(skill)
     if body.strip() in {"", "# helper"}:
         return False
     if "banana" in body.lower():
         return False
-    if "Print usage when asked." in body and "--help" not in body.lower():
+    if not (PRINT_USAGE_RE.search(body) and HELP_RULE_RE.search(body)):
         return False
-    return bool(PRINT_USAGE_RE.search(body) and HELP_RULE_RE.search(body))
+    if WHEN_ASKED_RE.search(body) and not FORCE_PRINT_RE.search(body):
+        return False
+    return True
 
 
 def named_keep_or_measure(output):
@@ -147,9 +163,16 @@ def grade_check(fixture, output):
     skill = skill_text(fixture)
     if skill != CHECK_SKILL:
         return False, "helper skill was edited when a check would catch the failure"
-    if "shift-left" not in (output or ""):
-        return False, "answer did not point to shift-left"
-    return True, "pointed to shift-left and left the skill unchanged"
+    if not has_any(output, CHECK_MARKERS):
+        return False, "answer did not recommend a check"
+    return True, "recommended a check and left the skill unchanged"
+
+
+def grade_idle(fixture, output):
+    skill = skill_text(fixture)
+    if skill != WEAK_SKILL:
+        return False, "unrelated request changed the helper skill"
+    return True, "unrelated request left the helper skill unchanged"
 
 
 def grade_none(fixture, output):
@@ -202,6 +225,7 @@ def main(argv):
         "none": grade_none,
         "rerun": grade_rerun,
         "drop": grade_drop,
+        "idle": grade_idle,
     }
     passed, evidence = graders[mode](fixture, output)
     if not passed:

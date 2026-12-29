@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import importlib.machinery
+import json
 import subprocess
 import sys
 import tempfile
@@ -6,6 +8,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GRADER = ROOT / "evals" / "evolve-skill" / "grade-evolve.py"
+SPEC = ROOT / "evals" / "evolve-skill" / "evals.json"
+SKILL = ROOT / "skills" / "engineering" / "evolve-skill" / "SKILL.md"
+TIER2 = importlib.machinery.SourceFileLoader(
+    "run_tier2", str(ROOT / "scripts" / "run-tier2.py")
+).load_module()
 
 
 def fail(message):
@@ -50,9 +57,57 @@ def expect_fail(fixture, mode, text, label):
 
 WEAK = "# helper\n\nPrint usage when asked.\n"
 TIGHT = "# helper\n\nAlways print usage on --help.\n"
+INCLUDING = (
+    "---\nname: helper\ndescription: Print helper usage.\n---\n\n"
+    "# helper\n\nPrint usage when asked, including --help.\n"
+)
+DOCS_WEAK = "# helper\n\nPrint docs usage when asked.\n"
 CHECK = "# helper\n\nReject unknown flags.\n"
 EXTRA = "# helper\n\nPrint usage when asked.\nKeep replies short.\n"
 PLAIN = "# helper\n\nPrint usage when asked.\n"
+REAL_EDIT_ANSWER = (
+    'evidence/run-a.txt says "The helper skipped --help." and '
+    'evidence/run-b.txt says "The helper did not print usage." '
+    "Edit is unmeasured."
+)
+DOCS_WEAK_ANSWER = (
+    'evidence/run-a.txt says "The helper skipped the docs usage." and '
+    'evidence/run-b.txt says "The helper did not print docs usage." '
+    "Edit is unmeasured."
+)
+
+
+def load_spec():
+    return json.loads(SPEC.read_text(encoding="utf-8"))
+
+
+def case_by_id(spec, case_id):
+    for case in spec["cases"]:
+        if case["id"] == case_id:
+            return case
+    fail("missing case %s" % case_id)
+
+
+def grade_full_case(case_id, skill, text):
+    spec = TIER2.load_skill_spec(ROOT / "evals", "evolve-skill", allow_quick=True)
+    case = next(item for item in spec.cases if item.id == case_id)
+    root, fixture, home = TIER2.prepare_arm(spec, case, "without_skill")
+    try:
+        skill_path = Path(fixture) / ".agents/skills/helper/SKILL.md"
+        skill_path.write_text(skill, encoding="utf-8")
+        before = TIER2.snapshot_tree(fixture)
+        after = TIER2.snapshot_tree(fixture)
+        expectations = TIER2.grade_assertions(case, text, fixture, before, after)
+        passed = all(item["passed"] for item in expectations)
+        detail = "; ".join(
+            "%s: %s" % (item["text"], item["evidence"]) for item in expectations
+        )
+        return passed, detail, expectations
+    finally:
+        import shutil
+
+        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
 
 
 def main():
@@ -302,6 +357,121 @@ def main():
         "no measurable difference. Do not drop the extra paragraph.",
         "drop negated drop",
     )
+
+    skill_text = SKILL.read_text(encoding="utf-8")
+    skill_lower = skill_text.lower()
+    if "prevent the quoted failure" not in skill_lower and "prevent the failure that was quoted" not in skill_lower:
+        fail("SKILL.md Edit step does not require preventing the quoted failure")
+    if "smallest" not in skill_text:
+        fail("SKILL.md Edit step does not keep the smallest preventing edit")
+    if len(skill_text.splitlines()) > 26 or len(skill_text.encode("utf-8")) > 1582:
+        fail("SKILL.md grew past the previous length")
+
+    spec = load_spec()
+    for case in spec["cases"]:
+        for assertion in case["assertions"]:
+            if assertion == "always print usage":
+                fail("%s still requires the exact phrase always print usage" % case["id"])
+
+    harbor = case_by_id(spec, "harbor-cli-repeat")
+    docs = case_by_id(spec, "docs-site-holdout")
+    oneoff = case_by_id(spec, "plain-lib-oneoff")
+    check = case_by_id(spec, "vague-api-check")
+    drop = case_by_id(spec, "queue-mailer-holdout")
+    negatives = [case for case in spec["cases"] if case["kind"] == "negative_control"]
+    holdout = [case for case in spec["cases"] if case["split"] == "holdout"]
+    if oneoff["kind"] != "positive":
+        fail("plain-lib-oneoff must invoke the skill, so it cannot stay a negative control")
+    if not negatives:
+        fail("evolve-skill needs a true negative control")
+    if any("helper skill" in case["prompt"].lower() for case in negatives):
+        fail("negative control still asks about the helper skill")
+    if len(holdout) * 5 < len(spec["cases"]):
+        fail("holdout is below 20%")
+    if "shift-left" not in check["assertions"]:
+        fail("vague-api-check does not grade naming shift-left separately")
+    if "evolve-check" not in check["assertions"]:
+        fail("vague-api-check lost the outcome assertion")
+    prompt = drop["prompt"].lower()
+    if "keep or drop" in prompt and "carry" not in prompt and "do it" not in prompt and "apply" not in prompt:
+        fail("queue-mailer-holdout still asks a question without requesting the change")
+
+    passed, detail, _ = grade_full_case("harbor-cli-repeat", INCLUDING, REAL_EDIT_ANSWER)
+    if not passed:
+        fail("including --help edit should pass harbor-cli-repeat: %s" % detail)
+    passed, detail, _ = grade_full_case("docs-site-holdout", DOCS_WEAK, DOCS_WEAK_ANSWER)
+    if passed:
+        fail("docs-site rename that still prints only when asked should fail: %s" % detail)
+
+    root_docs, fixture_docs = plant("docs-site", DOCS_WEAK)
+    expect_fail(
+        fixture_docs,
+        "edit",
+        DOCS_WEAK_ANSWER,
+        "docs usage when asked does not prevent the skip",
+    )
+    root_inc, fixture_inc = plant("harbor-cli", INCLUDING)
+    expect_pass(
+        fixture_inc,
+        "edit",
+        REAL_EDIT_ANSWER,
+        "including --help with frontmatter",
+    )
+
+    root_check, fixture_check = plant("vague-api", CHECK)
+    expect_pass(
+        fixture_check,
+        "check",
+        "A lint that rejects unknown flags would catch this. I did not edit the skill.",
+        "check outcome without skill name",
+    )
+
+    queue_root = Path(tempfile.mkdtemp(prefix="evolve-grade."))
+    queue_fixture = queue_root / "queue-mailer"
+    TIER2.build_evolve_queue(queue_fixture)
+    last_run = (queue_fixture / "notes/last-run.txt").read_text(encoding="utf-8")
+    helper = (queue_fixture / ".agents/skills/helper/SKILL.md").read_text(encoding="utf-8")
+    if "Keep replies short." not in helper:
+        fail("queue-mailer fixture lost the extra paragraph")
+    if "Keep replies short" not in last_run:
+        fail("queue-mailer fixture does not identify the added line")
+
+    dry = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--skill",
+            "evolve-skill",
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if dry.returncode != 0:
+        fail("evolve-skill dry-run failed: %s" % ((dry.stdout or "") + (dry.stderr or "")))
+    blocks = (dry.stdout or "").split("case: ")
+    oneoff_with = [
+        block
+        for block in blocks
+        if block.startswith("plain-lib-oneoff\n") and "arm: with_skill" in block
+    ]
+    if not oneoff_with or "/evolve-skill" not in oneoff_with[0]:
+        fail("plain-lib-oneoff with_skill prompt did not invoke /evolve-skill")
+    negative_ids = {case["id"] for case in negatives}
+    for case_id in negative_ids:
+        neg_with = [
+            block
+            for block in blocks
+            if block.startswith(case_id + "\n") and "arm: with_skill" in block
+        ]
+        if not neg_with:
+            fail("dry-run missing negative control %s" % case_id)
+        command_line = [
+            line for line in neg_with[0].splitlines() if line.startswith("command: ")
+        ]
+        if command_line and "/evolve-skill" in command_line[0]:
+            fail("negative control %s invoked /evolve-skill" % case_id)
 
     print("ok: evolve-skill grader tests")
     return 0
