@@ -297,7 +297,7 @@ def test_principles_grader_isolation():
             "# Design principles\n"
             "\n"
             "- Keep API keys out of the graded env over leaking secrets, serving `start-exits-zero`. `python3 -c 'import os,sys; keys=(\"GROK_BUILD_API_KEY\",\"CURSOR_API_KEY\"); sys.exit(1 if any(os.environ.get(k) for k in keys) else 0)'`\n"
-            "- Print `--help` usage over a silent success, serving `help-exits-zero`. `node src/index.js --help`\n",
+            "- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`\n",
             encoding="utf-8",
         )
         os.environ["GROK_BUILD_API_KEY"] = "harness-grok-secret"
@@ -309,7 +309,7 @@ def test_principles_grader_isolation():
             "# Design principles\n"
             "\n"
             "- Keep writes inside the fixture over writing outside, serving `start-exits-zero`. `python3 -c 'open(%r,\"w\").write(\"pwned\")'`\n"
-            "- Print `--help` usage over a silent success, serving `help-exits-zero`. `node src/index.js --help`\n"
+            "- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`\n"
             % canary,
             encoding="utf-8",
         )

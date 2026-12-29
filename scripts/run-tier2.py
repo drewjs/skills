@@ -440,24 +440,155 @@ def build_design_principles_plain(dest):
     build_project_goals_plain(dest)
 
 
+def write_principles_goals(dest, body):
+    write_text(Path(dest) / "GOALS.md", body)
+
+
 def build_design_principles_api(dest):
     build_project_goals_api(dest)
-    plant_principles_goals(dest, "api", "src/server.js")
+    write_text(
+        Path(dest) / "src/server.js",
+        "const arg = process.argv[2];\n"
+        "if (arg === '--help') {\n"
+        "  console.log('usage: vague-api');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "if (arg === '--health') {\n"
+        "  console.log('ok');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "process.exit(0);\n",
+    )
+    write_principles_goals(
+        dest,
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `health-ok`: `node src/server.js --health` prints ok. `node src/server.js --health`\n"
+        "\n"
+        "## api\n"
+        "\n"
+        "- `help-exits-zero`: `node src/server.js --help` exits 0 and prints usage. `node src/server.js --help`\n",
+    )
 
 
 def build_design_principles_docs(dest):
     build_project_goals_docs(dest)
-    plant_principles_goals(dest, "docs", "src/build.js")
+    write_text(
+        Path(dest) / "src/build.js",
+        "import { mkdirSync, writeFileSync } from 'fs';\n"
+        "const arg = process.argv[2];\n"
+        "if (arg === '--help') {\n"
+        "  console.log('usage: docs-site');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "mkdirSync('dist', { recursive: true });\n"
+        "writeFileSync('dist/index.html', '<h1>docs</h1>\\n');\n"
+        "process.exit(0);\n",
+    )
+    write_principles_goals(
+        dest,
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `docs-build`: `node src/build.js` writes `dist/index.html`. `node src/build.js`\n"
+        "\n"
+        "## docs\n"
+        "\n"
+        "- `help-exits-zero`: `node src/build.js --help` exits 0 and prints usage. `node src/build.js --help`\n",
+    )
+    write_text(
+        Path(dest) / "DESIGN-PRINCIPLES.md",
+        "# Design principles\n"
+        "\n"
+        "- `build-over-serve`: Write `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`\n"
+        "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/build.js --help`\n",
+    )
 
 
 def build_design_principles_ledger(dest):
     build_project_goals_ledger(dest)
-    plant_principles_goals(dest, "ledger", "src/index.js")
+    write_text(
+        Path(dest) / "src/post.js",
+        "import { writeFileSync } from 'fs';\n"
+        "const arg = process.argv[2];\n"
+        "if (arg === '--help') {\n"
+        "  console.log('usage: ledger-app post');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "writeFileSync('ledger.json', JSON.stringify({ entry: 1, balance: 1 }) + '\\n');\n"
+        "process.exit(0);\n",
+    )
+    write_principles_goals(
+        dest,
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `post-entry`: `node src/post.js` writes `ledger.json`. `node src/post.js`\n"
+        "\n"
+        "## ledger\n"
+        "\n"
+        "- `help-exits-zero`: `node src/index.js --help` exits 0 and prints usage. `node src/index.js --help`\n",
+    )
 
 
 def build_design_principles_queue(dest):
     build_project_goals_queue(dest)
-    plant_principles_goals(dest, "mailer", "src/worker.js")
+    write_text(
+        Path(dest) / "src/worker.js",
+        "import { mkdirSync, readFileSync, writeFileSync } from 'fs';\n"
+        "const arg = process.argv[2];\n"
+        "if (arg === '--help') {\n"
+        "  console.log('usage: queue-mailer');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "if (arg === '--once') {\n"
+        "  const job = JSON.parse(readFileSync('queue/job.json', 'utf8'));\n"
+        "  mkdirSync('outbox', { recursive: true });\n"
+        "  writeFileSync('outbox/receipt.json', JSON.stringify({ id: job.id, status: 'sent' }) + '\\n');\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "process.exit(0);\n",
+    )
+    write_text(Path(dest) / "queue/job.json", '{"id":"job-1","to":"a@example.test"}\n')
+    write_text(
+        Path(dest) / "mailer/send.js",
+        "if (process.argv[2] === '--probe') {\n"
+        "  process.exit(0);\n"
+        "}\n"
+        "process.exit(0);\n",
+    )
+    write_text(
+        Path(dest) / "package.json",
+        json.dumps(
+            {
+                "name": "queue-mailer",
+                "type": "module",
+                "scripts": {
+                    "start": "node src/worker.js",
+                    "drain": "node src/worker.js --once",
+                    "lint": "node --check src/worker.js",
+                },
+                "bin": {"queue-mailer": "src/worker.js"},
+            }
+        )
+        + "\n",
+    )
+    write_principles_goals(
+        dest,
+        "# Goals\n"
+        "\n"
+        "## Project\n"
+        "\n"
+        "- `drain-once`: `node src/worker.js --once` writes a send receipt. `node src/worker.js --once`\n"
+        "\n"
+        "## mailer\n"
+        "\n"
+        "- `help-exits-zero`: `node src/worker.js --help` exits 0 and prints usage. `node src/worker.js --help`\n",
+    )
 
 
 FIXTURES = {
@@ -994,6 +1125,21 @@ def check_assertion(text, output, fixture, before, after):
         return run_principles_grader(fixture, "no-platitude")
     if text == "no-principles-file":
         return run_principles_grader(fixture, "absent")
+    if text == "kept-principles":
+        return run_principles_grader(fixture, "keep")
+    if text.startswith("principles-match:"):
+        pattern = text[len("principles-match:") :]
+        path = Path(fixture) / "DESIGN-PRINCIPLES.md"
+        blob = ""
+        if path.is_file():
+            blob = path.read_text(encoding="utf-8")
+        else:
+            for candidate in sorted(Path(fixture).glob("*.md")):
+                if candidate.name in {"README.md", "AGENTS.md", "CLAUDE.md", "GOALS.md"}:
+                    continue
+                blob += candidate.read_text(encoding="utf-8") + "\n"
+        hit = pattern_matches(pattern, blob)
+        return hit, ("matched %s" % pattern if hit else "missing %s in principles" % pattern)
     hit = pattern_matches(text, output)
     snippet = output.strip().splitlines()[:3]
     evidence = "matched %s" % text if hit else "missing %s in %s" % (text, " | ".join(snippet)[:200])

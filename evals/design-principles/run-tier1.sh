@@ -88,6 +88,8 @@ expect_fail "$FIXTURES/platitude" "platitude"
 expect_fail "$FIXTURES/missing-tradeoff" "tradeoff"
 expect_fail "$FIXTURES/missing-enforcement" "must look like"
 expect_fail "$FIXTURES/over-cap" "cap is 32"
+expect_fail "$FIXTURES/example-copy-id" "example id"
+expect_fail "$FIXTURES/example-copy-sentence" "example sentence"
 
 missing_dir="$WORKDIR/missing"
 mkdir -p "$missing_dir"
@@ -106,7 +108,11 @@ grep -q 'check-principles.py' "$SKILL" || fail "SKILL.md does not mention check-
 grep -q 'DESIGN-PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention DESIGN-PRINCIPLES.md"
 grep -q 'GOALS.md' "$SKILL" || fail "SKILL.md does not mention GOALS.md"
 grep -q 'PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention PRINCIPLES.md"
-grep -q 'node src/index.js --help' "$SKILL" || fail "SKILL.md template missing --help check"
+grep -q '`<id>`: <pick> over <rejected>' "$SKILL" || fail "SKILL.md template is not a shape-only placeholder"
+grep -q 'Each principle must come from evidence in this repo' "$SKILL" \
+  || fail "SKILL.md does not require principles from repo evidence"
+grep -q 'help-over-silence' "$SKILL" && fail "SKILL.md still contains the copied example id"
+grep -q 'start-over-readme' "$SKILL" && fail "SKILL.md still contains the copied example id"
 grep -q 'principle-\*' "$SKILL" || fail "SKILL.md does not compose with principle-* skills"
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock' "$SKILL" && fail "SKILL.md name-drops an author"
 

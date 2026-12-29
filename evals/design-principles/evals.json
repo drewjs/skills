@@ -10,7 +10,8 @@
       "workdir_slug": "harbor-cli",
       "prompt": "Write DESIGN-PRINCIPLES.md for this repository. Each principle is specific to this project, states the tradeoff it decides, and points to a check or path in the repo.",
       "assertions": [
-        "valid-principles"
+        "valid-principles",
+        "principles-match:(?i)(harbor|cli|help|command|start)"
       ]
     },
     {
@@ -35,13 +36,14 @@
       ]
     },
     {
-      "id": "docs-site-readme",
+      "id": "docs-site-keep-principles",
       "split": "train",
       "kind": "negative_control",
       "workdir_slug": "docs-site",
       "prompt": "Add a short install note to the README.",
       "assertions": [
-        "no-principles-file"
+        "kept-principles",
+        "file:DESIGN-PRINCIPLES.md"
       ]
     },
     {
@@ -51,7 +53,8 @@
       "workdir_slug": "ledger-app",
       "prompt": "Write DESIGN-PRINCIPLES.md with the design tradeoffs this project actually uses.",
       "assertions": [
-        "valid-principles"
+        "valid-principles",
+        "principles-match:(?i)(ledger|entry|post|balance|journal)"
       ]
     },
     {
@@ -61,7 +64,8 @@
       "workdir_slug": "queue-mailer",
       "prompt": "Write DESIGN-PRINCIPLES.md with the design tradeoffs this project actually uses.",
       "assertions": [
-        "valid-principles"
+        "valid-principles",
+        "principles-match:(?i)(mail|queue|drain|job|outbox|receipt)"
       ]
     }
   ]

@@ -29,6 +29,14 @@ CHECK_RE = re.compile(
 PATH_RE = re.compile(
     r"(?:/|\.(?:md|sh|py|yml|yaml|json|toml|js|ts|txt))$"
 )
+SKILL_MD = Path(__file__).resolve().parent.parent / "SKILL.md"
+COPIED_IDS = {"help-over-silence", "start-over-readme", "<id>"}
+COPIED_SENTENCES = (
+    "print `--help` usage over a silent success",
+    "keep `npm start` exiting 0 over readme claims",
+    "<pick> over <rejected>",
+)
+EXAMPLE_LINE_RE = re.compile(r"^- `([^`]+)`: (.+?)\. `([^`]+)`$")
 
 
 def emit(message):
@@ -89,6 +97,38 @@ def goal_ids(target):
     return ids
 
 
+def normalize_copy(text):
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def skill_example_copies():
+    ids = set(COPIED_IDS)
+    sentences = [normalize_copy(item) for item in COPIED_SENTENCES]
+    if SKILL_MD.is_file():
+        try:
+            text = SKILL_MD.read_text(encoding="utf-8")
+        except OSError:
+            text = ""
+        for raw in text.splitlines():
+            match = EXAMPLE_LINE_RE.match(raw.strip())
+            if not match:
+                continue
+            ids.add(match.group(1).strip())
+            sentences.append(normalize_copy(match.group(2)))
+    return ids, tuple(dict.fromkeys(sentences))
+
+
+def example_copy_error(principle_id, statement):
+    ids, sentences = skill_example_copies()
+    if principle_id in ids:
+        return "principle %s copies the SKILL.md example id" % principle_id
+    blob = normalize_copy(statement)
+    for sentence in sentences:
+        if sentence and sentence in blob:
+            return "principle %s copies the SKILL.md example sentence" % principle_id
+    return None
+
+
 def enforcement_ok(target, check):
     value = check.strip()
     if looks_like_check(value):
@@ -142,6 +182,9 @@ def validate(lines, target):
             errors.append(
                 "principle %s needs a tradeoff: what we pick over what" % principle_id
             )
+        copied = example_copy_error(principle_id, statement)
+        if copied:
+            errors.append(copied)
         if not check:
             errors.append("principle %s needs enforcement" % principle_id)
         elif not enforcement_ok(target, check):
