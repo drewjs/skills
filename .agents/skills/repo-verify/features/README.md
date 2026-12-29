@@ -5,8 +5,8 @@ This directory is the maintained source for verifying the user-facing behavior o
 ## Baseline preconditions
 
 - Work from the repository root.
-- Run `.agents/skills/verify/helpers/launch.sh` and require `ready`.
-- Run `.agents/skills/verify/helpers/doctor.sh` and require exit 0.
+- Run `.agents/skills/repo-verify/helpers/launch.sh` and require `ready`.
+- Run `.agents/skills/repo-verify/helpers/doctor.sh` and require exit 0.
 - Keep `INSTALL_INTERNAL_SKILLS` unset unless a step sets it.
 - Do not install skills into this checkout.
 
@@ -14,7 +14,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Start every recipe from the baseline state unless its preconditions say otherwise.
 - Treat every command as literal.
-- Run drives through `.agents/skills/verify/helpers/drive.sh <feature>`.
+- Run drives through `.agents/skills/repo-verify/helpers/drive.sh <feature>`.
 - Keep proof artifacts under `.scratch/verify-evidence/`. Cleanup does not remove them.
 
 ## Proof and skip reporting

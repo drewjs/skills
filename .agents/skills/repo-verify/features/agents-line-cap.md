@@ -19,7 +19,7 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Count lines.** Run `.agents/skills/verify/helpers/drive.sh agents-line-cap`. The helper prints `wc -l AGENTS.md`. The count is at most 32.
+- **Count lines.** Run `.agents/skills/repo-verify/helpers/drive.sh agents-line-cap`. The helper prints `wc -l AGENTS.md`. The count is at most 32.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/agents-line-cap.txt`. The transcript shows the count and `ok: AGENTS.md line cap`.
 
 ## Gotchas

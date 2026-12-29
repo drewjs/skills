@@ -19,7 +19,7 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Run checks.** Run `.agents/skills/verify/helpers/drive.sh check-skills`. The helper runs `scripts/check-skills.sh`. Exit code `0` and stdout contain `ok: all skill checks passed`.
+- **Run checks.** Run `.agents/skills/repo-verify/helpers/drive.sh check-skills`. The helper runs `scripts/check-skills.sh`. Exit code `0` and stdout contain `ok: all skill checks passed`.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/check-skills.txt`. The transcript shows the command, the smoke-install success line, and the final ok line.
 
 ## Gotchas

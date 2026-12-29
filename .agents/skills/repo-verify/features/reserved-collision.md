@@ -20,7 +20,7 @@ Preconditions:
 - Doctor exited 0.
 - `skills/personal/poteto-mode` does not already exist.
 
-- **Reject a colliding name.** Run `.agents/skills/verify/helpers/drive.sh reserved-collision`. The helper writes a temporary `skills/personal/poteto-mode/SKILL.md` with `metadata.internal: true`, runs `scripts/check-skills.sh`, and requires a non-zero exit whose output mentions `poteto-mode` and the reserved `pstack` source.
+- **Reject a colliding name.** Run `.agents/skills/repo-verify/helpers/drive.sh reserved-collision`. The helper writes a temporary `skills/personal/poteto-mode/SKILL.md` with `metadata.internal: true`, runs `scripts/check-skills.sh`, and requires a non-zero exit whose output mentions `poteto-mode` and the reserved `pstack` source.
 - **Clean up.** The same drive deletes the temporary skill directory. `skills/personal/poteto-mode` is gone.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/reserved-collision.txt`. The transcript shows the failing check and the cleanup.
 

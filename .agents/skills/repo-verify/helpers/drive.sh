@@ -59,7 +59,7 @@ case "$feature" in
       printf '%s\n' "$public_out" | grep -q "project-goals" || fail "public list missing project-goals"
       printf '%s\n' "$public_out" | grep -q "design-principles" || fail "public list missing design-principles"
       printf '%s\n' "$public_out" | grep -q "empirical-research" || fail "public list missing empirical-research"
-      for leaked in new-skill verify hello; do
+      for leaked in new-skill repo-verify hello; do
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
           fail "public list leaked $leaked"
         fi
@@ -81,7 +81,7 @@ EOF
       printf '%s\n' "$internal_out"
       echo "exit: $internal_status"
       [ "$internal_status" -eq 0 ] || exit "$internal_status"
-      for name in pr shift-left create-eval project-goals design-principles empirical-research new-skill verify; do
+      for name in pr shift-left create-eval project-goals design-principles empirical-research new-skill repo-verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
       while IFS= read -r name; do

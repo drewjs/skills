@@ -67,7 +67,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 
 - `.agents/skills/new-skill/`: scaffold a new experimental skill.
 - `.agents/skills/pr/`, `.agents/skills/shift-left/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, and `.agents/skills/empirical-research/`: repo-local entry points for the public skills.
-- `.agents/skills/verify/`: drive the repo checks and install smoke test.
+- `.agents/skills/repo-verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
 - `scripts/generate-readme-index.py`: rewrite the Reference index from shipped skill frontmatter. Vendored purpose lines may come from `index-overrides.json`.

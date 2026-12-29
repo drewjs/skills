@@ -22,7 +22,7 @@ Preconditions:
 - Doctor exited 0.
 - The install target is a temp `HOME`, not this checkout and not the real user home.
 
-- **Hide the personal skills.** Run `.agents/skills/verify/helpers/drive.sh install-personal-skill`. The helper runs `npx skills add . --list --no-telemetry`. Stdout does not name `repo-doctor` or `setup-repo`.
+- **Hide the personal skills.** Run `.agents/skills/repo-verify/helpers/drive.sh install-personal-skill`. The helper runs `npx skills add . --list --no-telemetry`. Stdout does not name `repo-doctor` or `setup-repo`.
 - **Install into a temp HOME.** The same drive runs `npx skills add <repo> --skill repo-doctor -g -y --no-telemetry --agent cursor` and `npx skills add <repo> --skill setup-repo -g -y --no-telemetry --agent cursor` with `HOME` set to a temp directory.
 - **Confirm installed files.** The temp home contains `.agents/skills/repo-doctor/SKILL.md` and executable `.agents/skills/repo-doctor/scripts/audit-repo.sh`. It also contains `.agents/skills/setup-repo/SKILL.md` and executable `.agents/skills/setup-repo/scripts/plan-setup.sh`.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/install-personal-skill.txt`. The transcript shows the public list, both install commands, and the installed files.
