@@ -580,6 +580,249 @@ def test_regrade():
     print("ok: regrade")
 
 
+def write_exec(path, body):
+    Path(path).write_text(body, encoding="utf-8")
+    os.chmod(path, 0o755)
+
+
+def crash_runner(dest, crash_when_marked):
+    marked = "CRASH_MARK" in crash_when_marked
+    write_exec(
+        dest,
+        """#!/usr/bin/env bash
+set -euo pipefail
+skill_md=""
+for candidate in \\
+  "${HOME}/.agents/skills/repo-doctor/SKILL.md" \\
+  .agents/skills/repo-doctor/SKILL.md; do
+  [ -f "$candidate" ] || continue
+  skill_md="$candidate"
+  break
+done
+skill_text=""
+if [ -n "$skill_md" ]; then
+  skill_text="$(cat "$skill_md")"
+fi
+marked=0
+if printf '%%s\\n' "$skill_text" | grep -q 'CRASH_MARK'; then
+  marked=1
+fi
+if [ -n "$skill_md" ] && [ "$marked" -eq %s ]; then
+  exit 7
+fi
+exec %s "$@"
+"""
+        % (1 if marked else 0, MOCK),
+    )
+
+
+def timeout_runner(dest):
+    write_exec(
+        dest,
+        """#!/usr/bin/env bash
+set -euo pipefail
+skill_md=""
+for candidate in \\
+  "${HOME}/.agents/skills/repo-doctor/SKILL.md" \\
+  .agents/skills/repo-doctor/SKILL.md; do
+  [ -f "$candidate" ] || continue
+  skill_md="$candidate"
+  break
+done
+skill_text=""
+if [ -n "$skill_md" ]; then
+  skill_text="$(cat "$skill_md")"
+fi
+if [ -n "$skill_md" ] && ! printf '%%s\\n' "$skill_text" | grep -q 'CRASH_MARK'; then
+  if [ -f AGENTS.md ] && grep -q 'docs/onboarding.md' AGENTS.md; then
+    sleep 30
+  fi
+fi
+exec %s "$@"
+"""
+        % MOCK,
+    )
+
+
+def without_skill_crash_runner(dest):
+    write_exec(
+        dest,
+        """#!/usr/bin/env bash
+set -euo pipefail
+skill_root=""
+for candidate in .agents/skills/* "${HOME}/.agents/skills/"*; do
+  [ -f "$candidate/SKILL.md" ] || continue
+  skill_root="$candidate"
+done
+if [ -z "$skill_root" ]; then
+  exit 7
+fi
+exec %s "$@"
+"""
+        % AB_MOCK,
+    )
+
+
+def assert_inconclusive(status, out, stdout, skill_dir, label):
+    if status == 0:
+        fail("%s should exit nonzero\n%s" % (label, out))
+    if "verdict: inconclusive" not in stdout:
+        fail("%s missing inconclusive verdict\n%s" % (label, out))
+    if "rerun " not in stdout:
+        fail("%s action line did not name runs to rerun\n%s" % (label, out))
+    if "promote_prune_passed: true" in stdout:
+        fail("%s printed a passing promote verdict\n%s" % (label, out))
+    if "promote_prune_passed: false" not in stdout:
+        fail("%s missing promote_prune_passed false\n%s" % (label, out))
+    benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
+    if benchmark.get("verdict") != "inconclusive":
+        fail("%s benchmark verdict is %s\n%s" % (label, benchmark.get("verdict"), out))
+    if benchmark.get("promote_prune_passed"):
+        fail("%s benchmark still marked promote_prune_passed\n%s" % (label, out))
+
+
+def regrade_inconclusive(skill_dir, label):
+    before_grading = (skill_dir / "grading.json").read_text(encoding="utf-8")
+    before_benchmark = (skill_dir / "benchmark.json").read_text(encoding="utf-8")
+    status, out, stdout = run_cli(["--regrade", str(skill_dir)])
+    if status == 0:
+        fail("%s regrade should exit nonzero\n%s" % (label, out))
+    if "verdict: inconclusive" not in stdout:
+        fail("%s regrade missing inconclusive verdict\n%s" % (label, out))
+    if "rerun " not in stdout:
+        fail("%s regrade action line did not name runs to rerun\n%s" % (label, out))
+    if "promote_prune_passed: true" in stdout or "ok: version comparison kept" in stdout:
+        fail("%s regrade passed\n%s" % (label, out))
+    if (skill_dir / "grading.json").read_text(encoding="utf-8") != before_grading:
+        fail("%s regrade overwrote original grading.json" % label)
+    if (skill_dir / "benchmark.json").read_text(encoding="utf-8") != before_benchmark:
+        fail("%s regrade overwrote original benchmark.json" % label)
+    regrade_root = skill_dir / "regrades"
+    newest = max(regrade_root.iterdir(), key=lambda path: path.name)
+    benchmark = json.loads((newest / "benchmark.json").read_text(encoding="utf-8"))
+    if benchmark.get("verdict") != "inconclusive" or benchmark.get("promote_prune_passed"):
+        fail("%s regrade benchmark was not inconclusive\n%s" % (label, out))
+
+
+def test_incomplete_runs():
+    runners = Path(tempfile.mkdtemp(prefix="compare-crash."))
+    try:
+        write_skill(base_skill() + "\nCRASH_MARK\n")
+        baseline = runners / "crash-baseline.sh"
+        crash_runner(baseline, "baseline")
+        status, out, stdout = run_cli(
+            [
+                "--skill",
+                "repo-doctor",
+                "--baseline-ref",
+                "HEAD",
+                "--change",
+                "rewrite",
+                "--quick",
+                "--runner-cmd",
+                str(baseline),
+            ]
+        )
+        skill_dir = skill_dir_from(stdout)
+        assert_inconclusive(status, out, stdout, skill_dir, "baseline crash")
+        if "baseline" not in stdout or "runner_exit 7" not in stdout:
+            fail("baseline crash action line did not name the failed baseline runs\n%s" % out)
+        regrade_inconclusive(skill_dir, "baseline crash")
+
+        candidate = runners / "crash-candidate.sh"
+        crash_runner(candidate, "CRASH_MARK")
+        status, out, stdout = run_cli(
+            [
+                "--skill",
+                "repo-doctor",
+                "--baseline-ref",
+                "HEAD",
+                "--change",
+                "rewrite",
+                "--quick",
+                "--runner-cmd",
+                str(candidate),
+            ]
+        )
+        skill_dir = skill_dir_from(stdout)
+        assert_inconclusive(status, out, stdout, skill_dir, "candidate crash")
+        if "working-tree" not in stdout or "runner_exit 7" not in stdout:
+            fail("candidate crash action line did not name the failed candidate runs\n%s" % out)
+        regrade_inconclusive(skill_dir, "candidate crash")
+
+        timeout = runners / "timeout-baseline.sh"
+        timeout_runner(timeout)
+        status, out, stdout = run_cli(
+            [
+                "--skill",
+                "repo-doctor",
+                "--baseline-ref",
+                "HEAD",
+                "--change",
+                "rewrite",
+                "--quick",
+                "--timeout",
+                "1",
+                "--runner-cmd",
+                str(timeout),
+            ]
+        )
+        skill_dir = skill_dir_from(stdout)
+        assert_inconclusive(status, out, stdout, skill_dir, "timeout")
+        if "timeout" not in stdout:
+            fail("timeout action line did not name the timed out run\n%s" % out)
+        regrade_inconclusive(skill_dir, "timeout")
+
+        write_skill(base_skill() + "\nBROKEN_MARK\n")
+        status, out, stdout = run_cli(
+            [
+                "--skill",
+                "repo-doctor",
+                "--baseline-ref",
+                "HEAD",
+                "--change",
+                "rewrite",
+                "--runner-cmd",
+                str(MOCK),
+            ]
+        )
+        if "verdict: inconclusive" in stdout:
+            fail("a finished wrong answer should stay a loss, not inconclusive\n%s" % out)
+        if status == 0 or "rewrite vs HEAD: revert" not in stdout:
+            fail("finished wrong answer should still reject\n%s" % out)
+
+        default_crash = runners / "crash-without.sh"
+        without_skill_crash_runner(default_crash)
+        status, out, stdout = run_cli(
+            [
+                "--skill",
+                "repo-doctor",
+                "--quick",
+                "--runner-cmd",
+                str(default_crash),
+            ]
+        )
+        skill_dir = skill_dir_from(stdout)
+        if status == 0:
+            fail("default without-skill crash should exit nonzero\n%s" % out)
+        if "verdict: inconclusive" not in stdout:
+            fail("default without-skill crash missing inconclusive verdict\n%s" % out)
+        if "promote_prune_passed: true" in stdout:
+            fail("default without-skill crash printed a passing promote verdict\n%s" % out)
+        benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
+        if benchmark.get("promote_prune_passed") or benchmark.get("verdict") != "inconclusive":
+            fail("default without-skill crash benchmark was not inconclusive\n%s" % out)
+        status, out, stdout = run_cli(["--regrade", str(skill_dir)])
+        if status == 0 or "ok: tier 2 evals passed" in stdout:
+            fail("default without-skill crash regrade passed\n%s" % out)
+        if "verdict: inconclusive" not in stdout or "promote_prune_passed: true" in stdout:
+            fail("default without-skill crash regrade was not inconclusive\n%s" % out)
+        print("ok: incomplete runs are inconclusive")
+    finally:
+        write_skill(base_skill())
+        shutil.rmtree(runners, ignore_errors=True)
+
+
 def test_default_regrade():
     status, out, stdout = run_cli(
         [
@@ -627,6 +870,7 @@ def main():
         test_partial_and_max_runs()
         test_judge_blinding()
         test_regrade()
+        test_incomplete_runs()
         test_default_regrade()
         examples = SOURCE / ".scratch" / "compare-examples"
         examples.mkdir(parents=True, exist_ok=True)

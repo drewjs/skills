@@ -1834,6 +1834,42 @@ def pass_rate(rows):
     return sum(1 for row in rows if row["passed"]) / float(len(rows))
 
 
+def run_incomplete_reasons(row):
+    reasons = []
+    if row.get("timed_out"):
+        reasons.append("timeout")
+    exit_code = row.get("runner_exit")
+    if exit_code is not None and exit_code != 0 and not row.get("timed_out"):
+        reasons.append("runner_exit %s" % exit_code)
+    audit = row.get("audit")
+    if isinstance(audit, dict) and "passed" in audit and not audit.get("passed"):
+        reasons.append("audit failure")
+    return reasons
+
+
+def incomplete_runs(rows):
+    failed = []
+    for row in rows or ():
+        reasons = run_incomplete_reasons(row)
+        if reasons:
+            failed.append((row, reasons))
+    return failed
+
+
+def incomplete_action(rows, arm_map=None):
+    parts = []
+    for row, reasons in incomplete_runs(rows):
+        arm = row.get("arm")
+        label = arm_map.get(arm, arm) if arm_map else arm
+        parts.append(
+            "%s r%s %s (%s)"
+            % (row.get("id"), row.get("replicate"), label, ", ".join(reasons))
+        )
+    if not parts:
+        return ""
+    return "inconclusive; rerun %s" % "; ".join(parts)
+
+
 def replicate_rates(arm_rows, replicates, split=None, kind=None):
     rates = []
     for replicate in range(1, replicates + 1):
@@ -1937,6 +1973,7 @@ def write_skill_results(
     nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
     with_positive = [row for row in with_rows if row["kind"] == "positive"]
     with_positive_won = bool(with_positive) and all(row["passed"] for row in with_positive)
+    failed_runs = incomplete_runs(grading_rows)
     promote = (
         delta > 0
         and splits["holdout"]["delta"] > 0
@@ -1944,6 +1981,7 @@ def write_skill_results(
         and with_positive_won
         and not stopped
         and not partial
+        and not failed_runs
     )
     usage = sum_usage(grading_rows)
     benchmark = {
@@ -1966,6 +2004,8 @@ def write_skill_results(
         "partial": partial,
         "runs": len(grading_rows),
     }
+    if failed_runs:
+        benchmark["verdict"] = "inconclusive"
     if usage:
         benchmark["usage"] = usage
     grading = {
@@ -1998,6 +2038,7 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
     budget = Budget(max_runs)
     stopped = False
     promotes = []
+    inconclusive = False
     print("run-id: %s" % run)
     for spec in specs:
         started = time.monotonic()
@@ -2191,6 +2232,11 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
         print("results: %s" % skill_dir)
         if partial:
             print("partial: true")
+        failed_runs = incomplete_runs(grading_rows)
+        if failed_runs:
+            inconclusive = True
+            print("verdict: inconclusive")
+            print("action: %s" % incomplete_action(grading_rows))
         print(
             "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
             % (delta, splits["holdout"]["delta"], "true" if promote else "false")
@@ -2202,6 +2248,9 @@ def run_live(specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=F
     if stopped:
         print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
         return 2
+    if inconclusive:
+        print("error: tier 2 evals inconclusive", file=sys.stderr)
+        return 1
     if failed or not promotes or not all(promotes):
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1

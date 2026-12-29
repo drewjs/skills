@@ -295,13 +295,18 @@ def compare_verdict(change, candidate_rows, baseline_rows, partial, stopped):
     base_pass, base_total = pass_count(baseline_rows)
     cand_hold, cand_hold_total = pass_count(candidate_rows, split="holdout")
     base_hold, base_hold_total = pass_count(baseline_rows, split="holdout")
+    failed_rows = list(candidate_rows) + list(baseline_rows)
+    incomplete = hmod().incomplete_runs(failed_rows)
     full = (
         cand_total > 0
         and base_total > 0
         and cand_pass == cand_total
         and base_pass == base_total
     )
-    if full:
+    if incomplete:
+        verdict = "inconclusive"
+        kept = False
+    elif full:
         verdict = "no measurable difference"
         kept = change == "removal"
     elif change in ("addition", "rewrite"):
@@ -328,6 +333,7 @@ def compare_verdict(change, candidate_rows, baseline_rows, partial, stopped):
         "baseline_holdout_total": base_hold_total,
         "partial": partial,
         "stopped": stopped,
+        "failed_rows": failed_rows,
     }
 
 
@@ -516,6 +522,13 @@ def write_compare_results(
 def action_line(plan, verdict):
     if plan.change == "removal":
         subject = 'removal of "%s"' % (plan.ablate or "skill text")
+    else:
+        subject = "%s vs %s" % (plan.change, plan.baseline_ref or "baseline")
+    if verdict["verdict"] == "inconclusive":
+        arm_map = {"arm_a": plan.candidate.label, "arm_b": plan.baseline.label}
+        action = hmod().incomplete_action(verdict.get("failed_rows") or [], arm_map)
+        return "%s: %s" % (subject, action or "inconclusive; rerun the failed runs")
+    if plan.change == "removal":
         if verdict["verdict"] == "no measurable difference":
             action = "safe to remove; these cases can't detect a difference"
         elif verdict["kept"]:
@@ -523,7 +536,6 @@ def action_line(plan, verdict):
         else:
             action = "revert"
     else:
-        subject = "%s vs %s" % (plan.change, plan.baseline_ref or "baseline")
         if verdict["verdict"] == "no measurable difference":
             action = "no measurable difference"
         elif verdict["kept"]:
@@ -537,6 +549,9 @@ def compare_exit(verdict, failed, stopped, partial):
     if stopped:
         print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
         return 2
+    if verdict.get("verdict") == "inconclusive":
+        print("error: version comparison inconclusive", file=sys.stderr)
+        return 1
     if failed:
         print("error: tier 2 evals failed", file=sys.stderr)
         return 1
@@ -1107,6 +1122,10 @@ def run_regrade(h, args):
         print("partial: true")
     if stopped:
         print("stopped: true")
+    failed_runs = h.incomplete_runs(rows)
+    if failed_runs:
+        print("verdict: inconclusive")
+        print("action: %s" % h.incomplete_action(rows))
     print(
         "delta: %.3f holdout_delta: %.3f promote_prune_passed: %s"
         % (delta, splits["holdout"]["delta"], "true" if promote else "false")
@@ -1114,6 +1133,9 @@ def run_regrade(h, args):
     if stopped:
         print("error: tier 2 evals stopped at max-runs", file=sys.stderr)
         return 2
+    if failed_runs:
+        print("error: tier 2 evals inconclusive", file=sys.stderr)
+        return 1
     if partial:
         print("error: partial run cannot produce a passing promote verdict", file=sys.stderr)
         return 1
