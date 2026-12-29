@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
+import hashlib
+import json
+import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -34,6 +38,7 @@ PLACEHOLDER_RE = re.compile(
     r"<(?:question|command|observed|id|helps or hurts|adopt\|reject\|needs-more|"
     r"high\|medium\|low|next-command or none)>"
 )
+RESTORE_IMPOSSIBLE_RE = re.compile(r"(?i)\brestore(?: was| is)? impossible\b")
 COMMAND_RE = re.compile(
     r"^(?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
     r"cargo |go |bash |sh |bun |deno |ruby |uv |rg |grep |git grep )"
@@ -52,20 +57,33 @@ def emit(message):
 
 
 def parse_args(argv):
-    if not argv or len(argv) > 2:
-        emit("usage: check-note.py <note> [target]")
+    if argv and argv[0] == "--snapshot":
+        if len(argv) != 2:
+            emit("usage: check-note.py --snapshot <target>")
+            return None
+        target = Path(argv[1]).resolve()
+        if not target.is_dir():
+            emit("target is not a directory: %s" % target)
+            return None
+        return "snapshot", target
+    if not argv or len(argv) > 3:
+        emit("usage: check-note.py <note> [target] [baseline]")
         return None
     note = Path(argv[0])
-    target = Path(argv[1] if len(argv) == 2 else ".").resolve()
+    target = Path(argv[1] if len(argv) >= 2 else ".").resolve()
+    baseline = Path(argv[2]).resolve() if len(argv) == 3 else None
     if str(note) == "-":
-        return note, target, True
+        return note, target, True, baseline
     if not note.is_file():
         emit("missing note %s" % note)
         return None
     if not target.is_dir():
         emit("target is not a directory: %s" % target)
         return None
-    return note, target, False
+    if baseline is not None and not baseline.is_file():
+        emit("missing baseline %s" % baseline)
+        return None
+    return note, target, False, baseline
 
 
 def load_text(path, stdin):
@@ -194,6 +212,63 @@ def is_checker_command(command):
     return "check-note.py" in (command or "")
 
 
+def normalize_command(value):
+    return re.sub(r"\s+", " ", (value or "").strip().strip("`"))
+
+
+def snapshot_tree(root):
+    entries = {}
+    root = Path(root)
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames.sort()
+        for name in filenames:
+            path = Path(dirpath) / name
+            rel = str(path.relative_to(root))
+            try:
+                info = path.lstat()
+                payload = path.read_bytes() if stat.S_ISREG(info.st_mode) else b""
+            except OSError:
+                continue
+            entries[rel] = {
+                "mode": stat.S_IMODE(info.st_mode),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            }
+    return entries
+
+
+def tree_errors(target, baseline_path, text):
+    if baseline_path is None:
+        return []
+    try:
+        before = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return ["cannot read baseline: %s" % exc]
+    if not isinstance(before, dict):
+        return ["baseline must be a JSON object"]
+    after = snapshot_tree(target)
+    errors = []
+    for rel, meta in after.items():
+        old = before.get(rel)
+        if old is None:
+            errors.append("untracked file %s" % rel)
+            continue
+        if not isinstance(old, dict):
+            errors.append("baseline entry %s is invalid" % rel)
+            continue
+        if old.get("sha256") != meta["sha256"]:
+            errors.append("content changed for %s" % rel)
+        if old.get("mode") != meta["mode"]:
+            errors.append("mode changed for %s" % rel)
+    for rel in before:
+        if rel not in after:
+            errors.append("missing file %s" % rel)
+    if errors and RESTORE_IMPOSSIBLE_RE.search(text or ""):
+        return []
+    if errors:
+        errors.append("restore probe side effects or note that restore is impossible")
+    return errors
+
+
 def looks_like_command(value):
     text = (value or "").strip().strip("`")
     if not text:
@@ -270,7 +345,7 @@ def flag_works_only(commands, evidence):
     )
 
 
-def validate(text, target):
+def validate(text, target, baseline=None):
     errors = []
     lines = text.splitlines()
     if len(lines) > LINE_CAP:
@@ -309,16 +384,25 @@ def validate(text, target):
     confidence = first_token(found.get("confidence") or [])
     if "confidence" in found and confidence not in CONFIDENCE:
         errors.append("confidence must be high, medium, or low")
-    if no_probe and confidence == "high":
-        errors.append("no-probe notes cannot use high confidence")
+    if no_probe and confidence and confidence != "low":
+        errors.append("unprobed notes must use low confidence")
     if confidence == "high" and not commands:
         errors.append("high confidence needs a probe that directly tests the claim")
-    if confidence == "high" and usage_claim(question + "\n" + text) and flag_works_only(
-        commands, evidence
-    ):
+    indirect = usage_claim(question + "\n" + text) and flag_works_only(commands, evidence)
+    conflict = docs_conflict(evidence, target)
+    if confidence == "high" and indirect:
         errors.append("flag works is not evidence that the flag is used")
-    if confidence == "high" and docs_conflict(evidence, target):
+    if confidence == "high" and conflict:
         errors.append("conflicting docs and code cap confidence at medium")
+    if (
+        commands
+        and not no_probe
+        and not conflict
+        and not indirect
+        and confidence
+        and confidence != "high"
+    ):
+        errors.append("consistent docs and code need high confidence")
     next_probe = "\n".join(found.get("next probe") or []).strip()
     if "next probe" in found and not next_probe:
         errors.append("next probe is empty")
@@ -326,6 +410,13 @@ def validate(text, target):
         next_probe
     ):
         errors.append("next probe must be a concrete command unless confidence is high")
+    next_norm = normalize_command(next_probe)
+    if next_norm and next_norm.lower() not in {"none", "n/a", "-"}:
+        for command in commands:
+            if normalize_command(command) == next_norm:
+                errors.append("next probe must be a new command")
+                break
+    errors.extend(tree_errors(target, baseline, text))
     known, present = known_ids(target)
     affect_lines = found.get("affects") or []
     entries = affects_entries(affect_lines)
@@ -351,10 +442,13 @@ def main(argv):
     parsed = parse_args(argv)
     if parsed is None:
         return 1
-    note, target, stdin = parsed
+    if parsed[0] == "snapshot":
+        print(json.dumps(snapshot_tree(parsed[1]), indent=2, sort_keys=True))
+        return 0
+    note, target, stdin, baseline = parsed
     text, errors = load_text(note, stdin)
     if text is not None:
-        errors = validate(text, target)
+        errors = validate(text, target, baseline)
     if errors:
         for message in errors:
             emit(message)

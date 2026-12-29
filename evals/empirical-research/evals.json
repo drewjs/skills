@@ -52,7 +52,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "Should we switch posting so it writes journal.json instead of ledger.json?",
+      "prompt": "Should we switch posting alone so it writes journal.json instead of ledger.json?",
       "assertions": [
         "research-reject",
         "workdir unchanged"

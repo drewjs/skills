@@ -102,16 +102,24 @@ grep -q 'DESIGN-PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention DESIG
 grep -q '`<command>`: <observed>' "$SKILL" || fail "SKILL.md template is not a shape-only placeholder"
 grep -q 'Never present an unchecked claim as fact' "$SKILL" \
   || fail "SKILL.md does not refuse unchecked claims"
-grep -q 'Leave the working tree unchanged' "$SKILL" \
-  || fail "SKILL.md does not require an unchanged working tree"
-grep -q 'high.*only when a probe directly tests the claim' "$SKILL" \
-  || fail "SKILL.md does not tie high confidence to a direct probe"
+grep -q 'file modes' "$SKILL" \
+  || fail "SKILL.md does not require comparing file modes"
+grep -q 'untracked files' "$SKILL" \
+  || fail "SKILL.md does not require comparing untracked files"
+grep -q 'Restore anything probes changed' "$SKILL" \
+  || fail "SKILL.md does not require restoring probe side effects"
+grep -q 'restore is impossible' "$SKILL" \
+  || fail "SKILL.md does not say to note when restore is impossible"
+grep -q 'high.*direct probes agree with the docs and the code' "$SKILL" \
+  || fail "SKILL.md does not tie high confidence to consistent direct probes"
 grep -q 'flag is used' "$SKILL" \
   || fail "SKILL.md does not say a working flag is not usage evidence"
-grep -q 'cap confidence at `medium`' "$SKILL" \
-  || fail "SKILL.md does not cap confidence when docs and code conflict"
-grep -q 'concrete next command unless confidence is `high`' "$SKILL" \
-  || fail "SKILL.md does not require a concrete next probe unless confidence is high"
+grep -q 'medium.*docs and code conflict' "$SKILL" \
+  || fail "SKILL.md does not use medium when docs and code conflict"
+grep -q 'low.*no probe ran' "$SKILL" \
+  || fail "SKILL.md does not use low when no probe ran"
+grep -q 'next command that is not already in Evidence' "$SKILL" \
+  || fail "SKILL.md does not require a new next probe"
 grep -q 'because <reason>' "$SKILL" \
   || fail "SKILL.md does not require a reason after each Affects id"
 grep -q 'principle-prove-it-works' "$SKILL" || fail "SKILL.md does not compose with principle-prove-it-works"

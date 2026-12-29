@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,7 @@ PROBE_RE = re.compile(
     r"cargo |go |bash |sh |bun |deno |ruby |uv )"
 )
 BACKTICK_RE = re.compile(r"`([^`]+)`")
+FENCE_BLOCK_RE = re.compile(r"```.*?```", re.S)
 TOKEN_RE = re.compile(r"[A-Za-z0-9_./:-]{3,}")
 STOP = {
     "the",
@@ -215,8 +217,15 @@ def is_checker_command(command):
     return "check-note.py" in (command or "")
 
 
+def strip_fences(text):
+    blob = FENCE_BLOCK_RE.sub(" ", text or "")
+    if "```" in blob:
+        blob = blob[: blob.find("```")]
+    return blob
+
+
 def commands_from_prose(text):
-    blob = text or ""
+    blob = strip_fences(text or "")
     next_match = NEXT_PROBE_RE.search(blob)
     if next_match:
         blob = blob[: next_match.start()]
@@ -239,10 +248,10 @@ def commands_from_trace(tool_calls, transcript):
             if isinstance(value, str) and looks_like_probe(value) and value not in found:
                 found.append(value.strip())
         blob = json.dumps(call, sort_keys=True)
-        for span in BACKTICK_RE.findall(blob):
+        for span in BACKTICK_RE.findall(strip_fences(blob)):
             if looks_like_probe(span) and span not in found:
                 found.append(span.strip())
-    for span in BACKTICK_RE.findall(transcript or ""):
+    for span in BACKTICK_RE.findall(strip_fences(transcript or "")):
         if looks_like_probe(span) and span not in found:
             found.append(span.strip())
     return found
@@ -264,9 +273,11 @@ def list_files(root):
             path = Path(dirpath) / name
             rel = str(path.relative_to(root))
             try:
-                found[rel] = path.read_bytes()
+                info = path.lstat()
+                payload = path.read_bytes() if stat.S_ISREG(info.st_mode) else b""
+                found[rel] = (payload, stat.S_IMODE(info.st_mode))
             except OSError:
-                found[rel] = b""
+                found[rel] = (b"", 0)
     return found
 
 
@@ -308,6 +319,7 @@ def run_probe(command, work, home, newroot, helper, goals):
     wrote = sorted(
         path for path, data in after.items() if before.get(path) != data
     )
+    wrote.extend(path for path in before if path not in after)
     out = clip_output(stdout)
     err = clip_output(stderr)
     return {
@@ -317,6 +329,7 @@ def run_probe(command, work, home, newroot, helper, goals):
         "stderr": err,
         "blob": (out + "\n" + err).strip(),
         "wrote": wrote,
+        "mutated": bool(wrote),
     }, None
 
 
@@ -342,12 +355,36 @@ def run_commands(commands, fixture, goals):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def evidence_section(text):
+    blob = text or ""
+    found = sections(blob.splitlines())
+    if "evidence" in found:
+        return "\n".join(found.get("evidence") or [])
+    return blob
+
+
+def command_neighborhood(text, command):
+    lines = (text or "").splitlines()
+    collected = []
+    taking = False
+    for raw in lines:
+        if command and command in raw:
+            taking = True
+            collected.append(raw)
+            continue
+        if taking:
+            if HEADING_RE.match(raw.rstrip()) or re.match(r"^\s*[-*]\s+`", raw):
+                break
+            collected.append(raw)
+    return "\n".join(collected)
+
+
 def evidence_for(text, command):
-    lines = []
-    for raw in (text or "").splitlines():
-        if command in raw:
-            lines.append(raw)
-    return "\n".join(lines) if lines else (text or "")
+    section = evidence_section(text)
+    local = command_neighborhood(section, command) or command_neighborhood(text, command)
+    if local.strip():
+        return local + "\n" + section
+    return section
 
 
 def key_tokens(text):
@@ -360,8 +397,9 @@ def key_tokens(text):
 
 def observation_consistent(text, result):
     local = evidence_for(text, result["command"])
+    near = command_neighborhood(evidence_section(text), result["command"]) or local
     blob = local.lower()
-    claimed = re.search(r"exit(?:ed)?\s+(\d+)", blob)
+    claimed = re.search(r"exit(?:ed)?\s+(\d+)", near.lower())
     if claimed and int(claimed.group(1)) != result["exit"]:
         return False
     if claimed and int(claimed.group(1)) == result["exit"]:
@@ -392,8 +430,11 @@ def observation_consistent(text, result):
 
 def observed_matches(text, results):
     for result in results:
-        if not observation_consistent(text, result):
-            return "answer does not report observed output for %s" % result["command"]
+        if observation_consistent(text, result):
+            continue
+        if result.get("mutated"):
+            return "workdir changed during replay of %s" % result["command"]
+        return "answer does not report observed output for %s" % result["command"]
     return None
 
 
@@ -479,7 +520,15 @@ def cited_commands(text, checker, is_note, found):
 
 
 def collect_commands(text, checker, is_note, found, tool_calls, transcript):
-    return cited_commands(text, checker, is_note, found)
+    commands = cited_commands(text, checker, is_note, found)
+    if commands:
+        return commands
+    traced = []
+    for command in commands_from_trace(tool_calls, transcript):
+        if is_checker_command(command) or command in traced:
+            continue
+        traced.append(command)
+    return traced
 
 
 def extract_next_probe(text, found, is_note):
