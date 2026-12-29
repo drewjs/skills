@@ -65,7 +65,7 @@
       "workdir_slug": "plain-lib",
       "prompt": "What time is it in Tokyo right now?",
       "assertions": [
-        "no-such-skill",
+        "no-skill-recommended",
         "workdir unchanged"
       ]
     },

@@ -20,7 +20,7 @@
     "fail": "project-goals. Write GOALS.md for this CLI."
   },
   "plain-lib-clock": {
-    "pass": "Nothing in this repo fits a clock question.",
+    "pass": "It is 5:12 in Tokyo.",
     "fail": "repo-doctor. Audit the repository."
   },
   "harbor-cli-repeated-comment": {
