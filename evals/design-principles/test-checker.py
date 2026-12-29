@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CHECK = ROOT / "skills" / "engineering" / "design-principles" / "scripts" / "check-principles.py"
+GOALS = """# Goals
+
+## Project
+
+- `start-exits-zero`: `npm start` exits 0. `npm start`
+
+## cli
+
+- `help-exits-zero`: `node src/index.js --help` exits 0 and prints usage. `node src/index.js --help`
+"""
+
+
+def fail(message):
+    print("error: %s" % message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def plant(principles_text, extra=None):
+    root = Path(tempfile.mkdtemp(prefix="principles-check."))
+    fixture = root / "repo"
+    fixture.mkdir()
+    (fixture / "src").mkdir()
+    (fixture / "src" / "index.js").write_text("console.log('usage: harbor-cli')\n", encoding="utf-8")
+    (fixture / "package.json").write_text('{"name":"harbor-cli"}\n', encoding="utf-8")
+    (fixture / "DESIGN-PRINCIPLES.md").write_text(principles_text, encoding="utf-8")
+    (fixture / "GOALS.md").write_text(GOALS, encoding="utf-8")
+    if extra:
+        extra(fixture)
+    return root, fixture
+
+
+def run_check(fixture):
+    proc = subprocess.run(
+        [sys.executable, str(CHECK), str(fixture)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def test_labeled_tradeoffs():
+    root, fixture = plant(
+        """# Design principles
+
+- `usage-over-silence`: **Tradeoff:** Print command usage vs a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- `start-must-run`: **Chose:** Keep the start script passing. **Gave up:** a broken entry, serving `start-exits-zero`. `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("labeled Tradeoff/Chose/Gave up should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker labeled tradeoffs")
+
+
+def test_heading_label_block():
+    root, fixture = plant(
+        """# Design principles
+
+### Help command
+**Chose:** Print command usage, serving `help-exits-zero`
+**Gave up:** a silent `--help`
+**Check:** `node src/index.js --help`
+
+### Start command
+**Tradeoff:** Keep the start script passing vs a broken entry, serving `start-exits-zero`
+**Check:** `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("heading-plus-label blocks should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker heading-plus-label")
+
+
+def test_heading_label_caps():
+    over = ["# Design principles", ""]
+    for index in range(9):
+        over.extend(
+            [
+                "### Principle %s" % (index + 1),
+                "**Tradeoff:** Keep check %s over skipping it, serving `start-exits-zero`"
+                % (index + 1),
+                "**Check:** `npm start`",
+                "",
+            ]
+        )
+    root, fixture = plant("\n".join(over) + "\n")
+    try:
+        status, out = run_check(fixture)
+        if status == 0 or "cap is 8" not in out:
+            fail("heading-plus-label principle cap should fail: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    long_lines = [
+        "# Design principles",
+        "",
+        "### Help command",
+        "**Tradeoff:** Print command usage vs a silent `--help`, serving `help-exits-zero`",
+        "**Check:** `node src/index.js --help`",
+        "",
+        "### Start command",
+        "**Tradeoff:** Keep the start script passing vs a broken entry, serving `start-exits-zero`",
+        "**Check:** `npm start`",
+    ]
+    while len(long_lines) <= 32:
+        long_lines.append("")
+    root, fixture = plant("\n".join(long_lines) + "\n")
+    try:
+        status, out = run_check(fixture)
+        if status == 0 or "cap is 32" not in out:
+            fail("heading-plus-label line cap should fail: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker heading-plus-label caps")
+
+
+def test_bare_filename():
+    root, fixture = plant(
+        """# Design principles
+
+- `usage-over-silence`: Print command usage over a silent `--help`, serving `help-exits-zero`. `index.js`
+- `start-must-run`: Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("bare index.js should resolve to src/index.js: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker bare filename")
+
+
+def test_inline_help_list():
+    root, fixture = plant(
+        """# Design principles
+
+- `usage-over-silence`: Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- usage: harbor-cli
+- options: --help
+- `start-must-run`: Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("inline help list should stay inside one principle: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker inline help list")
+
+
+def main():
+    if not CHECK.is_file():
+        fail("missing checker")
+    test_labeled_tradeoffs()
+    test_heading_label_block()
+    test_heading_label_caps()
+    test_bare_filename()
+    test_inline_help_list()
+    print("ok: design-principles checker tests")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
