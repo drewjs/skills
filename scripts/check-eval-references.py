@@ -169,7 +169,12 @@ def grade_case(spec, case, text):
                     {
                         "toolName": "Shell",
                         "rawInput": {"command": command},
-                        "content": seen,
+                        "content": [
+                            {
+                                "type": "content",
+                                "content": {"type": "text", "text": seen},
+                            }
+                        ],
                     },
                 )
                 transcript = command

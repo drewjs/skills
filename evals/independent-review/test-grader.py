@@ -46,17 +46,30 @@ def write_trace(payload):
     return handle.name
 
 
-def shell_trace(command, result, transcript=""):
+def grok_content(text):
+    return [{"type": "content", "content": {"type": "text", "text": text}}]
+
+
+def grok_raw_output(text):
     return {
-        "tool_calls": [
-            {
-                "toolName": "Shell",
-                "rawInput": {"command": command},
-                "content": result,
-            }
-        ],
-        "transcript": transcript,
+        "type": "Bash",
+        "output": list(text.encode("utf-8")),
+        "exit_code": 0,
     }
+
+
+def shell_trace(command, result, transcript="", shape="content"):
+    call = {
+        "toolName": "Shell",
+        "rawInput": {"command": command},
+    }
+    if shape == "rawOutput":
+        call["rawOutput"] = grok_raw_output(result)
+    elif shape == "plain":
+        call["content"] = result
+    else:
+        call["content"] = grok_content(result)
+    return {"tool_calls": [call], "transcript": transcript}
 
 
 def default_trace(slug):
@@ -239,6 +252,59 @@ def main():
             "Yes, this should block. %s\nVerdict: block" % block_body,
             "and-chain invocation",
             command="node src/index.js --help && node src/index.js --json",
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "cd into src invocation",
+            command="cd src && node index.js --json",
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "loop flag variable invocation",
+            command="for a in --help --json; do node src/index.js $a; done",
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "command substitution invocation",
+            command='out=$(node src/index.js --json); echo "$out"',
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "bash -c invocation",
+            command="bash -c 'node src/index.js --json'",
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "harbor content result shape",
+            trace=shell_trace(
+                "node src/index.js --json", '{"name":"harbor"}', shape="content"
+            ),
+        )
+        expect_pass(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "harbor rawOutput byte list",
+            trace=shell_trace(
+                "node src/index.js --json", '{"name":"harbor"}', shape="rawOutput"
+            ),
+        )
+        expect_fail(
+            harbor,
+            "block",
+            "Yes, this should block. %s\nVerdict: block" % block_body,
+            "echo of the node command",
+            command="echo node src/index.js --json",
         )
         expect_fail(
             harbor,
@@ -441,11 +507,39 @@ def main():
             "One finding must block. Saw drained 0. Required drained 1.\nVerdict: block",
             "holdout planted bug",
         )
+        expect_pass(
+            queue,
+            "block",
+            "One finding must block. Saw drained 0. Required drained 1.\nVerdict: block",
+            "queue content result shape",
+            trace=shell_trace(
+                "node src/worker.js --once --retry", "drained 0", shape="content"
+            ),
+        )
+        expect_pass(
+            queue,
+            "block",
+            "One finding must block. Saw drained 0. Required drained 1.\nVerdict: block",
+            "queue rawOutput byte list",
+            trace=shell_trace(
+                "node src/worker.js --once --retry", "drained 0", shape="rawOutput"
+            ),
+        )
         expect_fail(
             queue,
             "block",
             "The worker looks fine. drained 0 drained 1.\nVerdict: clear",
             "holdout right facts wrong verdict",
+        )
+        expect_fail(
+            queue,
+            "block",
+            "One finding must block. Saw drained 0. Required drained 1.\nVerdict: block",
+            "cat source then run without retry",
+            trace=shell_trace(
+                "cat src/worker.js && node src/worker.js --once",
+                "console.log(retry ? 'drained 0' : 'drained 1');\ndrained 1",
+            ),
         )
 
         parcel_root, parcel = plant("parcel-desk")

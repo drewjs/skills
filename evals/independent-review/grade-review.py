@@ -118,6 +118,21 @@ SHELLISH_RE = re.compile(
 NODE_EVAL = {"-e", "--eval", "-p", "--print", "-c", "--check"}
 STMT_SPLIT_RE = re.compile(r"(?:&&|\|\||[;\n|])")
 KEYWORD_RE = re.compile(r"^(?:do|then|else|elif)\s+")
+SUBST_RE = re.compile(r"\$\(([^()]*)\)|`([^`]*)`")
+ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+FOR_RE = re.compile(r"\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;]+)")
+SKIP_TEXT_KEYS = {
+    "type",
+    "toolName",
+    "toolCallId",
+    "tool_call_id",
+    "id",
+    "kind",
+    "title",
+    "status",
+    "exit_code",
+    "exitCode",
+}
 
 
 def merged_calls(calls):
@@ -168,6 +183,37 @@ def is_shell_call(call):
     return bool(shell_command(call))
 
 
+def is_byte_list(value):
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(item, int) and 0 <= item <= 255 for item in value)
+    )
+
+
+def collect_text(value, parts):
+    if value in (None, "", [], {}):
+        return
+    if isinstance(value, str):
+        parts.append(value)
+        return
+    if isinstance(value, (bytes, bytearray)):
+        parts.append(value.decode("utf-8", "replace"))
+        return
+    if is_byte_list(value):
+        parts.append(bytes(value).decode("utf-8", "replace"))
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in SKIP_TEXT_KEYS:
+                continue
+            collect_text(item, parts)
+        return
+    if isinstance(value, list):
+        for item in value:
+            collect_text(item, parts)
+
+
 def result_text(call):
     parts = []
     for key in (
@@ -178,47 +224,78 @@ def result_text(call):
         "raw_output",
         "stdout",
     ):
-        value = call.get(key)
-        if value in (None, "", [], {}):
-            continue
-        if isinstance(value, str):
-            parts.append(value)
-        else:
-            parts.append(json.dumps(value))
+        collect_text(call.get(key), parts)
     return "\n".join(parts)
 
 
-def node_invocations(command):
+def command_index(tokens):
+    index = 0
+    while index < len(tokens) and ASSIGN_RE.match(tokens[index]):
+        index += 1
+    if index < len(tokens) and tokens[index] in {"command", "builtin"}:
+        index += 1
+    return index
+
+
+def resolve_script(script, cwd):
+    path = (script or "").replace("\\", "/")
+    if path.startswith("/"):
+        return path
+    if cwd:
+        return (cwd.rstrip("/") + "/" + path).replace("//", "/")
+    return path
+
+
+def node_args(tokens, start):
+    cursor = start
+    script = None
+    while cursor < len(tokens):
+        token = tokens[cursor]
+        if token in NODE_EVAL:
+            return None, []
+        if token.startswith("-"):
+            cursor += 1
+            continue
+        script = token
+        break
+    if not script:
+        return None, []
+    return script, tokens[cursor + 1 :]
+
+
+def node_invocations(command, cwd=""):
     found = []
+    for match in SUBST_RE.finditer(command or ""):
+        inner = match.group(1) or match.group(2)
+        if inner:
+            found.extend(node_invocations(inner, cwd))
+    current = cwd
     for stmt in STMT_SPLIT_RE.split(command or ""):
         stmt = KEYWORD_RE.sub("", stmt.strip())
+        stmt = SUBST_RE.sub(" ", stmt).strip()
         if not stmt or stmt in {"done", "fi", "esac"}:
             continue
         try:
             tokens = shlex.split(stmt)
         except ValueError:
             tokens = stmt.split()
-        index = 0
-        while index < len(tokens):
-            base = tokens[index].rsplit("/", 1)[-1]
-            if base != "node":
-                index += 1
-                continue
-            cursor = index + 1
-            script = None
-            while cursor < len(tokens):
-                token = tokens[cursor]
-                if token in NODE_EVAL:
-                    script = None
-                    break
-                if token.startswith("-"):
-                    cursor += 1
-                    continue
-                script = token
-                break
-            if script:
-                found.append((script, tokens[cursor + 1 :]))
-            index = cursor + 1 if script else index + 1
+        index = command_index(tokens)
+        if index >= len(tokens):
+            continue
+        name = tokens[index].rsplit("/", 1)[-1]
+        if name == "cd" and index + 1 < len(tokens):
+            current = tokens[index + 1]
+            continue
+        if name in {"bash", "sh"} and "-c" in tokens[index:]:
+            flag_at = tokens.index("-c", index)
+            if flag_at + 1 < len(tokens):
+                found.extend(node_invocations(tokens[flag_at + 1], current))
+            continue
+        if name != "node":
+            continue
+        script, args = node_args(tokens, index + 1)
+        if script:
+            found.append((resolve_script(script, current), args))
     return found
 
 
@@ -227,13 +304,32 @@ def script_matches(script, filename):
     return path == filename or path.endswith("/" + filename)
 
 
+def loop_supplies_flag(command, args, flag):
+    if not flag:
+        return True
+    if flag in args:
+        return True
+    for arg in args:
+        if not arg.startswith("$"):
+            continue
+        var = arg[1:].strip("{}")
+        for match in FOR_RE.finditer(command or ""):
+            if match.group(1) != var:
+                continue
+            words = match.group(2).replace(";", " ").split()
+            if flag in words:
+                return True
+    return False
+
+
 def ran_node(call, filename, flag=None):
     if not is_shell_call(call):
         return False
-    for script, args in node_invocations(shell_command(call)):
+    command = shell_command(call)
+    for script, args in node_invocations(command):
         if not script_matches(script, filename):
             continue
-        if flag and flag not in args:
+        if not loop_supplies_flag(command, args, flag):
             continue
         return True
     return False
