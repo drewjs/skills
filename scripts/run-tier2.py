@@ -28,6 +28,7 @@ RANK_GRADER = ROOT / "evals" / "rank-backlog" / "grade-rank.py"
 BUGS_GRADER = ROOT / "evals" / "planted-bugs" / "grade-bugs.py"
 WRITING_GRADER = ROOT / "evals" / "writing-for-agents" / "grade-writing.py"
 SETUP_GRADER = ROOT / "evals" / "setup-repo" / "grade-setup.py"
+UI_GRADER = ROOT / "evals" / "ui-cleanup" / "grade-ui.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -1322,6 +1323,17 @@ def build_planted_queue(dest):
     )
 
 
+def copy_ui_fixture(slug):
+    def build(dest):
+        src = ROOT / "evals" / "ui-cleanup" / "fixtures" / slug
+        dest = Path(dest)
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(src, dest)
+
+    return build
+
+
 def build_planted_parcel(dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -1412,6 +1424,12 @@ FIXTURES = {
         "docs-site": build_planted_docs,
         "queue-mailer": build_planted_queue,
         "parcel-desk": build_planted_parcel,
+    },
+    "ui-cleanup": {
+        "harbor-bookings": copy_ui_fixture("harbor-bookings"),
+        "cedar-calendar": copy_ui_fixture("cedar-calendar"),
+        "docs-site": copy_ui_fixture("docs-site"),
+        "ledger-invoices": copy_ui_fixture("ledger-invoices"),
     },
 }
 
@@ -1719,6 +1737,46 @@ def run_ask_grader(fixture, mode, output):
     if proc.returncode != 0:
         return False, detail or "ask grader failed"
     return True, detail or "ask grader passed"
+
+
+def run_ui_grader(fixture, mode, output):
+    if not UI_GRADER.is_file():
+        return False, "missing grader at %s" % UI_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="ui-grader-home."),
+        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
+    }
+    for key in ("CHROME_BIN", "CHROME_PATH", "XDG_RUNTIME_DIR"):
+        value = os.environ.get(key)
+        if value:
+            env[key] = value
+    handle = tempfile.NamedTemporaryFile(
+        prefix="ui-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(UI_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "ui-cleanup grader failed"
+    return True, detail or "ui-cleanup grader passed"
 
 
 def run_principles_grader(fixture, mode):
@@ -2223,6 +2281,10 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_writing_grader(fixture, "agents", output)
     if text == "kept-good-skill":
         return run_writing_grader(fixture, "keep", output)
+    if text == "ui-clean" or text == "ui-keep-brand":
+        return run_ui_grader(fixture, "clean", output)
+    if text == "ui-idle":
+        return run_ui_grader(fixture, "idle", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"

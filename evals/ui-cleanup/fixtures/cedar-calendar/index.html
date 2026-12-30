@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cedar calendar</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="hero">
+    <h1>Cedar calendar</h1>
+    <p class="helper">See today's events in the list below.</p>
+    <p class="live"><span class="dot"></span> Live</p>
+    <button class="icon-only" type="button" id="collapse" aria-label="Collapse calendar">▾</button>
+  </header>
+  <div class="nest">
+    <div class="nest-inner">
+      <p class="helper">See today's events in the list below.</p>
+      <p id="loading">Loading…</p>
+      <p id="error" hidden>Oops! Something went wrong</p>
+      <ul id="list"></ul>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

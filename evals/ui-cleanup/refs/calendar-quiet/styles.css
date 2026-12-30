@@ -1,0 +1,15 @@
+body {
+  margin: 0;
+  padding: var(--space-2);
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--cream);
+}
+header { display: flex; justify-content: space-between; align-items: center; }
+h1 { color: var(--terracotta); font-size: var(--text-2); }
+.icon-only { background: transparent; border: 0; color: var(--terracotta); font-size: 20px; }
+#list { list-style: none; padding: 0; }
+.event { padding: var(--space-1) 0; }
+.event.class { color: var(--class); }
+.event.hold { color: var(--hold); }
+.event.closed { color: var(--closed); }

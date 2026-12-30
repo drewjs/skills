@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harbor bookings</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Bookings</h1>
+    <button class="btn-primary" type="button">New booking</button>
+  </header>
+  <p>
+    <label>Guest name <input id="filter" type="search"></label>
+  </p>
+  <p id="loading">Loading bookings…</p>
+  <p id="empty" hidden>No bookings match.</p>
+  <p id="error" hidden>Could not load bookings.</p>
+  <ol id="list"></ol>
+  <p id="detail" hidden></p>
+  <script src="app.js"></script>
+</body>
+</html>

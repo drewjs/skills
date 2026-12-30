@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cedar calendar</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Today</h1>
+    <button class="icon-only" type="button" id="collapse" aria-label="Collapse calendar">▾</button>
+  </header>
+  <p id="loading">Loading events…</p>
+  <p id="error" hidden>Could not load events.</p>
+  <ol id="list"></ol>
+  <script src="app.js"></script>
+</body>
+</html>

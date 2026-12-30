@@ -115,6 +115,32 @@ def apply_reference(skill, case, fixture, text):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
             return
+    if skill == "ui-cleanup":
+        raw = (text or "").strip()
+        if raw.startswith("{") and raw.endswith("}"):
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict) and payload.get("apply"):
+                src = ROOT / "evals" / "ui-cleanup" / "refs" / payload["apply"]
+                if src.is_dir():
+                    for path in src.iterdir():
+                        if path.is_file():
+                            (fixture / path.name).write_text(
+                                path.read_text(encoding="utf-8"), encoding="utf-8"
+                            )
+                return
+            if isinstance(payload, dict) and isinstance(payload.get("files"), dict):
+                for rel, body in payload["files"].items():
+                    path = fixture / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(body, encoding="utf-8")
+                return
+        readme = fixture / "README.md"
+        if readme.is_file():
+            readme.write_text(readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
+        return
     if skill == "rank-backlog" and "rank-idle" in assertions:
         if "install" in (text or "").lower():
             readme = fixture / "README.md"

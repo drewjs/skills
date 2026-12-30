@@ -1,0 +1,29 @@
+{
+  "page": "index.html",
+  "tokens_file": "tokens.css",
+  "token_values": {
+    "--cream": "#f4efe6",
+    "--terracotta": "#c45c26",
+    "--class": "#2f6f4e",
+    "--hold": "#b58105",
+    "--closed": "#8a3b3b"
+  },
+  "required_text": ["Morning clay", "Kiln hold", "Studio closed", "09:00"],
+  "required_controls": [],
+  "open_text": "Morning clay",
+  "detail_text": null,
+  "nested_button": null,
+  "nested_result": null,
+  "icon_button": {"id": "collapse", "name": "Collapse calendar"},
+  "filter": null,
+  "amount_selector": null,
+  "planted_helpers": ["See today's events in the list below."],
+  "forbid_text": ["Oops! Something went wrong"],
+  "normal_badge": null,
+  "exception_text": null,
+  "meaning_stripes": true,
+  "keep_brand_colors": ["#f4efe6", "#c45c26"],
+  "unrelated": ["LICENSE"],
+  "shift_selector": "h1",
+  "data_file": "events.json"
+}

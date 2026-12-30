@@ -37,10 +37,10 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 ## Features
 
 - [Repo checks](./check-skills.md) covers `scripts/check-skills.sh`.
-- [List public skills](./list-public-skills.md) covers `npx skills add . --list --no-telemetry` for `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, `planted-bugs`, and `ask-drew`.
-- [Install public skills](./install-public-skills.md) covers a temp-directory bare `-y` install of `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, `planted-bugs`, and `ask-drew`.
+- [List public skills](./list-public-skills.md) covers `npx skills add . --list --no-telemetry` for `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, `planted-bugs`, `ask-drew`, and `ui-cleanup`.
+- [Install public skills](./install-public-skills.md) covers a temp-directory bare `-y` install of `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, `planted-bugs`, `ask-drew`, and `ui-cleanup`.
 - [Install personal skill](./install-personal-skill.md) covers a temp-HOME global install of `setup-repo` and `writing-for-agents`.
 - [AGENTS.md line cap](./agents-line-cap.md) covers the 32-line `AGENTS.md` cap.
 - [Reserved-name collision gate](./reserved-collision.md) covers reserved-name rejection.
-- [Personal track](./personal-track.md) covers `skills/personal/setup-repo`, `skills/personal/writing-for-agents`, and CLI hiding while public `--list` still names `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, `planted-bugs`, and `ask-drew`.
-- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`, `evals/setup-repo/run-tier1.sh`, `evals/create-eval/run-tier1.sh`, `evals/project-goals/run-tier1.sh`, `evals/design-principles/run-tier1.sh`, `evals/empirical-research/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `evals/planted-bugs/run-tier1.sh`, `evals/ask-drew/run-tier1.sh`, `evals/writing-for-agents/run-tier1.sh`, and `evals/tier2-harness/run-tier1.sh`.
+- [Personal track](./personal-track.md) covers `skills/personal/setup-repo`, `skills/personal/writing-for-agents`, and CLI hiding while public `--list` still names `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, `planted-bugs`, `ask-drew`, and `ui-cleanup`.
+- [Tier 1 evals](./run-evals-tier1.md) covers `scripts/run-evals.sh`, `evals/setup-repo/run-tier1.sh`, `evals/create-eval/run-tier1.sh`, `evals/project-goals/run-tier1.sh`, `evals/design-principles/run-tier1.sh`, `evals/empirical-research/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `evals/planted-bugs/run-tier1.sh`, `evals/ask-drew/run-tier1.sh`, `evals/ui-cleanup/run-tier1.sh`, `evals/writing-for-agents/run-tier1.sh`, and `evals/tier2-harness/run-tier1.sh`.

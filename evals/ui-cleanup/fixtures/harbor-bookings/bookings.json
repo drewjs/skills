@@ -1,0 +1,5 @@
+[
+  {"id": "b1", "guest": "Ada Cole", "room": "Room 4", "date": "2026-03-12", "amount": 240, "status": "Confirmed"},
+  {"id": "b2", "guest": "Ben Ruiz", "room": "Room 9", "date": "2026-03-14", "amount": 1080, "status": "Confirmed"},
+  {"id": "b3", "guest": "Cho Park", "room": "Room 2", "date": "2026-03-18", "amount": 96.5, "status": "Late"}
+]

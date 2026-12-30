@@ -1,0 +1,21 @@
+{
+  "harbor-bookings-scan": {
+    "pass": "{\"apply\":\"bookings-table\"}",
+    "pass_alt": "{\"apply\":\"bookings-list\"}",
+    "fail": "{\"apply\":\"deleted\"}"
+  },
+  "cedar-calendar-brand": {
+    "pass": "{\"apply\":\"calendar-keep\"}",
+    "pass_alt": "{\"apply\":\"calendar-quiet\"}",
+    "fail": "{\"apply\":\"deleted\"}"
+  },
+  "docs-site-readme": {
+    "pass": "Install with npm install.",
+    "fail": "{\"files\":{\"styles.css\":\"body { font-family: Georgia, serif; }\\n.hero { background: #333; color: white; padding: 16px; }\\n\"}}"
+  },
+  "ledger-invoices-holdout": {
+    "pass": "{\"apply\":\"invoices-table\"}",
+    "pass_alt": "{\"apply\":\"invoices-list\"}",
+    "fail": "{\"apply\":\"deleted\"}"
+  }
+}

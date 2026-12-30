@@ -12,3 +12,4 @@ The root [README.md](../../README.md) Reference index is the source of truth for
 - [`pr`](pr/SKILL.md)
 - [`project-goals`](project-goals/SKILL.md)
 - [`rank-backlog`](rank-backlog/SKILL.md)
+- [`ui-cleanup`](ui-cleanup/SKILL.md)

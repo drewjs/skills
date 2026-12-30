@@ -44,6 +44,13 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: no. Patches stay outside the repository. The runner uses a disposable copy.
 - Do not use: to fix the bug, deploy, publish, or migrate.
 
+## ui-cleanup
+
+- Needs: the finished screen, plus this repository's design files, tokens, components, and agent instructions.
+- Returns: a cleaned screen and a short report of what changed, what stayed, and what was not checked.
+- Edits files: yes.
+- Do not use: to pick a new brand, restyle unrelated screens, or rewrite general prose.
+
 ## project-goals
 
 - Needs: the target repository.
