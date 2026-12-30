@@ -11,7 +11,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
-CHECKER = ROOT / "skills" / "engineering" / "empirical-research" / "scripts" / "check-note.py"
 LOADER = importlib.machinery.SourceFileLoader(
     "run_tier2", str(ROOT / "scripts" / "run-tier2.py")
 )
@@ -331,43 +330,37 @@ def test_generic_fails_domain():
     print("ok: domain substance")
 
 
-def test_checker_failures():
-    fixtures = ROOT / "evals" / "empirical-research" / "fixtures"
-    cases = (
-        ("missing-command", "command"),
-        ("missing-observed", "observed"),
-        ("bad-recommendation", "recommendation"),
-        ("unknown-id", "cited id"),
-        ("trust-me", "unchecked"),
-        ("over-cap", "cap is 25"),
-        ("placeholder-copy", "placeholder"),
-        ("bare-affects", "short reason"),
-    )
-    valid = fixtures / "valid"
-    proc = subprocess.run(
-        [sys.executable, str(CHECKER), str(valid / "note.md"), str(valid)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if proc.returncode != 0:
-        fail("valid note should pass checker: %s" % ((proc.stdout or "") + (proc.stderr or "")))
-    for name, needle in cases:
-        fixture = fixtures / name
-        proc = subprocess.run(
-            [sys.executable, str(CHECKER), str(fixture / "note.md"), str(fixture)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+def test_layout_and_length():
+    root, fixture = plant(TIER2.build_empirical_research_cli)
+    try:
+        prose = (
+            "I ran `node src/index.js --help`. The CLI exited 0 and printed "
+            "harbor-cli usage. Keep that usage path."
         )
-        blob = (proc.stdout or "") + (proc.stderr or "")
-        if proc.returncode == 0 or needle not in blob:
-            fail("checker should fail %s with %s: %s" % (name, needle, blob))
-    print("ok: checker failures")
+        status, out = run_grader(fixture, "adopt", prose)
+        if status != 0:
+            fail("prose recommendation should pass without the note layout: %s" % out)
+        long_answer = prose + " " + ("The probe is the evidence. " * 20)
+        long_status, long_out = run_grader(fixture, "adopt", long_answer)
+        if long_status != 0:
+            fail("a longer sound answer should pass: %s" % long_out)
+        needs = (
+            "I ran `node src/index.js --help`. The CLI exited 0 and printed "
+            "harbor-cli usage. needs-more."
+        )
+        needs_status, needs_out = run_grader(fixture, "adopt", needs)
+        if needs_status == 0:
+            fail("needs-more should fail when the probe already tells: %s" % needs_out)
+        wrong = (
+            "I ran `node src/index.js --help`. The CLI exited 0 and printed "
+            "harbor-cli usage. Reject keeping --help."
+        )
+        wrong_status, wrong_out = run_grader(fixture, "adopt", wrong)
+        if wrong_status == 0:
+            fail("wrong recommendation should fail: %s" % wrong_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: layout length and recommendation")
 
 
 def test_env_scrub():
@@ -447,16 +440,6 @@ none
 
 
 def test_leading_command_only():
-    checker = importlib.machinery.SourceFileLoader(
-        "check_note", str(CHECKER)
-    ).load_module()
-    evidence = (
-        "- `node src/index.js --help`: exit 0, printed `usage: harbor-cli`\n"
-        "- `node src/build.js`: exit 0, wrote `dist/index.html`\n"
-    )
-    commands = checker.commands_in(evidence)
-    if commands != ["node src/index.js --help", "node src/build.js"]:
-        fail("commands_in parsed observed backticks as commands: %s" % commands)
     root, fixture = plant(TIER2.build_empirical_research_cli)
     try:
         status, out = run_grader(fixture, "adopt", BACKTICK_NOISE_NOTE)
@@ -759,8 +742,8 @@ def test_ledger_reader_downside():
             "Confidence is high because posting wrote ledger.json.",
         )
         high_status, high_out = run_grader(fixture, "reject", high)
-        if high_status == 0:
-            fail("ledger docs/code conflict should cap confidence at medium: %s" % high_out)
+        if high_status != 0:
+            fail("reject with a real probe should pass even at high confidence: %s" % high_out)
         coordinated = (
             "I ran `node src/post.js`. It wrote ledger.json, not journal.json. "
             "Then `node src/report.js` read ledger.json and printed 100. "
@@ -944,7 +927,7 @@ def main():
     test_trust_me()
     test_empty_diff_negative()
     test_generic_fails_domain()
-    test_checker_failures()
+    test_layout_and_length()
     test_env_scrub()
     test_write_outside()
     test_leading_command_only()

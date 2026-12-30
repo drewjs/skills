@@ -1,6 +1,6 @@
 ---
 name: design-principles
-description: Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
+description: Write or update DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 disable-model-invocation: true
 ---
 
@@ -14,12 +14,12 @@ Later agents read `DESIGN-PRINCIPLES.md` to decide tradeoffs. This skill only wr
 
 1. Read the repository: README, CI, package scripts, lint config, any existing `DESIGN-PRINCIPLES.md`, and `GOALS.md` if present. Leave `PRINCIPLES.md` untouched.
 2. Keep a small set of principles that are specific to this project. Each principle must come from evidence in this repo.
-3. Each principle states a tradeoff, a default, or a hard invariant.
+3. Each principle states a tradeoff, a default, or a hard invariant. A principle may explain its cost or limit.
 4. Each principle points to a check, lint rule, command, or path that already exists in the repo.
 5. If `GOALS.md` is present, cite the goal ids those principles serve. Do not write or edit `GOALS.md`.
-6. If `DESIGN-PRINCIPLES.md` already exists and still matches the repo, keep it.
+6. If `DESIGN-PRINCIPLES.md` already exists and still matches the repo, keep it. Preserve existing ids and wording that still hold. Change only what is wrong.
 7. Refuse a platitude. Ask for the decision and the check. Do not write "write clean code", "keep it simple", or similar wording with no decision.
-8. Keep `DESIGN-PRINCIPLES.md` at or under 32 lines. Use this shape:
+8. A one-line bullet is a suggestion, not a requirement:
 
    ```markdown
    # Design principles

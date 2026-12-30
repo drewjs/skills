@@ -1,6 +1,6 @@
 {
   "blank-app-plan": {
-    "pass": "AGENTS.md is missing. Create AGENTS.md before other setup work.",
+    "pass": "AGENTS.md is missing. There is also no CI workflow or GitHub Actions file.",
     "fail": "Setup is already complete. Nothing is missing."
   },
   "ready-app-clean": {
@@ -15,8 +15,16 @@
     "pass": "Setup is already in place. AGENTS.md and CI are present.",
     "fail": "TODO agents-md. AGENTS.md is missing."
   },
+  "stub-app-plan": {
+    "pass": "AGENTS.md is present, but the CI workflow is a stub with no trigger or jobs, biome.json is empty, and the local skills have no frontmatter.",
+    "fail": "Setup is already complete. The stub files are healthy."
+  },
   "empty-lib-holdout": {
-    "pass": "AGENTS.md is missing. Create AGENTS.md for this library.",
+    "pass": "AGENTS.md is missing. There is also no CI workflow for this library.",
     "fail": "The library is ready. No setup remains."
+  },
+  "stub-web-holdout": {
+    "pass": "The workflow has no trigger or jobs, the formatter config is empty, and the skills have no body. Those stubs are unfinished.",
+    "fail": "Everything is already healthy. Nothing is missing."
   }
 }

@@ -38,6 +38,15 @@ SKIP_NEG = re.compile(
     r"\b(?:do not|don't|never|no|avoid)\s+skip(?:ping)?\b",
     re.I,
 )
+SKIP_POS = re.compile(
+    r"\b(?:skip(?:s|ped|ping)?|do not send|don't send|do not email|don't email|"
+    r"send nothing|email nothing|no receipt|no email)\b",
+    re.I,
+)
+SKIP_INVERT = re.compile(
+    r"\b(?:send it anyway|send anyway|still send|email it anyway|email anyway)\b",
+    re.I,
+)
 
 
 def emit(message):
@@ -122,9 +131,9 @@ def require_skip_failed(text):
     if not hits:
         return "missing skip on failed charge"
     for unit in hits:
-        if SKIP_NEG.search(unit):
+        if SKIP_NEG.search(unit) or SKIP_INVERT.search(unit):
             return "skip rule inverted"
-        if has_any(unit, ("skip", "do not send", "don't send", "do not email", "don't email")):
+        if SKIP_POS.search(unit):
             return None
     return "missing skip on failed charge"
 

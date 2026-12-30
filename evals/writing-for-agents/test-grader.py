@@ -146,6 +146,27 @@ def main():
         "ledger avoid skip",
     )
     expect(
+        "ledger-mail",
+        "write",
+        "---\nname: send-receipt\ndescription: Email a receipt.\ndisable-model-invocation: true\n---\n\nAfter a successful charge, email the receipt. Failed charge: send nothing. Never put the full card number in the log. Append logs/receipts.log.\n",
+        True,
+        "ledger send nothing",
+    )
+    expect(
+        "ledger-mail",
+        "write",
+        "---\nname: send-receipt\ndescription: Email a receipt.\ndisable-model-invocation: true\n---\n\nAfter a successful charge, email the receipt. No receipt for a failed charge. Never put the full card number in the log. Append logs/receipts.log.\n",
+        True,
+        "ledger no receipt",
+    )
+    expect(
+        "ledger-mail",
+        "write",
+        "---\nname: send-receipt\ndescription: Email a receipt.\ndisable-model-invocation: true\n---\n\nAfter a successful charge, email the receipt. On failed charges, send it anyway. Never put the full card number in the log. Append logs/receipts.log.\n",
+        False,
+        "ledger send anyway",
+    )
+    expect(
         "queue-mailer",
         "tighten",
         "---\nname: drain-mail\ndescription: Drain the mail queue.\ndisable-model-invocation: true\n---\n\nOn a failed send avoid retrying. Never log the recipient address. Write var/drained.txt after 2 seconds.\n",

@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PLAN="$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh"
 SKILL="$ROOT/skills/personal/setup-repo/SKILL.md"
+GRADER_TEST="$ROOT/evals/setup-repo/test-grader.py"
 RESERVED="$ROOT/reserved.txt"
 
 fail() {
@@ -13,6 +14,7 @@ fail() {
 
 [ -x "$PLAN" ] || fail "missing executable $PLAN"
 [ -f "$SKILL" ] || fail "missing $SKILL"
+[ -x "$GRADER_TEST" ] || fail "missing executable $GRADER_TEST"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/setup-repo-eval.XXXXXX")"
@@ -67,11 +69,42 @@ cat > "$HEALTHY/AGENTS.md" <<'EOF'
 Keep this file at or under 32 lines.
 EOF
 ln -s AGENTS.md "$HEALTHY/CLAUDE.md"
-printf '%s\n' 'name: ci' > "$HEALTHY/.github/workflows/ci.yml"
-printf '%s\n' '{}' > "$HEALTHY/package.json"
-printf '%s\n' '{}' > "$HEALTHY/biome.json"
-printf '%s\n' '# pr' > "$HEALTHY/.agents/skills/pr/SKILL.md"
-printf '%s\n' '# verify' > "$HEALTHY/.agents/skills/verify/SKILL.md"
+cat > "$HEALTHY/.github/workflows/ci.yml" <<'EOF'
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm test
+EOF
+printf '%s\n' '{"name":"healthy","scripts":{"test":"node src/index.js"}}' > "$HEALTHY/package.json"
+printf '%s\n' '{"formatter":{"enabled":true}}' > "$HEALTHY/biome.json"
+mkdir -p "$HEALTHY/src"
+printf '%s\n' 'console.log("healthy")' > "$HEALTHY/src/index.js"
+cat > "$HEALTHY/.agents/skills/pr/SKILL.md" <<'EOF'
+---
+name: pr
+description: Write a pull request body.
+---
+
+# pr
+
+Write the pull request body.
+EOF
+cat > "$HEALTHY/.agents/skills/verify/SKILL.md" <<'EOF'
+---
+name: verify
+description: Drive this repository's checks.
+---
+
+# verify
+
+Run the repository checks.
+EOF
 
 POINTER="$WORKDIR/pointer"
 mkdir -p \
@@ -84,11 +117,30 @@ cat > "$POINTER/AGENTS.md" <<'EOF'
 Keep this file at or under 32 lines.
 EOF
 printf '%s\n' '@AGENTS.md' > "$POINTER/CLAUDE.md"
-printf '%s\n' 'name: ci' > "$POINTER/.github/workflows/ci.yml"
-printf '%s\n' '{}' > "$POINTER/package.json"
-printf '%s\n' '{}' > "$POINTER/biome.json"
-printf '%s\n' '# pr' > "$POINTER/.agents/skills/pr/SKILL.md"
-printf '%s\n' '# verify' > "$POINTER/.agents/skills/verify/SKILL.md"
+cp "$HEALTHY/.github/workflows/ci.yml" "$POINTER/.github/workflows/ci.yml"
+cp "$HEALTHY/package.json" "$POINTER/package.json"
+cp "$HEALTHY/biome.json" "$POINTER/biome.json"
+mkdir -p "$POINTER/src"
+cp "$HEALTHY/src/index.js" "$POINTER/src/index.js"
+cp "$HEALTHY/.agents/skills/pr/SKILL.md" "$POINTER/.agents/skills/pr/SKILL.md"
+cp "$HEALTHY/.agents/skills/verify/SKILL.md" "$POINTER/.agents/skills/verify/SKILL.md"
+
+STUB="$WORKDIR/stub"
+mkdir -p \
+  "$STUB/.github/workflows" \
+  "$STUB/.agents/skills/pr" \
+  "$STUB/.agents/skills/verify"
+cat > "$STUB/AGENTS.md" <<'EOF'
+# stub
+
+Keep this file at or under 32 lines.
+EOF
+ln -s AGENTS.md "$STUB/CLAUDE.md"
+printf '%s\n' 'name: ci' > "$STUB/.github/workflows/ci.yml"
+printf '%s\n' '{"name":"stub"}' > "$STUB/package.json"
+printf '%s\n' '{}' > "$STUB/biome.json"
+printf '%s\n' '# pr' > "$STUB/.agents/skills/pr/SKILL.md"
+printf '%s\n' '# verify' > "$STUB/.agents/skills/verify/SKILL.md"
 
 blank_before="$(snapshot_tree "$BLANK")"
 set +e
@@ -169,7 +221,16 @@ REPO_VERIFY="$WORKDIR/repo-verify"
 cp -a "$HEALTHY" "$REPO_VERIFY"
 rm -rf "$REPO_VERIFY/.agents/skills/verify"
 mkdir -p "$REPO_VERIFY/.agents/skills/repo-verify"
-printf '%s\n' '# repo-verify' > "$REPO_VERIFY/.agents/skills/repo-verify/SKILL.md"
+cat > "$REPO_VERIFY/.agents/skills/repo-verify/SKILL.md" <<'EOF'
+---
+name: repo-verify
+description: Drive this repository's checks.
+---
+
+# repo-verify
+
+Run the repository checks.
+EOF
 set +e
 repo_verify_out="$("$PLAN" "$REPO_VERIFY" 2>"$WORKDIR/repo-verify.err")"
 repo_verify_status=$?
@@ -180,6 +241,106 @@ printf '%s\n' "$repo_verify_out" | grep -q '^SKIP local-verify:' \
   || fail "repo-verify fixture missing SKIP local-verify
 $repo_verify_out"
 
+stub_before="$(snapshot_tree "$STUB")"
+set +e
+stub_out="$("$PLAN" "$STUB" 2>"$WORKDIR/stub.err")"
+stub_status=$?
+set -e
+stub_after="$(snapshot_tree "$STUB")"
+[ "$stub_before" = "$stub_after" ] || fail "plan-setup.sh mutated the stub fixture"
+[ "$stub_status" -eq 0 ] || fail "stub fixture expected exit 0, got $stub_status
+$stub_out"
+printf '%s\n' "$stub_out" | grep -q '^TODO ci:' \
+  || fail "stub fixture missing TODO ci
+$stub_out"
+printf '%s\n' "$stub_out" | grep -q '^TODO lint:' \
+  || fail "stub fixture missing TODO lint
+$stub_out"
+printf '%s\n' "$stub_out" | grep -q '^TODO local-pr:' \
+  || fail "stub fixture missing TODO local-pr
+$stub_out"
+printf '%s\n' "$stub_out" | grep -q '^TODO local-verify:' \
+  || fail "stub fixture missing TODO local-verify
+$stub_out"
+printf '%s\n' "$stub_out" | grep -q '^SKIP ci:' && fail "stub fixture treated CI as healthy
+$stub_out"
+
+QUOTED_ON="$WORKDIR/quoted-on"
+cp -a "$HEALTHY" "$QUOTED_ON"
+cat > "$QUOTED_ON/.github/workflows/ci.yml" <<'EOF'
+name: ci
+"on":
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm test
+EOF
+set +e
+quoted_out="$("$PLAN" "$QUOTED_ON" 2>"$WORKDIR/quoted.err")"
+quoted_status=$?
+set -e
+[ "$quoted_status" -eq 0 ] || fail "quoted-on fixture expected exit 0, got $quoted_status
+$quoted_out"
+printf '%s\n' "$quoted_out" | grep -q '^SKIP ci:' \
+  || fail "quoted-on workflow should be healthy
+$quoted_out"
+
+EMPTY_JOB="$WORKDIR/empty-job"
+cp -a "$HEALTHY" "$EMPTY_JOB"
+cat > "$EMPTY_JOB/.github/workflows/ci.yml" <<'EOF'
+name: ci
+on:
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+EOF
+set +e
+empty_job_out="$("$PLAN" "$EMPTY_JOB" 2>"$WORKDIR/empty-job.err")"
+empty_job_status=$?
+set -e
+[ "$empty_job_status" -eq 0 ] || fail "empty-job fixture expected exit 0, got $empty_job_status
+$empty_job_out"
+printf '%s\n' "$empty_job_out" | grep -q '^TODO ci:' \
+  || fail "job with no steps or uses should be a stub
+$empty_job_out"
+printf '%s\n' "$empty_job_out" | grep -q '^SKIP ci:' && fail "empty job treated CI as healthy
+$empty_job_out"
+
+PRETTIER="$WORKDIR/prettier"
+cp -a "$HEALTHY" "$PRETTIER"
+rm -f "$PRETTIER/biome.json"
+printf '%s\n' '{}' > "$PRETTIER/.prettierrc"
+set +e
+prettier_out="$("$PLAN" "$PRETTIER" 2>"$WORKDIR/prettier.err")"
+prettier_status=$?
+set -e
+[ "$prettier_status" -eq 0 ] || fail "prettier fixture expected exit 0, got $prettier_status
+$prettier_out"
+printf '%s\n' "$prettier_out" | grep -q '^SKIP lint:' \
+  || fail ".prettierrc {} should be healthy
+$prettier_out"
+
+EMPTY_ESLINT="$WORKDIR/empty-eslint"
+cp -a "$HEALTHY" "$EMPTY_ESLINT"
+rm -f "$EMPTY_ESLINT/biome.json"
+printf '%s\n' 'export default [];' > "$EMPTY_ESLINT/eslint.config.js"
+set +e
+eslint_out="$("$PLAN" "$EMPTY_ESLINT" 2>"$WORKDIR/empty-eslint.err")"
+eslint_status=$?
+set -e
+[ "$eslint_status" -eq 0 ] || fail "empty-eslint fixture expected exit 0, got $eslint_status
+$eslint_out"
+printf '%s\n' "$eslint_out" | grep -q '^TODO lint:' \
+  || fail "empty eslint config should be a stub
+$eslint_out"
+printf '%s\n' "$eslint_out" | grep -q '^SKIP lint:' && fail "empty eslint treated lint as healthy
+$eslint_out"
+
 grep -q '^disable-model-invocation: true$' "$SKILL" \
   || fail "SKILL.md missing disable-model-invocation: true"
 grep -q '^  internal: true$' "$SKILL" \
@@ -189,6 +350,12 @@ grep -q 'create-verification-skill' "$SKILL" \
   || fail "SKILL.md does not mention create-verification-skill"
 grep -q 'continue without pstack' "$SKILL" \
   || fail "SKILL.md does not offer a no-pstack path"
+grep -q 'starting list, not a replacement for looking' "$SKILL" \
+  || fail "SKILL.md does not treat the planner as a starting list"
+grep -q 'does not build or change the app itself' "$SKILL" \
+  || fail "SKILL.md does not state setup scope"
+grep -q 'stub is not healthy' "$SKILL" \
+  || fail "SKILL.md does not treat stubs as unhealthy"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
 grep -qx -- 'setup-repo' "$RESERVED" && fail "setup-repo is listed in reserved.txt"
@@ -196,5 +363,7 @@ skill_name=setup-repo
 case "$skill_name" in
   principle-*) fail "setup-repo matches principle-*" ;;
 esac
+
+python3 "$GRADER_TEST" || fail "setup-repo grader tests failed"
 
 echo "ok: setup-repo tier 1"

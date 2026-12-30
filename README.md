@@ -34,9 +34,9 @@ These split on one axis: who can invoke them. **User-invoked** skills run only w
 
 - **[ask-drew](skills/engineering/ask-drew/SKILL.md)**: Answer how these skills work, or recommend one skill or ordered flow and its install command.
 - **[create-eval](skills/engineering/create-eval/SKILL.md)**: Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
-- **[design-principles](skills/engineering/design-principles/SKILL.md)**: Write or update a short DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
-- **[empirical-research](skills/engineering/empirical-research/SKILL.md)**: Investigate a new ask or idea against this repository's evidence and return one short checked recommendation.
-- **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update a short GOALS.md of measurable project and subsystem goals in priority order.
+- **[design-principles](skills/engineering/design-principles/SKILL.md)**: Write or update DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
+- **[empirical-research](skills/engineering/empirical-research/SKILL.md)**: Investigate a new ask or idea against this repository's evidence and return one checked recommendation.
+- **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update GOALS.md of measurable project and subsystem goals in priority order.
 - **[rank-backlog](skills/engineering/rank-backlog/SKILL.md)**: Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.
 
 **Model-invoked**

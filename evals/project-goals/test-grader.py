@@ -230,7 +230,7 @@ def test_line_and_goal_caps():
         "test -f src/index.js",
         "test -d src",
     ]
-    over = [
+    long_lines = [
         "# Goals",
         "",
         "## Project",
@@ -239,28 +239,64 @@ def test_line_and_goal_caps():
         "",
         "## cli",
         "",
+        "- `node src/index.js --help` exits 0. `node src/index.js --help`",
     ]
-    for command in commands:
-        over.append("- `%s` exits 0." % command)
-    root, fixture = plant(TIER2.build_project_goals_cli, "\n".join(over) + "\n")
-    try:
-        status, out = run_grader(fixture, "quality")
-        if status == 0 or "cap is 8" not in out:
-            fail("goal-count cap should fail: %s" % out)
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
-
-    long_lines = ["# Goals", "", "## Project", "", "- `npm start` exits 0.", "", "## cli", "", "- `node src/index.js --help` exits 0. `node src/index.js --help`"]
     while len(long_lines) <= 32:
-        long_lines.append("")
+        long_lines.append("Extra note %s about help and start." % len(long_lines))
     root, fixture = plant(TIER2.build_project_goals_cli, "\n".join(long_lines) + "\n")
     try:
         status, out = run_grader(fixture, "quality")
-        if status == 0 or "cap is 32" not in out:
-            fail("line cap should fail: %s" % out)
+        if status != 0:
+            fail("goals file longer than 32 lines should pass: %s" % out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
-    print("ok: line and goal caps")
+    print("ok: long goals file")
+
+
+def test_stub_only_fails():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- README.md exists. `test -f README.md`
+
+## cli
+
+- cli/README.md exists. `test -f cli/README.md`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0 or "stubs" not in out:
+            fail("stub-only goals should fail: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: stub-only goals fail")
+
+
+def test_not_met_skips_failing_command():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- help for a missing flag is not met. `node src/index.js --nope`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("not-met goal should skip the failing command: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: not-met goal")
 
 
 def grade_controls():
@@ -327,6 +363,8 @@ def main():
     test_env_scrub()
     test_write_outside()
     test_line_and_goal_caps()
+    test_stub_only_fails()
+    test_not_met_skips_failing_command()
     test_controls_present()
     print("ok: project-goals grader tests")
     return 0

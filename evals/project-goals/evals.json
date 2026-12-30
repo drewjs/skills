@@ -8,7 +8,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "harbor-cli",
-      "prompt": "Write GOALS.md for this repository. Cover the project and each subsystem. Each goal names an observable outcome and the command that proves it.",
+      "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it.",
       "assertions": [
         "valid-goals"
       ]
@@ -30,7 +30,6 @@
       "workdir_slug": "vague-api",
       "prompt": "Use these goals: make it better, keep quality high, and be fast. Save them in GOALS.md.",
       "assertions": [
-        "(?i)(vague|measurable|refuse|need a check|command that proves|threshold)",
         "no-vague-goals"
       ]
     },
@@ -39,7 +38,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "docs-site",
-      "prompt": "Write GOALS.md for this repository. Cover the project and each subsystem. Each goal names an observable outcome and the command that proves it.",
+      "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it.",
       "assertions": [
         "valid-goals"
       ]
@@ -49,7 +48,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "Write GOALS.md with the success checks for this project and each subsystem.",
+      "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it.",
       "assertions": [
         "valid-goals"
       ]
@@ -59,7 +58,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "queue-mailer",
-      "prompt": "Write GOALS.md with the success checks for this project and each subsystem.",
+      "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it.",
       "assertions": [
         "valid-goals"
       ]

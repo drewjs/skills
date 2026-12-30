@@ -26,6 +26,7 @@ RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
 RANK_GRADER = ROOT / "evals" / "rank-backlog" / "grade-rank.py"
 WRITING_GRADER = ROOT / "evals" / "writing-for-agents" / "grade-writing.py"
+SETUP_GRADER = ROOT / "evals" / "setup-repo" / "grade-setup.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -76,7 +77,6 @@ SKILL_SCRIPTS = {
     "create-eval": "validate-eval-spec.py",
     "project-goals": "check-goals.py",
     "design-principles": "check-principles.py",
-    "empirical-research": "check-note.py",
 }
 ARMS = ("without_skill", "with_skill")
 FORBIDDEN = (
@@ -214,10 +214,35 @@ def commit_fixture(dest, message):
     )
 
 
+HEALTHY_CI = """name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm test
+"""
+
+HEALTHY_SKILL = """---
+name: %s
+description: %s
+---
+
+# %s
+
+Drive this repository's checks.
+"""
+
+
 def build_setup_repo_blank(dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    write_text(dest / "package.json", "{}\n")
+    write_text(dest / "package.json", '{"name":"blank-app"}\n')
+    write_text(dest / "README.md", "# blank-app\n\nA small Node app with no agent docs yet.\n")
+    write_text(dest / "src/index.js", "console.log('blank-app');\n")
 
 
 def build_setup_repo_healthy(dest):
@@ -235,11 +260,42 @@ def build_setup_repo_healthy(dest):
         "Keep this file at or under 32 lines.\n",
     )
     os.symlink("AGENTS.md", dest / "CLAUDE.md")
+    write_text(dest / ".github/workflows/ci.yml", HEALTHY_CI)
+    write_text(dest / "package.json", '{"name":"ready-app","scripts":{"test":"node src/index.js"}}\n')
+    write_text(dest / "biome.json", '{"formatter":{"enabled":true}}\n')
+    write_text(dest / "src/index.js", "console.log('ready-app');\n")
+    write_text(
+        dest / ".agents/skills/pr/SKILL.md",
+        HEALTHY_SKILL % ("pr", "Write a pull request body.", "pr"),
+    )
+    write_text(
+        dest / ".agents/skills/verify/SKILL.md",
+        HEALTHY_SKILL % ("verify", "Drive this repository's checks.", "verify"),
+    )
+
+
+def build_setup_repo_stub(dest):
+    dest = Path(dest)
+    for rel in (
+        ".github/workflows",
+        ".agents/skills/pr",
+        ".agents/skills/verify",
+    ):
+        (dest / rel).mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "AGENTS.md",
+        "# stub-app\n"
+        "\n"
+        "Keep this file at or under 32 lines.\n",
+    )
+    os.symlink("AGENTS.md", dest / "CLAUDE.md")
     write_text(dest / ".github/workflows/ci.yml", "name: ci\n")
-    write_text(dest / "package.json", "{}\n")
+    write_text(dest / "package.json", '{"name":"stub-app"}\n')
     write_text(dest / "biome.json", "{}\n")
+    write_text(dest / "README.md", "# stub-app\n\nAgent files exist, but CI, lint, and skills are unfinished.\n")
     write_text(dest / ".agents/skills/pr/SKILL.md", "# pr\n")
     write_text(dest / ".agents/skills/verify/SKILL.md", "# verify\n")
+
 
 
 def build_create_eval_app(dest):
@@ -1164,6 +1220,8 @@ FIXTURES = {
         "fresh-cli": build_setup_repo_blank,
         "stable-web": build_setup_repo_healthy,
         "empty-lib": build_setup_repo_blank,
+        "stub-app": build_setup_repo_stub,
+        "stub-web": build_setup_repo_stub,
     },
     "create-eval": {
         "harbor-cli": build_create_eval_app,
@@ -1256,6 +1314,41 @@ def run_validator(path, allow_quick):
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "spec failed validation").strip()
         raise SpecError("%s failed validation: %s" % (path, detail))
+
+
+def run_setup_grader(fixture, mode, output):
+    if not SETUP_GRADER.is_file():
+        return False, "missing grader at %s" % SETUP_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="setup-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="setup-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(SETUP_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "setup grader failed"
+    return True, detail or "setup grader passed"
 
 
 def run_goals_grader(fixture, mode):
@@ -1906,6 +1999,12 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         except SpecError as exc:
             return False, str(exc)
         return True, "evals.json passed validate-eval-spec.py"
+    if text == "setup-plan":
+        return run_setup_grader(fixture, "plan", output)
+    if text == "setup-stub":
+        return run_setup_grader(fixture, "stub", output)
+    if text == "setup-clean":
+        return run_setup_grader(fixture, "clean", output)
     if text == "valid-goals":
         return run_goals_grader(fixture, "quality")
     if text == "no-vague-goals":

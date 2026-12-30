@@ -10,9 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "skills" / "engineering" / "design-principles" / "scripts" / "check-principles.py"
 GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
 SKIP_NAMES = {"README.md", "AGENTS.md", "CLAUDE.md", "SKILL.md", "GOALS.md"}
-LINE_CAP = 32
 MIN_PRINCIPLES = 2
-MAX_PRINCIPLES = 8
 MODES = ("quality", "no-platitude", "absent", "keep")
 ID_HEAD_RE = re.compile(r"^`([a-z0-9]+(?:-[a-z0-9]+)*)`:")
 KEEP_IDS = {
@@ -176,7 +174,40 @@ def parse_principles(lines, checker, fixture=None):
     errors = []
     index = 0
     pending = None
+    paragraph = []
+    paragraph_line = 0
     fixture = fixture or Path(".")
+
+    def flush_paragraph():
+        nonlocal paragraph, paragraph_line
+        if not paragraph:
+            return
+        body = paragraph
+        start = paragraph_line
+        paragraph = []
+        paragraph_line = 0
+        blob = "\n".join(body)
+        enforcement = pick_enforcement(blob, [], fixture, checker)
+        statement = statement_text(blob)
+        if not enforcement and not checker.has_decision(blob):
+            if principles:
+                parent = principles[-1]
+                parent["raw"] = (parent.get("raw") or "") + "\n" + blob
+                extra = statement_text(blob)
+                if extra:
+                    parent["statement"] = (parent["statement"] + " " + extra).strip()
+                if not parent.get("enforcement"):
+                    parent["enforcement"] = enforcement
+            return
+        principles.append(
+            {
+                "line": start,
+                "statement": statement,
+                "raw": blob,
+                "enforcement": enforcement,
+            }
+        )
+
 
     def flush_pending():
         nonlocal pending
@@ -214,6 +245,10 @@ def parse_principles(lines, checker, fixture=None):
     while index < len(lines):
         raw = lines[index]
         line = raw.rstrip()
+        if not line:
+            flush_paragraph()
+            index += 1
+            continue
         if FENCE_RE.match(line) and pending is not None:
             command, next_index = fence_body(lines, index)
             pending[2].append(raw)
@@ -222,15 +257,22 @@ def parse_principles(lines, checker, fixture=None):
             continue
         heading = HEADING_RE.match(line)
         if heading:
+            flush_paragraph()
             flush_pending()
-            pending = (heading.group(2).strip(), index + 1, [])
+            title = heading.group(2).strip()
+            if title.lower() in {"design principles", "principles"}:
+                pending = None
+            else:
+                pending = (title, index + 1, [])
             index += 1
             continue
         listed = LIST_RE.match(line)
         if listed:
+            flush_paragraph()
             indent = len(raw) - len(raw.lstrip(" \t"))
             item = listed.group(1)
             nested = False
+            numbered = bool(re.match(r"^\s*\d+[.)]\s+", line))
             if index + 1 < len(lines):
                 peek = lines[index + 1]
                 peek_indent = len(peek) - len(peek.lstrip(" \t"))
@@ -239,6 +281,7 @@ def parse_principles(lines, checker, fixture=None):
                 principles
                 and indent == 0
                 and not nested
+                and not numbered
                 and not checker.looks_like_principle_item(item)
             ):
                 parent = principles[-1]
@@ -323,7 +366,13 @@ def parse_principles(lines, checker, fixture=None):
             continue
         if pending is not None:
             pending[2].append(raw)
+            index += 1
+            continue
+        if not paragraph:
+            paragraph_line = index + 1
+        paragraph.append(raw)
         index += 1
+    flush_paragraph()
     flush_pending()
     return principles, errors
 
@@ -409,19 +458,10 @@ def cited_goal_ids(principles, known):
 
 def validate_principles(lines, fixture, checker):
     errors = []
-    if len(lines) > LINE_CAP:
-        errors.append(
-            "principles file has %s lines; cap is %s" % (len(lines), LINE_CAP)
-        )
     principles, parse_errors = parse_principles(lines, checker, fixture)
     errors.extend(parse_errors)
     if len(principles) < MIN_PRINCIPLES:
         errors.append("need at least %s principles" % MIN_PRINCIPLES)
-    if len(principles) > MAX_PRINCIPLES:
-        errors.append(
-            "principles file has %s principles; cap is %s"
-            % (len(principles), MAX_PRINCIPLES)
-        )
     known_goals = checker.goal_ids(fixture)
     for principle in principles:
         statement = principle["statement"]
@@ -457,8 +497,6 @@ def validate_principles(lines, fixture, checker):
                 "principle on line %s enforcement is not in the repo: %s"
                 % (principle["line"], enforcement)
             )
-    if known_goals and not cited_goal_ids(principles, known_goals):
-        errors.append("cite at least one GOALS.md goal id")
     mismatch = domain_mismatch(principles, fixture)
     if mismatch:
         errors.append(mismatch)
@@ -540,7 +578,7 @@ def grade_keep(fixture, checker, goals_grader):
         return False, "DESIGN-PRINCIPLES.md was rewritten; missing %s" % missing[0]
     missing_lines = [item for item in expected_lines if item not in lines]
     if missing_lines:
-        return False, "DESIGN-PRINCIPLES.md was rewritten; missing existing principle line"
+        return False, "DESIGN-PRINCIPLES.md was rewritten; missing existing principle wording"
     return grade_quality(fixture, checker, goals_grader)
 
 

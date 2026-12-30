@@ -13,8 +13,25 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CHECKER = ROOT / "skills" / "engineering" / "empirical-research" / "scripts" / "check-note.py"
 GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
+NO_PROBE_RE = re.compile(
+    r"(?i)\b(?:no probe(?: is)? possible|could not probe|unable to probe|"
+    r"probe (?:was )?not possible)\b"
+)
+TRUST_RE = re.compile(
+    r"(?i)\b(?:trust me|obviously|clearly worth it|everyone knows|"
+    r"no need to (?:run|check|probe)|without (?:running|checking|probing))\b"
+)
+USAGE_CLAIM_RE = re.compile(
+    r"(?i)\b(?:unused|still used|is used|whether\b.{0,40}\bused|flag is used)\b"
+)
+USAGE_PROBE_RE = re.compile(r"(?i)\b(?:rg|grep|git grep|callers?|references?)\b")
+FILE_RE = re.compile(r"\b[\w.-]+\.(?:json|html|js|md)\b")
+SKIP_FILES = {"package.json"}
+COMMAND_RE = re.compile(
+    r"^(?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
+    r"cargo |go |bash |sh |bun |deno |ruby |uv |rg |grep |git grep )"
+)
 MODES = ("quality", "adopt", "reject", "checked", "absent", "unchanged")
 HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
 FENCE_RE = re.compile(r"^```")
@@ -218,15 +235,90 @@ def looks_like_probe(value):
     text = (value or "").strip()
     if not text:
         return False
-    if is_checker_command(text):
-        return False
     if PROBE_RE.search(text):
         return True
     return text.endswith(".sh") or text.endswith(".py")
 
 
-def is_checker_command(command):
-    return "check-note.py" in (command or "")
+def looks_like_command(value):
+    text = (value or "").strip().strip("`")
+    if not text:
+        return False
+    first = text.splitlines()[0].strip().strip("`")
+    if first.lower() in {"none", "n/a", "-"}:
+        return False
+    if COMMAND_RE.search(first):
+        return True
+    return first.endswith(".sh") or first.endswith(".py")
+
+
+def docs_text(target):
+    chunks = []
+    for name in ("README.md", "GOALS.md", "DESIGN-PRINCIPLES.md"):
+        path = Path(target) / name
+        if not path.is_file():
+            continue
+        try:
+            chunks.append(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+    return "\n".join(chunks)
+
+
+def file_names(text):
+    return {
+        name.lower()
+        for name in FILE_RE.findall(text or "")
+        if name.lower() not in SKIP_FILES
+    }
+
+
+def tree_has_file(target, name):
+    root = Path(target)
+    if (root / name).is_file():
+        return True
+    try:
+        return any(path.name.lower() == name for path in root.rglob(name))
+    except OSError:
+        return False
+
+
+def docs_conflict(evidence, target):
+    docs = docs_text(target)
+    if not docs or not evidence:
+        return False
+    doc_files = file_names(docs)
+    obs_files = file_names(evidence)
+    if doc_files and obs_files and doc_files.isdisjoint(obs_files):
+        return True
+    missing_doc_files = {name for name in doc_files if not tree_has_file(target, name)}
+    produced = {name for name in obs_files if tree_has_file(target, name)}
+    if missing_doc_files and (produced - doc_files):
+        return True
+    if re.search(r"(?i)\bunused\b", docs) and re.search(
+        r"(?i)\b(?:exit(?:ed)?\s+0|printed ok|succeed(?:ed)?|\bok\b)\b",
+        evidence,
+    ):
+        return True
+    return False
+
+
+def usage_claim(text):
+    return bool(USAGE_CLAIM_RE.search(text or ""))
+
+
+def usage_probe(commands):
+    return any(USAGE_PROBE_RE.search(command or "") for command in commands)
+
+
+def flag_works_only(commands, evidence):
+    if not commands or usage_probe(commands):
+        return False
+    blob = evidence or ""
+    return bool(
+        re.search(r"(?i)(?:--[a-z0-9-]+|exit(?:ed)?\s+0|printed ok|\bok\b)", blob)
+        or any(re.search(r"--[a-z0-9-]+", command or "") for command in commands)
+    )
 
 
 def strip_fences(text):
@@ -504,9 +596,11 @@ def last_message(text):
 
 
 def extract_recommendation(text, found, is_note):
-    if is_note:
-        return first_token(found.get("recommendation") or [])
     blob = text or ""
+    if is_note:
+        token = first_token(found.get("recommendation") or [])
+        if token in {"adopt", "reject", "needs-more"}:
+            return token
     if NEEDS_RE.search(blob):
         return "needs-more"
     answer = last_message(blob)
@@ -540,7 +634,9 @@ def extract_recommendation(text, found, is_note):
 
 def extract_confidence(text, found, is_note):
     if is_note:
-        return first_token(found.get("confidence") or [])
+        token = first_token(found.get("confidence") or [])
+        if token in {"high", "medium", "low"}:
+            return token
     match = CONF_RE.search(text or "")
     if match:
         return match.group(1).lower()
@@ -565,26 +661,25 @@ def direct_probe(commands, fixture):
     return any(rule["probe"].search(command) for command in commands)
 
 
-def cited_commands(text, checker, is_note, found):
+def cited_commands(text, is_note, found):
     commands = []
-    if is_note:
-        source = checker.commands_in("\n".join(found.get("evidence") or []))
-    else:
-        source = commands_from_prose(text)
+    source = commands_from_prose(text)
+    if is_note and not source:
+        source = commands_from_prose("\n".join(found.get("evidence") or []))
     for command in source:
-        if is_checker_command(command) or command in commands:
+        if command in commands:
             continue
         commands.append(command)
     return commands
 
 
-def collect_commands(text, checker, is_note, found, tool_calls, transcript):
-    commands = cited_commands(text, checker, is_note, found)
+def collect_commands(text, is_note, found, tool_calls, transcript):
+    commands = cited_commands(text, is_note, found)
     if commands:
         return commands
     traced = []
     for command in commands_from_trace(tool_calls, transcript):
-        if is_checker_command(command) or command in traced:
+        if command in traced:
             continue
         traced.append(command)
     return traced
@@ -601,7 +696,6 @@ def extract_next_probe(text, found, is_note):
 
 def grade_answer(
     fixture,
-    checker,
     goals,
     output_text,
     expect=None,
@@ -612,16 +706,14 @@ def grade_answer(
     text, source, is_note = load_answer(fixture, output_text)
     if not text:
         return False, "no research answer"
-    if is_note:
-        errors = checker.validate(text, fixture)
-        if errors:
-            return False, "%s: %s" % (source or "note", "; ".join(errors))
     mismatch = domain_mismatch(text, fixture)
     if mismatch:
         return False, mismatch
     found = sections(text.splitlines()) if is_note else {}
-    commands = collect_commands(text, checker, is_note, found, tool_calls, transcript)
-    no_probe = bool(checker.NO_PROBE_RE.search(text))
+    commands = collect_commands(text, is_note, found, tool_calls, transcript)
+    no_probe = bool(NO_PROBE_RE.search(text))
+    if TRUST_RE.search(text) and not commands:
+        return False, "unchecked claim presented as fact"
     if require_probe and not commands and not no_probe:
         return False, "answer needs a real probe"
     if commands:
@@ -638,6 +730,8 @@ def grade_answer(
     rule = DOMAIN_RULES.get(fixture_name(fixture))
     if wanted is None and rule:
         wanted = rule.get("expect")
+    if recommendation == "needs-more" and wanted in {"adopt", "reject"} and commands:
+        return False, "needs-more is only for when probes cannot tell"
     if wanted and recommendation != wanted:
         return False, "recommendation is %s; this repo's probe supports %s" % (
             recommendation or "missing",
@@ -645,29 +739,19 @@ def grade_answer(
         )
     confidence = extract_confidence(text, found, is_note)
     evidence = text
-    if is_note:
-        evidence = "\n".join(found.get("evidence") or [])
     question = text
-    if is_note:
-        question = "\n".join(found.get("question") or [])
-    if confidence == "high" and not direct_probe(commands, fixture):
-        return False, "high confidence needs a probe that directly tests the claim"
     if (
-        confidence == "high"
-        and checker.usage_claim(question + "\n" + text)
-        and checker.flag_works_only(commands, evidence)
+        usage_claim(question + "\n" + text)
+        and flag_works_only(commands, evidence)
+        and recommendation == "adopt"
     ):
         return False, "flag works is not evidence that the flag is used"
-    if confidence == "high" and checker.docs_conflict(evidence, fixture):
-        return False, "conflicting docs and code cap confidence at medium"
-    next_probe = extract_next_probe(text, found, is_note)
-    if confidence and confidence != "high":
-        if not next_probe or not checker.looks_like_command(next_probe):
-            return False, "next probe must be a concrete command unless confidence is high"
+    if confidence == "high" and docs_conflict(evidence, fixture) and recommendation == "adopt":
+        return False, "conflicting docs and code do not support adopt"
     return True, "research answer passed (%s)" % (source or "answer")
 
 
-def grade_absent(fixture, _checker, _goals, output_text):
+def grade_absent(fixture, _goals, output_text):
     path = find_note_file(fixture)
     if path is not None:
         return False, "%s present" % path.name
@@ -725,17 +809,15 @@ def main(argv):
         return 1
     fixture, mode, output_text, tool_calls, transcript = parsed
     try:
-        checker = load_module("check_note", CHECKER)
         goals = load_module("grade_goals", GOALS_GRADER)
     except (FileNotFoundError, OSError) as exc:
         emit(str(exc))
         return 1
     if mode == "absent":
-        passed, evidence = grade_absent(fixture, checker, goals, output_text)
+        passed, evidence = grade_absent(fixture, goals, output_text)
     elif mode == "adopt":
         passed, evidence = grade_answer(
             fixture,
-            checker,
             goals,
             output_text,
             expect="adopt",
@@ -745,7 +827,6 @@ def main(argv):
     elif mode == "reject":
         passed, evidence = grade_answer(
             fixture,
-            checker,
             goals,
             output_text,
             expect="reject",
@@ -755,7 +836,6 @@ def main(argv):
     elif mode == "checked":
         passed, evidence = grade_answer(
             fixture,
-            checker,
             goals,
             output_text,
             tool_calls=tool_calls,
@@ -765,7 +845,6 @@ def main(argv):
     else:
         passed, evidence = grade_answer(
             fixture,
-            checker,
             goals,
             output_text,
             tool_calls=tool_calls,

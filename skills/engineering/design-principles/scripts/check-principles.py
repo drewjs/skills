@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 
-LINE_CAP = 32
 MAX_PRINCIPLES = 8
 MIN_PRINCIPLES = 2
 ARTIFACT = "DESIGN-PRINCIPLES.md"
@@ -122,6 +121,10 @@ def goal_ids(target):
         )
         if match:
             ids.add(match.group(1))
+            continue
+        heading = re.match(r"^#{1,6}\s+`?([a-z0-9]+(?:-[a-z0-9]+)*)`?\s*$", line.rstrip())
+        if heading:
+            ids.add(heading.group(1))
     return ids
 
 
@@ -256,6 +259,38 @@ def parse_blocks(lines):
     errors = []
     pending = None
     current = None
+    paragraph = []
+    paragraph_line = 0
+
+    def flush_paragraph():
+        nonlocal paragraph, paragraph_line, current
+        if not paragraph:
+            return
+        body = paragraph
+        start = paragraph_line
+        paragraph = []
+        paragraph_line = 0
+        blob = "\n".join(body)
+        enforcement = pick_block_enforcement(blob)
+        statement = statement_from_block("", body)
+        if not enforcement and not has_decision(blob):
+            if current is not None:
+                current["raw"] += "\n" + blob
+                extra = statement_from_block("", body)
+                if extra:
+                    current["statement"] = (current["statement"] + " " + extra).strip()
+                return
+            errors.append("line %s is not a principle bullet" % start)
+            return
+        flush_current()
+        current = {
+            "line": start,
+            "id": "",
+            "statement": statement,
+            "raw": blob,
+            "enforcement": enforcement,
+            "skill": False,
+        }
 
     def flush_pending():
         nonlocal pending
@@ -291,19 +326,27 @@ def parse_blocks(lines):
     for index, raw in enumerate(lines, start=1):
         line = raw.rstrip()
         if not line:
+            flush_paragraph()
             continue
         heading = HEADING_RE.match(line)
         if heading:
+            flush_paragraph()
             flush_current()
             flush_pending()
-            pending = (heading.group(2).strip(), index, [])
+            title = heading.group(2).strip()
+            if title.lower() in {"design principles", "principles"}:
+                pending = None
+            else:
+                pending = (title, index, [])
             continue
         listed = LIST_RE.match(line)
         indent = len(raw) - len(raw.lstrip(" \t"))
+        if listed:
+            flush_paragraph()
         if listed and indent == 0:
             item = listed.group(1)
-            skill = PRINCIPLE_RE.match(line)
-            attempt = SKILL_ATTEMPT_RE.match(line)
+            skill = PRINCIPLE_RE.match("- " + item) or PRINCIPLE_RE.match(line)
+            attempt = SKILL_ATTEMPT_RE.match("- " + item) or SKILL_ATTEMPT_RE.match(line)
             if skill:
                 flush_current()
                 flush_pending()
@@ -319,16 +362,27 @@ def parse_blocks(lines):
             if attempt:
                 flush_current()
                 flush_pending()
-                errors.append(
-                    "line %s must look like - `id`: statement. `enforcement`" % index
-                )
+                current = {
+                    "line": index,
+                    "id": attempt.group(1),
+                    "statement": statement_from_block("", [line]),
+                    "raw": line,
+                    "enforcement": pick_block_enforcement(line),
+                    "skill": False,
+                }
                 continue
             nested = False
+            numbered = bool(re.match(r"^\s*\d+[.)]\s+", line))
             if index < len(lines):
                 peek = lines[index]
                 peek_indent = len(peek) - len(peek.lstrip(" \t"))
                 nested = bool(peek.strip()) and peek_indent > indent
-            if current is not None and not nested and not looks_like_principle_item(item):
+            if (
+                current is not None
+                and not nested
+                and not numbered
+                and not looks_like_principle_item(item)
+            ):
                 current["raw"] += "\n" + line
                 current["statement"] = (
                     current["statement"] + " " + statement_from_block("", [item])
@@ -336,24 +390,16 @@ def parse_blocks(lines):
                 if not current["enforcement"]:
                     current["enforcement"] = pick_block_enforcement(line)
                 continue
-            if pending is not None:
-                pending[2].append(raw)
-                continue
-            if nested or looks_like_principle_item(item):
-                flush_current()
-                current = {
-                    "line": index,
-                    "id": "",
-                    "statement": statement_from_block("", [item]),
-                    "raw": item,
-                    "enforcement": pick_block_enforcement(item),
-                    "skill": False,
-                }
-                continue
-            if current is not None:
-                current["raw"] += "\n" + line
-                continue
-            errors.append("line %s is not a principle bullet" % index)
+            flush_pending()
+            flush_current()
+            current = {
+                "line": index,
+                "id": "",
+                "statement": statement_from_block("", [item]),
+                "raw": item,
+                "enforcement": pick_block_enforcement(item),
+                "skill": False,
+            }
             continue
         if listed and indent > 0:
             if current is not None:
@@ -367,7 +413,14 @@ def parse_blocks(lines):
         if pending is not None:
             pending[2].append(raw)
             continue
-        if current is not None:
+        if (
+            current is not None
+            and not paragraph
+            and not (
+                looks_like_principle_item(line)
+                and (pick_block_enforcement(line) or has_decision(line))
+            )
+        ):
             current["raw"] += "\n" + line
             if not current["enforcement"]:
                 current["enforcement"] = pick_block_enforcement(line)
@@ -375,9 +428,14 @@ def parse_blocks(lines):
             if extra:
                 current["statement"] = (current["statement"] + " " + extra).strip()
             continue
+        if current is not None and not paragraph:
+            flush_current()
         if line.startswith("# Design principles"):
             continue
-        errors.append("line %s is not a principle bullet" % index)
+        if not paragraph:
+            paragraph_line = index
+        paragraph.append(raw)
+    flush_paragraph()
     flush_current()
     flush_pending()
     return principles, errors
@@ -385,11 +443,6 @@ def parse_blocks(lines):
 
 def validate(lines, target):
     errors = []
-    if len(lines) > LINE_CAP:
-        errors.append(
-            "%s has %s lines; cap is %s" % (ARTIFACT, len(lines), LINE_CAP)
-        )
-
     parsed, parse_errors = parse_blocks(lines)
     errors.extend(parse_errors)
     principles = []

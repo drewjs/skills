@@ -121,14 +121,16 @@ def test_heading_label_caps():
         "### Start command",
         "**Tradeoff:** Keep the start script passing vs a broken entry, serving `start-exits-zero`",
         "**Check:** `npm start`",
+        "",
+        "The help path costs a noisier success. The start path does not prove help.",
     ]
     while len(long_lines) <= 32:
-        long_lines.append("")
+        long_lines.append("Extra explanation line %s." % len(long_lines))
     root, fixture = plant("\n".join(long_lines) + "\n")
     try:
         status, out = run_check(fixture)
-        if status == 0 or "cap is 32" not in out:
-            fail("heading-plus-label line cap should fail: %s" % out)
+        if status != 0:
+            fail("heading-plus-label file longer than 32 lines should pass: %s" % out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: checker heading-plus-label caps")
@@ -207,6 +209,85 @@ def test_default_and_invariant():
     print("ok: checker default and invariant")
 
 
+def test_numbered_list():
+    root, fixture = plant(
+        """# Design principles
+
+1. **Usage over silence.** Pick printed usage over a silent exit, serving `help-exits-zero`. Check: `node src/index.js --help`
+2. **Start runs.** Always keep start exiting 0, serving `start-exits-zero`. Check: `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("numbered principles should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        """# Design principles
+
+1. Write clean code
+2. Keep it simple
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status == 0:
+            fail("numbered platitudes should fail the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker numbered list")
+
+
+def test_paragraph_form():
+    root, fixture = plant(
+        """# Design principles
+
+Pick printed usage over a silent exit, serving `help-exits-zero`. Check: `node src/index.js --help`
+
+Always keep start exiting 0, serving `start-exits-zero`. Check: `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("paragraph principles should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        """# Design principles
+
+Write clean code.
+
+Keep it simple.
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status == 0:
+            fail("paragraph platitudes should fail the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker paragraph form")
+
+
+def test_plain_bullet_form():
+    root, fixture = plant(
+        """# Design principles
+
+- Pick printed usage over a silent exit, serving `help-exits-zero`. Check: `node src/index.js --help`
+- Always keep start exiting 0, serving `start-exits-zero`. Check: `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("plain bullet principles should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker plain bullets")
+
+
 def test_inline_help_list():
     root, fixture = plant(
         """# Design principles
@@ -237,6 +318,9 @@ def main():
     test_fenced_json_is_not_a_path()
     test_default_and_invariant()
     test_inline_help_list()
+    test_numbered_list()
+    test_paragraph_form()
+    test_plain_bullet_form()
     print("ok: design-principles checker tests")
     return 0
 

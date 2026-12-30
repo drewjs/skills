@@ -13,6 +13,8 @@ Should this CLI keep printing usage on `--help`?
 - extra line 6
 - extra line 7
 - extra line 8
+- extra line 9 explaining the observed usage path
+- extra line 10 keeping the same probe
 
 ## Affects
 - `help-exits-zero`: helps because `--help` exits 0

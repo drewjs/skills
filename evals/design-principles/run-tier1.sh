@@ -86,10 +86,10 @@ $(cat "$WORKDIR/check.err")"
 }
 
 expect_pass "$FIXTURES/valid"
+expect_pass "$FIXTURES/over-cap"
 expect_fail "$FIXTURES/platitude" "platitude"
 expect_fail "$FIXTURES/missing-tradeoff" "tradeoff"
-expect_fail "$FIXTURES/missing-enforcement" "must look like"
-expect_fail "$FIXTURES/over-cap" "cap is 32"
+expect_fail "$FIXTURES/missing-enforcement" "enforcement"
 expect_fail "$FIXTURES/example-copy-id" "example id"
 expect_fail "$FIXTURES/example-copy-sentence" "example sentence"
 
@@ -106,6 +106,10 @@ $(cat "$WORKDIR/missing.err")"
 grep -q 'internal: true' "$SKILL" && fail "SKILL.md sets internal: true"
 grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disable-model-invocation: true"
 grep -q 'Refuse a platitude' "$SKILL" || fail "SKILL.md does not refuse platitudes"
+grep -q 'Preserve existing ids and wording that still hold' "$SKILL" \
+  || fail "SKILL.md does not preserve existing principle ids and wording"
+grep -q 'cost or limit' "$SKILL" || fail "SKILL.md does not allow a principle to explain cost or limit"
+grep -q 'at or under 32 lines' "$SKILL" && fail "SKILL.md still has a DESIGN-PRINCIPLES.md line cap"
 grep -q 'default, or a hard invariant' "$SKILL" \
   || fail "SKILL.md does not allow defaults and hard invariants"
 grep -q 'defaults, and hard invariants' "$SKILL" \
@@ -119,6 +123,17 @@ grep -q '`<id>`: default to <choice>' "$SKILL" || fail "SKILL.md template is mis
 grep -q '`<id>`: always <invariant>' "$SKILL" || fail "SKILL.md template is missing an invariant shape"
 grep -q 'Each principle must come from evidence in this repo' "$SKILL" \
   || fail "SKILL.md does not require principles from repo evidence"
+python3 - "$ROOT/evals/design-principles/evals.json" <<'PY' || fail "holdout prompts must state the check-or-path rule"
+import json
+import sys
+
+spec = json.load(open(sys.argv[1], encoding="utf-8"))
+needed = "points to a check or path in the repo"
+for case in spec["cases"]:
+    if case["id"] in {"ledger-app-holdout", "queue-mailer-holdout", "harbor-cli-principles"}:
+        if needed not in case["prompt"]:
+            raise SystemExit("%s prompt missing check-or-path rule" % case["id"])
+PY
 grep -q 'help-over-silence' "$SKILL" && fail "SKILL.md still contains the copied example id"
 grep -q 'start-over-readme' "$SKILL" && fail "SKILL.md still contains the copied example id"
 grep -q 'principle-\*' "$SKILL" || fail "SKILL.md does not compose with principle-* skills"

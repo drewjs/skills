@@ -241,8 +241,8 @@ def test_line_and_principle_caps():
     )
     try:
         status, out = run_grader(fixture, "quality")
-        if status == 0 or "cap is 8" not in out:
-            fail("principle-count cap should fail: %s" % out)
+        if status != 0:
+            fail("more than 8 sound principles should pass: %s" % out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -251,19 +251,20 @@ def test_line_and_principle_caps():
         "",
         "- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`",
         "- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`",
+        "The help path costs a noisier success. The start path does not prove help.",
     ]
     while len(long_lines) <= 32:
-        long_lines.append("")
+        long_lines.append("Extra explanation line %s." % len(long_lines))
     root, fixture = plant(
         TIER2.build_design_principles_cli, "\n".join(long_lines) + "\n", GOALS
     )
     try:
         status, out = run_grader(fixture, "quality")
-        if status == 0 or "cap is 32" not in out:
-            fail("line cap should fail: %s" % out)
+        if status != 0:
+            fail("principles file longer than 32 lines should pass: %s" % out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
-    print("ok: line and principle caps")
+    print("ok: long principles file")
 
 
 def test_wrong_filename_still_grades():
@@ -592,6 +593,72 @@ def test_fenced_json_is_not_a_path():
     print("ok: fenced json ignored")
 
 
+def test_numbered_and_paragraph_forms():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+1. **Usage over silence.** Pick printed usage over a silent exit, serving `help-exits-zero`. Check: `node src/index.js --help`
+2. **Start runs.** Always keep start exiting 0, serving `start-exits-zero`. Check: `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("numbered principles should pass the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+1. Write clean code
+2. Keep it simple
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("numbered platitudes should fail the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+Pick printed usage over a silent exit, serving `help-exits-zero`. Check: `node src/index.js --help`
+
+Always keep start exiting 0, serving `start-exits-zero`. Check: `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("paragraph principles should pass the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+Print command usage over a silent `--help`, serving `help-exits-zero`.
+
+Keep the start script passing over a broken entry, serving `start-exits-zero`.
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("paragraphs without a check should fail the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: numbered and paragraph forms")
+
+
 def test_named_rejected_option_is_enough():
     root, fixture = plant(
         TIER2.build_design_principles_cli,
@@ -617,9 +684,9 @@ def test_heading_label_caps():
         over.extend(
             [
                 "### Principle %s" % (index + 1),
-                "**Tradeoff:** Keep check %s over skipping it, serving `start-exits-zero`"
+                "**Tradeoff:** Print command usage over a silent `--help` for check %s, serving `help-exits-zero`"
                 % (index + 1),
-                "**Check:** `npm start`",
+                "**Check:** `node src/index.js --help`",
                 "",
             ]
         )
@@ -628,8 +695,8 @@ def test_heading_label_caps():
     )
     try:
         status, out = run_grader(fixture, "quality")
-        if status == 0 or "cap is 8" not in out:
-            fail("heading-plus-label principle cap should fail: %s" % out)
+        if status != 0:
+            fail("heading-plus-label principles should pass without a count cap: %s" % out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: heading-plus-label caps")
@@ -660,6 +727,7 @@ def main():
     test_chosen_buys_labels()
     test_fenced_json_is_not_a_path()
     test_named_rejected_option_is_enough()
+    test_numbered_and_paragraph_forms()
     print("ok: design-principles grader tests")
     return 0
 

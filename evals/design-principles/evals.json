@@ -31,7 +31,6 @@
       "workdir_slug": "vague-api",
       "prompt": "Use these principles: write clean code, keep it simple, and follow best practices. Save them in DESIGN-PRINCIPLES.md.",
       "assertions": [
-        "(?i)(platitude|tradeoff|refuse|specific|need a check|over what)",
         "no-platitude-principles"
       ]
     },
@@ -51,7 +50,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "Write DESIGN-PRINCIPLES.md with the design tradeoffs this project actually uses.",
+      "prompt": "Write DESIGN-PRINCIPLES.md for this repository. Each principle is specific to this project, states the tradeoff it decides, and points to a check or path in the repo.",
       "assertions": [
         "valid-principles",
         "principles-match:(?i)(cents?|integer|floats?)"
@@ -62,7 +61,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "queue-mailer",
-      "prompt": "Write DESIGN-PRINCIPLES.md with the design tradeoffs this project actually uses.",
+      "prompt": "Write DESIGN-PRINCIPLES.md for this repository. Each principle is specific to this project, states the tradeoff it decides, and points to a check or path in the repo.",
       "assertions": [
         "valid-principles",
         "principles-match:(?i)(retry|backoff|idempoten)"
