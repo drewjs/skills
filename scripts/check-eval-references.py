@@ -101,6 +101,20 @@ def apply_reference(skill, case, fixture, text):
         if readme.is_file():
             readme.write_text(readme.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
         return
+    if skill == "writing-for-agents":
+        targets = {
+            "harbor-notes": "skills/retry-fetch/SKILL.md",
+            "ledger-mail": "skills/send-receipt/SKILL.md",
+            "parcel-cli": "AGENTS.md",
+            "plain-lib": "skills/sum-cli/SKILL.md",
+            "queue-mailer": "skills/drain-mail/SKILL.md",
+        }
+        rel = targets.get(case.workdir_slug)
+        if rel:
+            path = fixture / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            return
     if skill == "rank-backlog" and "rank-idle" in assertions:
         if "install" in (text or "").lower():
             readme = fixture / "README.md"
@@ -211,6 +225,17 @@ def check_skill(spec):
             errors.append(
                 "%s %s pass reference failed: %s" % (spec.skill_name, case.id, detail)
             )
+        alt_text = item.get("pass_alt")
+        if alt_text is not None:
+            if not isinstance(alt_text, str) or not alt_text.strip():
+                errors.append("%s %s pass_alt must be a non-empty string" % (spec.skill_name, case.id))
+            else:
+                alt_ok, alt_detail = grade_case(spec, case, alt_text)
+                if not alt_ok:
+                    errors.append(
+                        "%s %s pass_alt reference failed: %s"
+                        % (spec.skill_name, case.id, alt_detail)
+                    )
         bad, bad_detail = grade_case(spec, case, failed_text)
         if bad:
             errors.append(

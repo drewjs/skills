@@ -158,6 +158,7 @@ SKILL
       ls -la "$ROOT/skills/personal"
       [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
       [ -f "$ROOT/skills/personal/setup-repo/SKILL.md" ] || fail "missing skills/personal/setup-repo/SKILL.md"
+      [ -f "$ROOT/skills/personal/writing-for-agents/SKILL.md" ] || fail "missing skills/personal/writing-for-agents/SKILL.md"
       echo "\$ npx --yes skills add . --list --no-telemetry"
       set +e
       public_out="$(npx --yes skills add . --list --no-telemetry 2>&1)"
@@ -203,6 +204,9 @@ EOF
       if printf '%s\n' "$public_out" | grep -q "setup-repo"; then
         fail "public list leaked setup-repo"
       fi
+      if printf '%s\n' "$public_out" | grep -q "writing-for-agents"; then
+        fail "public list leaked writing-for-agents"
+      fi
 
       echo "\$ HOME=$personal_home npx --yes skills add $ROOT --skill setup-repo -g -y --no-telemetry --agent cursor"
       set +e
@@ -223,6 +227,27 @@ EOF
         || fail "global install did not place setup-repo SKILL.md under the temp HOME"
       [ -x "$personal_home/.agents/skills/setup-repo/scripts/plan-setup.sh" ] \
         || fail "global install did not place executable setup-repo plan script under the temp HOME"
+
+      writing_tmp="$(mktemp -d "${TMPDIR:-/tmp}/skills-verify-personal.XXXXXX")"
+      writing_home="$(mktemp -d "${TMPDIR:-/tmp}/skills-verify-home.XXXXXX")"
+      echo "\$ HOME=$writing_home npx --yes skills add $ROOT --skill writing-for-agents -g -y --no-telemetry --agent cursor"
+      set +e
+      writing_out="$(
+        cd "$writing_tmp"
+        HOME="$writing_home" npx --yes skills add "$ROOT" --skill writing-for-agents -g -y --no-telemetry --agent cursor 2>&1
+      )"
+      writing_status=$?
+      set -e
+      printf '%s\n' "$writing_out"
+      echo "exit: $writing_status"
+      [ "$writing_status" -eq 0 ] || fail "global --skill install of writing-for-agents failed"
+      echo "\$ ls -la $writing_home/.agents/skills/writing-for-agents"
+      ls -la "$writing_home/.agents/skills/writing-for-agents"
+      [ -f "$writing_home/.agents/skills/writing-for-agents/SKILL.md" ] \
+        || fail "global install did not place writing-for-agents SKILL.md under the temp HOME"
+      [ -f "$writing_home/.agents/skills/writing-for-agents/SKILL-MECHANICS.md" ] \
+        || fail "global install did not place writing-for-agents SKILL-MECHANICS.md under the temp HOME"
+      rm -rf "$writing_tmp" "$writing_home"
       echo "ok: install personal skill"
       cleanup_personal_install
       trap - EXIT
@@ -237,6 +262,7 @@ EOF
     grep -q "ok: empirical-research tier 1" "$out" || fail "tier 1 proof missing empirical-research success line"
     grep -q "ok: rank-backlog tier 1" "$out" || fail "tier 1 proof missing rank-backlog success line"
     grep -q "ok: ask-drew tier 1" "$out" || fail "tier 1 proof missing ask-drew success line"
+    grep -q "ok: writing-for-agents tier 1" "$out" || fail "tier 1 proof missing writing-for-agents success line"
     grep -q "ok: tier2-harness tier 1" "$out" || fail "tier 1 proof missing tier2-harness success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
     ;;

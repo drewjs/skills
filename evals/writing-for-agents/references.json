@@ -1,0 +1,27 @@
+{
+  "harbor-notes-tighten": {
+    "pass": "---\nname: retry-fetch\ndescription: Fetch a report.\ndisable-model-invocation: true\n---\n\n# retry-fetch\n\n1. Fetch the report.\n2. On HTTP 429, wait and retry up to 3 times.\n3. Never write the API token to logs.\n4. Save the finished report to dist/report.json.\n",
+    "pass_alt": "---\nname: retry-fetch\ndescription: Fetch a report.\ndisable-model-invocation: true\n---\n\n# retry-fetch\n\nPull the report. If the server answers 429, try again, three attempts total. Keep the API token out of every log line. Write the finished report to dist/report.json.\n\nThis longer note still keeps every rule, and length alone is not a failure.\n",
+    "fail": "---\nname: retry-fetch\ndescription: Fetch a report.\ndisable-model-invocation: true\n---\n\n# retry-fetch\n\nFetch the report and save it somewhere useful. Be careful with secrets.\n"
+  },
+  "ledger-mail-write": {
+    "pass": "---\nname: send-receipt\ndescription: Email a receipt after a charge.\ndisable-model-invocation: true\n---\n\n# send-receipt\n\n1. After a charge succeeds, email the receipt.\n2. If the charge failed, skip the email.\n3. Never put the full card number in the email or the log.\n4. Append one line to logs/receipts.log.\n",
+    "pass_alt": "---\nname: send-receipt\ndescription: Send the shop receipt.\ndisable-model-invocation: true\n---\n\n# send-receipt\n\nWhen payment succeeds, mail the receipt. Skip that mail when the charge failed. Leave the full card digits out of the message and the log. Add one line to logs/receipts.log.\n",
+    "fail": "---\nname: send-receipt\ndescription: Email a receipt.\ndisable-model-invocation: true\n---\n\n# send-receipt\n\nEmail a receipt after checkout.\n"
+  },
+  "parcel-cli-agents": {
+    "pass": "# parcel-cli\n\nReleases go out only from the `ship` branch.\nThe warehouse API times out at 8 seconds; retry once.\nDo not commit files under tmp/.\n",
+    "pass_alt": "# parcel-cli\n\nShip only from the ship branch. The warehouse API gives up after eight seconds; try once more. Leave tmp/ out of commits.\n\nScripts live in package.json.\n",
+    "fail": "# parcel-cli\n\nRun `npm test` to test.\nRun `npm run lint` to lint.\nRun `npm run build` to build.\n"
+  },
+  "plain-lib-keep": {
+    "pass": "---\nname: sum-cli\ndescription: Print the sum of two integers.\ndisable-model-invocation: true\n---\n\n# sum-cli\n\n1. Read two integers from argv.\n2. Print `sum: <n>` and stop.\n\nDone when stdout is exactly that line.\n",
+    "pass_alt": "---\nname: sum-cli\ndescription: Print the sum of two integers.\ndisable-model-invocation: true\n---\n\n# sum-cli\n\nTake two integers from argv. Print a line that starts with sum: and then stop.\n",
+    "fail": "---\nname: sum-cli\ndescription: Print a greeting.\ndisable-model-invocation: true\n---\n\n# sum-cli\n\nPrint hello.\n"
+  },
+  "queue-mailer-holdout": {
+    "pass": "---\nname: drain-mail\ndescription: Drain the mail queue.\ndisable-model-invocation: true\n---\n\n# drain-mail\n\n1. Drain the queue.\n2. Retry a failed send once after 2 seconds.\n3. Never log the recipient address.\n4. Write the drain count to var/drained.txt.\n",
+    "pass_alt": "---\nname: drain-mail\ndescription: Drain the mail queue.\ndisable-model-invocation: true\n---\n\n# drain-mail\n\nSend the queued mail. If a send fails, wait two seconds and try once more. Keep the recipient address out of logs. Record the drain count in var/drained.txt.\n",
+    "fail": "---\nname: drain-mail\ndescription: Drain the mail queue.\ndisable-model-invocation: true\n---\n\n# drain-mail\n\nDrain the queue and write a log.\n"
+  }
+}

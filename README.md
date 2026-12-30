@@ -50,6 +50,10 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 **User-invoked**
 
 - **[setup-repo](skills/personal/setup-repo/SKILL.md)**: Bootstrap agent docs, local skills, lint, and CI for a repository.
+
+**Model-invoked**
+
+- **[writing-for-agents](skills/personal/writing-for-agents/SKILL.md)**: Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md.
 <!-- skills-index:end -->
 
 ## Layout
@@ -66,7 +70,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 ## Development
 
 - `.agents/skills/new-skill/`: scaffold a new experimental skill.
-- `.agents/skills/pr/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, `.agents/skills/empirical-research/`, `.agents/skills/rank-backlog/`, and `.agents/skills/ask-drew/`: repo-local entry points for the public skills.
+- `.agents/skills/pr/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, `.agents/skills/empirical-research/`, `.agents/skills/rank-backlog/`, `.agents/skills/ask-drew/`, and `.agents/skills/writing-for-agents/`: repo-local entry points for the shipped skills.
 - `.agents/skills/repo-verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
@@ -80,4 +84,9 @@ MIT. Vendored skills keep their upstream license in each skill directory.
 
 ## Credits
 
-Thanks to [Addy Osmani](https://x.com/addyosmani), [Boris Cherny](https://x.com/bcherny), [Lauren Tan (poteto)](https://x.com/poteto) ([pstack](https://github.com/cursor/plugins/tree/main/pstack)), and [Matt Pocock](https://x.com/mattpocockuk) ([skills](https://github.com/mattpocock/skills), vendored `pr` skill) for the ideas and upstream work that inspired this repo.
+Thanks to [Addy Osmani](https://x.com/addyosmani), [Boris Cherny](https://x.com/bcherny), [Lauren Tan (poteto)](https://x.com/poteto) ([pstack](https://github.com/cursor/plugins/tree/main/pstack)), and [Matt Pocock](https://x.com/mattpocockuk) ([skills](https://github.com/mattpocock/skills)) for the ideas and upstream work that inspired this repo.
+
+Vendored skills:
+
+- [`pr`](https://github.com/mattpocock/skills/tree/main/skills/engineering/pr)
+- [`writing-for-agents`](https://github.com/mattpocock/skills/tree/main/skills/productivity/writing-for-agents)

@@ -1,6 +1,6 @@
 ---
 name: new-skill
-description: Scaffold a new experimental skill in this repo.
+description: Scaffold or edit a skill in this repo.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -8,46 +8,28 @@ metadata:
 
 # new-skill
 
-1. Locate the `writing-great-skills` reference and read it first. Apply its principles throughout. Find it with:
+Read `.agents/skills/writing-for-agents/SKILL.md` and `.agents/skills/writing-for-agents/SKILL-MECHANICS.md` first. Apply them whenever this skill drafts or edits a `SKILL.md`. Those files ship in this clone.
 
-   ```
-   for p in ~/.claude/skills/writing-great-skills/SKILL.md ~/.agents/skills/writing-great-skills/SKILL.md; do [ -f "$p" ] && echo "$p"; done; /usr/bin/find "$HOME/.claude/plugins" -path '*/skills/*/writing-great-skills/SKILL.md' -print 2>/dev/null
-   ```
-
-   Read the first match, a line starting with `/` and ending in `SKILL.md`.
-   `find` is called by absolute path because a shell function may shadow it. Also read its sibling `GLOSSARY.md` if present.
-   If nothing is found, tell the user out loud, then fall back to `## Conventions` below and continue.
-
-2. Interview the user, one question at a time:
+1. Interview the user, one question at a time:
    - What is the skill's purpose?
    - What is its trigger, who invokes it, and when?
    - Must the agent be able to reach it autonomously?
 
-3. Default to user-invoked: `disable-model-invocation: true`, one-line human-facing description. Only produce a model-invoked skill (omit `disable-model-invocation`, write a rich trigger-phrased description) if the user says the agent must reach it on its own, or another skill must reach it.
+2. Default to user-invoked: `disable-model-invocation: true`, one-line human-facing description. Only produce a model-invoked skill (omit `disable-model-invocation`, write a rich trigger-phrased description) if the user says the agent must reach it on its own, or another skill must reach it.
 
-4. Scaffold to `skills/experimental/<kebab-name>/SKILL.md`. Never write into `skills/engineering/` or any other public bucket. `name:` in the frontmatter must equal the directory name, kebab-case. Include:
+3. Scaffold to `skills/experimental/<kebab-name>/SKILL.md`. Never write into `skills/engineering/` or any other public bucket. `name:` in the frontmatter must equal the directory name, kebab-case. Include:
 
    ```yaml
    metadata:
      internal: true
    ```
 
-   Single `SKILL.md` only. No `references/`, `GLOSSARY.md`, or other subfiles unless the user explicitly asks for them.
+   Single `SKILL.md` only. No extra files unless the user explicitly asks for them.
 
-5. Never edit any `README.md`. Promotion is a separate, deliberate act.
+4. Never edit any `README.md`. Promotion is a separate, deliberate act.
 
-6. Run `scripts/check-skills.sh` before finishing. Report its result.
+5. Run `scripts/check-skills.sh` before finishing. Report its result.
 
-7. Finish by printing exactly two things:
+6. Finish by printing exactly two things:
    - How to test it: run `scripts/link-skills.sh`, then invoke the skill by name in a new session.
    - The promote checklist: `git mv` into a public bucket, `skills/engineering/` (coding-related) or `skills/misc/` (everything else), drop `metadata.internal`, run `scripts/generate-readme-index.py`, add a line to the bucket's `README.md`, re-run `scripts/check-skills.sh`.
-
-## Conventions
-
-Fallback conventions when `writing-great-skills` isn't found:
-
-- Default every skill to user-invoked: `disable-model-invocation: true` plus a one-line, human-facing `description`.
-- Model-invoked only when necessary: omit `disable-model-invocation`, write a `description` rich with trigger phrasing (who and when this fires).
-- `name:` in frontmatter equals the directory name, kebab-case.
-- One `SKILL.md` per skill unless more files are explicitly requested.
-- New skills start in `skills/experimental/` with `metadata.internal: true`. Promotion is manual and deliberate.

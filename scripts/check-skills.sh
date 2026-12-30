@@ -197,7 +197,13 @@ if [ -f "$SOURCES" ]; then
       "$dest_dir/SOURCE.json" >/dev/null \
       || fail "$dest/SOURCE.json does not match sources.json for '$name'"
     grep -q "Copyright" "$dest_dir/LICENSE" || fail "$dest/LICENSE missing upstream copyright notice"
+    credit="https://github.com/${repo}/tree/main/${path}"
+    credits="$(awk 'BEGIN{p=0} /^## Credits$/{p=1; next} p{print}' "$ROOT_README")"
+    printf '%s\n' "$credits" | grep -Fq "$credit" \
+      || fail "README Credits missing original link for sources.json entry '$name': $credit"
   done < <(jq -c '.skills[]' "$SOURCES")
+  "$ROOT/scripts/sync-skills.sh" --check \
+    || fail "vendored skill drifted from sources.json"
 fi
 
 [ -x "$ROOT/scripts/smoke-install.sh" ] || fail "missing executable scripts/smoke-install.sh"

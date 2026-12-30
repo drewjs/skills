@@ -15,6 +15,7 @@ Name one skill, or an ordered flow. Answer from the bundled references. Read tha
 - Rank the open work the repo already has: `rank-backlog`.
 - A PR body: `pr`.
 - Bootstrap agent docs, lint, and CI, or add a local verification skill: `setup-repo`.
+- Writing or tightening a skill, `AGENTS.md`, or `CLAUDE.md`: `writing-for-agents`. When pstack is installed and the ask is to replace prose with checks, `no-prose`.
 
 ## Order
 
@@ -28,6 +29,7 @@ When the user wants the optional workflow, the usual order is `project-goals`, t
 - This repo has no review skill. When pstack is installed, send reviewers to `interrogate`. Without pstack, suggest a fresh agent that did not write the change.
 - `rank-backlog` ranks open work from evidence. `project-goals` writes the goals that ranking reads. Do not swap them.
 - `ask-drew` routes. It does not do the target skill's work unless the user asks.
+- `writing-for-agents` writes or tightens agent documents. When pstack is installed, `no-prose` replaces enforceable prose with checks. Do not swap them.
 
 ## Missing work
 

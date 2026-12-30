@@ -33,16 +33,20 @@ It is read-only. It fails unless:
 - `skills/engineering/design-principles/SKILL.md` exists
 - `skills/engineering/empirical-research/SKILL.md` exists
 - `skills/engineering/rank-backlog/SKILL.md` exists
+- `skills/engineering/ask-drew/SKILL.md` exists
+- `skills/personal/writing-for-agents/SKILL.md` and `SKILL-MECHANICS.md` exist
 - `.agents/skills/pr/SKILL.md` resolves to that public skill
 - `.agents/skills/create-eval/SKILL.md` resolves to the public create-eval skill
 - `.agents/skills/project-goals/SKILL.md` resolves to the public project-goals skill
 - `.agents/skills/design-principles/SKILL.md` resolves to the public design-principles skill
 - `.agents/skills/empirical-research/SKILL.md` resolves to the public empirical-research skill
 - `.agents/skills/rank-backlog/SKILL.md` resolves to the public rank-backlog skill
+- `.agents/skills/ask-drew/SKILL.md` resolves to the public ask-drew skill
+- `.agents/skills/writing-for-agents/SKILL.md` resolves to the personal writing-for-agents skill
 - `skills/personal/` exists
 - `PRINCIPLES.md`, `reserved.txt`, and `evals/README.md` exist
-- `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
-- `evals/setup-repo/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, `evals/empirical-research/evals.json`, and `evals/rank-backlog/evals.json` exist
+- `skills/engineering/create-eval/scripts/validate-eval-spec.py`, `evals/create-eval/run-tier1.sh`, `skills/engineering/project-goals/scripts/check-goals.py`, `evals/project-goals/run-tier1.sh`, `skills/engineering/design-principles/scripts/check-principles.py`, `evals/design-principles/run-tier1.sh`, `skills/engineering/empirical-research/scripts/check-note.py`, `evals/empirical-research/run-tier1.sh`, `evals/rank-backlog/run-tier1.sh`, `evals/ask-drew/run-tier1.sh`, `evals/writing-for-agents/run-tier1.sh`, `skills/personal/setup-repo/scripts/plan-setup.sh`, `evals/setup-repo/run-tier1.sh`, `evals/tier2-harness/run-tier1.sh`, and `scripts/run-tier2.py` are executable
+- `evals/setup-repo/evals.json`, `evals/create-eval/evals.json`, `evals/project-goals/evals.json`, `evals/design-principles/evals.json`, `evals/empirical-research/evals.json`, `evals/rank-backlog/evals.json`, `evals/ask-drew/evals.json`, and `evals/writing-for-agents/evals.json` exist
 - `scripts/check-skills.sh`, `scripts/sync-skills.sh`, `scripts/smoke-install.sh`, and `scripts/run-evals.sh` are executable
 
 If doctor fails, fix the checkout before driving.
@@ -54,7 +58,7 @@ Read `features/README.md`, then drive one mapped feature.
 - Repo checks: `scripts/check-skills.sh`
 - Public list: `npx skills add . --list --no-telemetry`
 - Temp install: `scripts/smoke-install.sh`
-- Personal install: `npx skills add . --skill setup-repo -g` into a temp HOME
+- Personal install: `npx skills add . --skill setup-repo -g` and `npx skills add . --skill writing-for-agents -g` into a temp HOME
 - AGENTS.md line cap
 - reserved-name collision gate
 - Personal track hiding
