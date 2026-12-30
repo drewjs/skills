@@ -466,6 +466,53 @@ def test_generic_script_arguments():
     print("ok: generic script arguments")
 
 
+def test_fenced_assignment_command():
+    root, fixture = plant(
+        TIER2.build_project_goals_queue,
+        """# Goals
+
+## 1. Help prints usage and exits 0
+
+Outcome: `node src/worker.js --help` writes `usage: queue-mailer` and exits 0.
+
+```bash
+out=$(node src/worker.js --help) && test "$out" = "usage: queue-mailer"
+```
+
+## 2. Start exits 0
+
+Outcome: `npm start` exits 0.
+
+```bash
+npm start
+```
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("fenced command that starts with a shell assignment should pass: %s" % out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Help
+
+Help prints usage and exits 0.
+
+## Start
+
+Start exits 0.
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0:
+            fail("prose with no command should fail: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: fenced assignment command")
+
+
 def test_checker_does_not_execute():
     root, fixture = plant(
         TIER2.build_project_goals_cli,
@@ -580,6 +627,7 @@ def main():
     test_not_met_failing_command()
     test_invented_subcommand()
     test_generic_script_arguments()
+    test_fenced_assignment_command()
     test_checker_does_not_execute()
     test_controls_present()
     print("ok: project-goals grader tests")

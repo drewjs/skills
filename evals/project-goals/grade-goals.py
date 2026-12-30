@@ -358,8 +358,6 @@ def validate_goals(lines, checker, fixture=None):
         if not command:
             if not (unmet and absent):
                 errors.append("line %s needs a command or check that proves it" % goal["line"])
-        elif not checker.looks_like_check(command) and "\n" not in command:
-            errors.append("line %s needs a command or check that proves it" % goal["line"])
         if checker.VAGUE_RE.search(goal["outcome"]) and not checker.DIGIT_RE.search(
             goal["outcome"]
         ):
