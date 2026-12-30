@@ -42,6 +42,10 @@ class CopyError(Exception):
     pass
 
 
+class StopRun(Exception):
+    pass
+
+
 def emit(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
 
@@ -123,6 +127,7 @@ def kill_active_groups() -> None:
 def handle_stop(signum, _frame) -> None:
     kill_active_groups()
     cleanup_copies()
+    emit(f"interrupted by signal {signum}")
     raise SystemExit(128 + signum)
 
 
@@ -175,6 +180,11 @@ def snapshot_repo(repo: Path) -> dict[str, str]:
     return state
 
 
+def is_venv_interpreter(source: Path, rel: Path) -> bool:
+    folder = (source / rel).parent
+    return (folder.parent / "pyvenv.cfg").is_file()
+
+
 def resolve_link_target(link: Path) -> Path:
     raw = os.readlink(link)
     candidate = Path(raw) if os.path.isabs(raw) else (link.parent / raw)
@@ -199,6 +209,8 @@ def prepare_copy_links(source: Path, copy: Path) -> None:
             if inside is not None:
                 path.unlink()
                 os.symlink(copy / inside, path)
+                continue
+            if is_venv_interpreter(source, rel):
                 continue
             if target.exists() and os.access(target, os.W_OK):
                 raise CopyError(
@@ -419,37 +431,39 @@ def main(argv: list[str]) -> int:
     before = snapshot_repo(repo)
     signal.signal(signal.SIGINT, handle_stop)
     signal.signal(signal.SIGTERM, handle_stop)
+    signal.signal(signal.SIGHUP, handle_stop)
     exit_code = 2
+    interrupted = None
 
     try:
-        baseline_probe_out = ""
+        baseline_probe_outs = {}
         baseline_probe = copy_repo(repo)
         for bug in bugs:
             probe_status, probe_code, probe_out = run_command(
                 bug["probe"], baseline_probe, args.timeout
             )
-            baseline_probe_out = probe_out
+            baseline_probe_outs[bug["id"]] = probe_out
             if probe_status == "timeout":
                 emit(f"baseline probe timed out for {bug['id']}")
                 exit_code = 3
-                return exit_code
+                raise StopRun
             if probe_code != 0:
                 emit(f"baseline probe failed for {bug['id']}: {bug['behavior']}")
-                return exit_code
+                raise StopRun
         baseline = copy_repo(repo)
         check_status, check_code, check_out = run_command(check, baseline, args.timeout)
         if check_status == "timeout":
             emit("baseline check timed out")
             exit_code = 3
-            return exit_code
+            raise StopRun
         if command_never_ran(check_status, check_code, check_out):
             emit("baseline check never ran")
-            return exit_code
+            raise StopRun
         if check_code != 0:
             emit("baseline check failed on the unpatched copy")
             if check_out.strip():
                 print(check_out, file=sys.stderr)
-            return exit_code
+            raise StopRun
         print("ok: baseline check passed")
 
         survivors = []
@@ -459,7 +473,7 @@ def main(argv: list[str]) -> int:
             patch_error = apply_patch(probe_copy, bug["patch"])
             if patch_error:
                 emit(f"patch did not apply for {bug['id']}: {patch_error}")
-                return exit_code
+                raise StopRun
             probe_status, probe_code, probe_out = run_command(
                 bug["probe"], probe_copy, args.timeout
             )
@@ -467,7 +481,7 @@ def main(argv: list[str]) -> int:
             patch_error = apply_patch(check_copy, bug["patch"])
             if patch_error:
                 emit(f"patch did not apply for {bug['id']}: {patch_error}")
-                return exit_code
+                raise StopRun
             check_status, check_code, planted_out = run_command(
                 check, check_copy, args.timeout
             )
@@ -478,7 +492,7 @@ def main(argv: list[str]) -> int:
                 check_status,
                 check_code,
                 planted_out,
-                baseline_probe_out,
+                baseline_probe_outs[bug["id"]],
                 check_out,
             )
             if result == "timeout":
@@ -487,16 +501,16 @@ def main(argv: list[str]) -> int:
                 continue
             if result == "broken_copy":
                 emit(f"broken copy for {bug['id']}: missing dependency or command in the copy")
-                return exit_code
+                raise StopRun
             if result == "inconclusive":
                 emit(f"inconclusive for {bug['id']}: failure is not clearly a catch")
-                return exit_code
+                raise StopRun
             if result == "probe_still_passes":
                 emit(f"patch did not break the behavior for {bug['id']}")
-                return exit_code
+                raise StopRun
             if result == "check_never_ran":
                 emit(f"check never ran for {bug['id']}")
-                return exit_code
+                raise StopRun
             if result == "survived":
                 survivors.append(bug)
                 print(f"survived: {bug['id']}: {bug['behavior']}")
@@ -507,32 +521,39 @@ def main(argv: list[str]) -> int:
         after = snapshot_repo(repo)
         if after != before:
             emit("source repository changed during the run")
-            return exit_code
+            raise StopRun
 
         if timeout_ids:
             emit("timeout is not a catch: " + ", ".join(timeout_ids))
             exit_code = 3
-            return exit_code
+            raise StopRun
         if survivors:
             emit(f"{len(survivors)} planted bug(s) survived")
             exit_code = 1
-            return exit_code
+            raise StopRun
         print("ok: every planted bug was caught")
         exit_code = 0
-        return exit_code
+    except StopRun:
+        pass
     except CopyError as exc:
         emit(str(exc))
         exit_code = 2
-        return exit_code
+    except SystemExit as exc:
+        interrupted = exc
+    except Exception as exc:
+        emit(f"unexpected error: {exc}")
+        exit_code = 2
     finally:
         kill_active_groups()
         cleanup_copies()
         after = snapshot_repo(repo)
         if after != before:
             emit("source repository changed during cleanup")
-            if exit_code == 0:
+            if interrupted is None and exit_code == 0:
                 exit_code = 2
-        return exit_code
+    if interrupted is not None:
+        raise interrupted
+    return exit_code
 
 
 if __name__ == "__main__":

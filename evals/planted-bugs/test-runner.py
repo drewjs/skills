@@ -57,6 +57,11 @@ def file_digest(path):
     return digest.hexdigest()
 
 
+def copy_dirs():
+    tmp = Path(tempfile.gettempdir())
+    return sorted(path.name for path in tmp.glob("planted-bugs-copy.*"))
+
+
 def leftover_pids(pattern):
     proc = subprocess.run(
         ["pgrep", "-f", pattern],
@@ -363,13 +368,137 @@ def main():
             proc.kill()
             fail("interrupt check never started sleep 33.7")
         proc.send_signal(signal.SIGTERM)
-        proc.wait(timeout=5)
+        out, err = proc.communicate(timeout=5)
         leftover = leftover_pids("[s]leep 33.7")
         if leftover:
             fail("interrupt left the check child running: %s" % leftover)
-        if proc.returncode == 0:
-            fail("interrupt exited 0")
+        if proc.returncode != 143:
+            fail("SIGTERM exited %s, expected 143: %s %s" % (proc.returncode, out, err))
+        if "interrupt" not in (err or "").lower() and "signal" not in (err or "").lower():
+            fail("SIGTERM omitted the interrupt message: %s %s" % (out, err))
         expect_unchanged(interrupt_before, snapshot(repo), "interrupt")
+
+        sigint_before = snapshot(repo)
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(RUNNER),
+                "--repo",
+                str(repo),
+                "--check",
+                "sleep 33.8; true",
+                "--bugs",
+                str(caught_dir),
+                "--timeout",
+                "20",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        deadline = time.time() + 5
+        while time.time() < deadline and not leftover_pids("[s]leep 33.8"):
+            time.sleep(0.05)
+        if not leftover_pids("[s]leep 33.8"):
+            proc.kill()
+            fail("SIGINT check never started sleep 33.8")
+        proc.send_signal(signal.SIGINT)
+        out, err = proc.communicate(timeout=5)
+        leftover = leftover_pids("[s]leep 33.8")
+        if leftover:
+            fail("SIGINT left the check child running: %s" % leftover)
+        if proc.returncode != 130:
+            fail("SIGINT exited %s, expected 130: %s %s" % (proc.returncode, out, err))
+        if "interrupt" not in (err or "").lower() and "signal" not in (err or "").lower():
+            fail("SIGINT omitted the interrupt message: %s %s" % (out, err))
+        expect_unchanged(sigint_before, snapshot(repo), "sigint")
+
+        crash_work = work / "crash-case"
+        crash_work.mkdir()
+        crash_repo = make_repo(crash_work)
+        crash_dir = write_bugs(
+            crash_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        runner_mod = load_runner()
+
+        def boom(_repo):
+            raise PermissionError("unreadable file during the copy")
+
+        runner_mod.copy_repo = boom
+        err_buf = io.StringIO()
+        out_buf = io.StringIO()
+        with redirect_stderr(err_buf), redirect_stdout(out_buf):
+            code = runner_mod.main(
+                [
+                    "--repo",
+                    str(crash_repo),
+                    "--check",
+                    "bash check.sh",
+                    "--bugs",
+                    str(crash_dir),
+                    "--timeout",
+                    "10",
+                ]
+            )
+        err = err_buf.getvalue()
+        if code == 0:
+            fail("unreadable file during copy exited 0")
+        if not err.strip():
+            fail("unreadable file during copy exited %s with no message" % code)
+        if "error:" not in err or "unreadable file during the copy" not in err:
+            fail("unreadable file during copy omitted a clear error: %s" % err)
+
+        hup_before = snapshot(repo)
+        copies_before = set(copy_dirs())
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(RUNNER),
+                "--repo",
+                str(repo),
+                "--check",
+                "sleep 27.3; true",
+                "--bugs",
+                str(caught_dir),
+                "--timeout",
+                "20",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        deadline = time.time() + 5
+        while time.time() < deadline and not leftover_pids("[s]leep 27.3"):
+            time.sleep(0.05)
+        if not leftover_pids("[s]leep 27.3"):
+            proc.kill()
+            fail("SIGHUP check never started sleep 27.3")
+        proc.send_signal(signal.SIGHUP)
+        out, err = proc.communicate(timeout=5)
+        leftover = leftover_pids("[s]leep 27.3")
+        if leftover:
+            for pid in leftover:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except OSError:
+                    pass
+            fail("SIGHUP left the check child running: %s" % leftover)
+        leftover_copies = set(copy_dirs()) - copies_before
+        if leftover_copies:
+            fail("SIGHUP left copies in the temp folder: %s" % sorted(leftover_copies))
+        if proc.returncode != 129:
+            fail("SIGHUP exited %s, expected 129: %s %s" % (proc.returncode, out, err))
+        if "interrupt" not in (err or "").lower() and "signal" not in (err or "").lower():
+            fail("SIGHUP omitted the interrupt message: %s %s" % (out, err))
+        expect_unchanged(hup_before, snapshot(repo), "sighup")
 
         hang_work = work / "hang-case"
         hang_work.mkdir()
@@ -483,6 +612,40 @@ def main():
         )
         if code != 0 or "caught: wrong-sum" not in out:
             fail("node_modules or virtualenv links were not handled: %s %s %s" % (code, out, err))
+
+        venv_work = work / "writable-venv-case"
+        venv_work.mkdir()
+        venv_repo = make_repo(venv_work)
+        fake_python = venv_work / "user-python"
+        fake_python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_python.chmod(0o755)
+        if not os.access(fake_python, os.W_OK):
+            fail("fake interpreter is not user-writable")
+        (venv_repo / ".venv" / "bin").mkdir(parents=True)
+        write(venv_repo / ".venv" / "pyvenv.cfg", "home = %s\n" % venv_work)
+        os.symlink(str(fake_python.resolve()), venv_repo / ".venv" / "bin" / "python")
+        git(venv_repo, "add", ".venv")
+        git(venv_repo, "commit", "-m", "writable venv interpreter")
+        venv_dir = write_bugs(
+            venv_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        code, out, err = run_runner(
+            venv_repo,
+            venv_dir,
+            "test -e .venv/bin/python && bash check.sh",
+        )
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("writable virtualenv interpreter was refused: %s %s %s" % (code, out, err))
+        if fake_python.read_text(encoding="utf-8") != "#!/bin/sh\nexit 0\n":
+            fail("writable virtualenv interpreter was modified")
 
         mtime_work = work / "mtime-case"
         mtime_work.mkdir()
@@ -728,6 +891,32 @@ def main():
             fail("source change during cleanup omitted the message: %s" % err_buf.getvalue())
         if code == 0:
             fail("source change during cleanup exited 0")
+
+        two_work = work / "two-bug-baseline"
+        two_work.mkdir()
+        two_repo = make_repo(two_work)
+        two_dir = write_bugs(
+            two_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "echo 'ImportError: fixture note'; python3 add.py 2 3 | grep -qx 5",
+                },
+                {
+                    "id": "wrong-sum-again",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                },
+            ],
+        )
+        code, out, err = run_runner(two_repo, two_dir, "bash check.sh")
+        if "inconclusive" in err:
+            fail("first bug used the last bug's baseline probe output: %s %s" % (out, err))
+        if code != 0 or "caught: wrong-sum" not in out or "caught: wrong-sum-again" not in out:
+            fail("two-bug baseline probe comparison failed: %s %s %s" % (code, out, err))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("ok: planted-bugs runner tests")
