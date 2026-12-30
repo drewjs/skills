@@ -34,6 +34,10 @@ LOOSE_MODULE = re.compile(
     r"(?i)(?:ModuleNotFoundError|ImportError|Cannot find module|No module named)"
 )
 COPY_IGNORE = shutil.ignore_patterns(".git", ".scratch", "__pycache__")
+VENV_INTERPRETER = re.compile(
+    r"^(?:python(?:w)?|python3(?:\.\d+)?|pypy(?:3)?)(?:\.exe)?$",
+    re.IGNORECASE,
+)
 ACTIVE_COPIES: list[Path] = []
 ACTIVE_PGIDS: list[int] = []
 
@@ -145,16 +149,24 @@ def run_git(repo: Path, args: list[str], env: dict[str, str] | None = None) -> s
 
 def snapshot_repo(repo: Path) -> dict[str, str]:
     files: dict[str, str] = {}
-    for path in sorted(repo.rglob("*")):
+    try:
+        paths = sorted(repo.rglob("*"))
+    except OSError as exc:
+        raise CopyError(f"cannot read repository: {exc}") from exc
+    for path in paths:
         if path.is_symlink() or not path.is_file():
             continue
         rel = path.relative_to(repo).as_posix()
         if rel == ".git" or rel.startswith(".git/") or rel.startswith(".scratch/"):
             continue
         digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(65536), b""):
-                digest.update(chunk)
+        try:
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            detail = exc.strerror or str(exc)
+            raise CopyError(f"cannot read {rel}: {detail}") from exc
         files[rel] = digest.hexdigest()
     state = {"files": json.dumps(files, sort_keys=True)}
     git_dir = repo / ".git"
@@ -175,12 +187,18 @@ def snapshot_repo(repo: Path) -> dict[str, str]:
             index_path = repo / index_path
         if index_path.is_file():
             digest = hashlib.sha256()
-            digest.update(index_path.read_bytes())
+            try:
+                digest.update(index_path.read_bytes())
+            except OSError as exc:
+                detail = exc.strerror or str(exc)
+                raise CopyError(f"cannot read git index: {detail}") from exc
             state["index"] = digest.hexdigest()
     return state
 
 
 def is_venv_interpreter(source: Path, rel: Path) -> bool:
+    if not VENV_INTERPRETER.match(rel.name):
+        return False
     folder = (source / rel).parent
     return (folder.parent / "pyvenv.cfg").is_file()
 
@@ -428,14 +446,15 @@ def main(argv: list[str]) -> int:
             emit(f"guard: probe for {bug['id']} looks like deploy, publish, or migrate")
             return 2
 
-    before = snapshot_repo(repo)
     signal.signal(signal.SIGINT, handle_stop)
     signal.signal(signal.SIGTERM, handle_stop)
     signal.signal(signal.SIGHUP, handle_stop)
     exit_code = 2
     interrupted = None
+    before = None
 
     try:
+        before = snapshot_repo(repo)
         baseline_probe_outs = {}
         baseline_probe = copy_repo(repo)
         for bug in bugs:
@@ -546,11 +565,18 @@ def main(argv: list[str]) -> int:
     finally:
         kill_active_groups()
         cleanup_copies()
-        after = snapshot_repo(repo)
-        if after != before:
-            emit("source repository changed during cleanup")
-            if interrupted is None and exit_code == 0:
-                exit_code = 2
+        if before is not None:
+            try:
+                after = snapshot_repo(repo)
+            except CopyError as exc:
+                emit(str(exc))
+                if interrupted is None:
+                    exit_code = 2
+            else:
+                if after != before:
+                    emit("source repository changed during cleanup")
+                    if interrupted is None and exit_code == 0:
+                        exit_code = 2
     if interrupted is not None:
         raise interrupted
     return exit_code

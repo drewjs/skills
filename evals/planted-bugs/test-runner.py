@@ -647,6 +647,71 @@ def main():
         if fake_python.read_text(encoding="utf-8") != "#!/bin/sh\nexit 0\n":
             fail("writable virtualenv interpreter was modified")
 
+        unread_work = work / "unreadable-case"
+        unread_work.mkdir()
+        unread_repo = make_repo(unread_work)
+        secret = unread_repo / "secret.txt"
+        write(secret, "hidden\n")
+        git(unread_repo, "add", "secret.txt")
+        git(unread_repo, "commit", "-m", "secret")
+        unread_dir = write_bugs(
+            unread_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        secret.chmod(0)
+        try:
+            code, out, err = run_runner(unread_repo, unread_dir, "bash check.sh")
+        finally:
+            secret.chmod(0o644)
+        if "Traceback" in (err or "") or "Traceback" in (out or ""):
+            fail("unreadable file printed a traceback: %s %s" % (out, err))
+        if code != 2:
+            fail("unreadable file exited %s, expected 2: %s %s" % (code, out, err))
+        if "error:" not in (err or ""):
+            fail("unreadable file omitted a clear error: %s %s" % (out, err))
+        if "survived:" in (out or ""):
+            fail("unreadable file was reported as a surviving bug: %s" % out)
+
+        venv_data_work = work / "venv-data-case"
+        venv_data_work.mkdir()
+        venv_data_repo = make_repo(venv_data_work)
+        outside_data = venv_data_work / "project-data.txt"
+        outside_data.write_text("keep\n", encoding="utf-8")
+        if not os.access(outside_data, os.W_OK):
+            fail("venv data target is not user-writable")
+        (venv_data_repo / ".venv" / "bin").mkdir(parents=True)
+        write(venv_data_repo / ".venv" / "pyvenv.cfg", "home = %s\n" % venv_data_work)
+        os.symlink(str(outside_data.resolve()), venv_data_repo / ".venv" / "bin" / "data")
+        git(venv_data_repo, "add", ".venv")
+        git(venv_data_repo, "commit", "-m", "venv data link")
+        venv_data_dir = write_bugs(
+            venv_data_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        code, out, err = run_runner(
+            venv_data_repo,
+            venv_data_dir,
+            "echo pwned >> .venv/bin/data; bash check.sh",
+        )
+        if outside_data.read_text(encoding="utf-8") != "keep\n":
+            fail("virtualenv data link wrote through to a writable project file")
+        if code == 0 or "symlink" not in err.lower():
+            fail("writable .venv/bin/data was not refused: %s %s %s" % (code, out, err))
+
         mtime_work = work / "mtime-case"
         mtime_work.mkdir()
         mtime_repo = make_repo(mtime_work)
