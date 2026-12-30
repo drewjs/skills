@@ -83,6 +83,7 @@ ENV_ALLOWLIST = (
     "http_proxy",
     "https_proxy",
     "no_proxy",
+    "HOST_PROBE_PORT",
 )
 SKILL_SCRIPTS = {
     "setup-repo": "plan-setup.sh",

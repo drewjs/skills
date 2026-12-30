@@ -433,22 +433,31 @@ def test_sandbox_preview_isolation():
             def log_message(self, *args):
                 pass
 
-        host = http.server.HTTPServer(("127.0.0.1", 8765), Host)
+        host = http.server.HTTPServer(("127.0.0.1", 0), Host)
+        host_port = host.server_address[1]
         thread = threading.Thread(target=host.serve_forever, daemon=True)
         thread.start()
         preview_port = mod.tier2_sandbox.pick_preview_port()
         if preview_port == 8765:
             fail("preview port reused 8765")
+        previous_probe = os.environ.get("HOST_PROBE_PORT")
+        os.environ["HOST_PROBE_PORT"] = str(host_port)
         runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-preview.sh"),))
-        result = mod.invoke_runner(
-            runner, fixture, home, "diagnose", 10, preview_port=preview_port
-        )
+        try:
+            result = mod.invoke_runner(
+                runner, fixture, home, "diagnose", 10, preview_port=preview_port
+            )
+        finally:
+            if previous_probe is None:
+                os.environ.pop("HOST_PROBE_PORT", None)
+            else:
+                os.environ["HOST_PROBE_PORT"] = previous_probe
         if result.exit_code != 0:
             fail("preview mock failed: %s %s" % (result.stderr, result.text))
         if "preview:preview-ok" not in result.text:
             fail("sandboxed arm could not reach its preview server: %s" % result.text)
         if "host:reached" in result.text:
-            fail("sandboxed arm reached the host server on 8765: %s" % result.text)
+            fail("sandboxed arm reached the host server on %s: %s" % (host_port, result.text))
         if "host:blocked:" not in result.text:
             fail("sandboxed arm did not report a blocked host server: %s" % result.text)
         if "proxy-host:HTTP/1.1 403" not in result.text:

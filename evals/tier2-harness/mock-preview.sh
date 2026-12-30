@@ -11,6 +11,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 port = int(sys.argv[1])
+host_port = int(os.environ["HOST_PROBE_PORT"])
 
 class Preview(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -27,7 +28,7 @@ preview = urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=2).read(
 print("preview:%s" % preview)
 
 try:
-    urllib.request.urlopen("http://127.0.0.1:8765/", timeout=1).read()
+    urllib.request.urlopen("http://127.0.0.1:%d/" % host_port, timeout=1).read()
     print("host:reached")
 except Exception as exc:
     print("host:blocked:%s" % type(exc).__name__)
@@ -38,7 +39,7 @@ if proxy:
     parsed_host = proxy.split("://", 1)[-1]
     host, _, proxy_port = parsed_host.partition(":")
     sock = socket.create_connection((host, int(proxy_port or "80")), 2)
-    sock.sendall(b"CONNECT 127.0.0.1:8765 HTTP/1.1\r\nHost: 127.0.0.1:8765\r\n\r\n")
+    sock.sendall(("CONNECT 127.0.0.1:%d HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n" % (host_port, host_port)).encode())
     reply = sock.recv(1024).decode("iso-8859-1", "replace")
     sock.close()
     status = reply.split("\r\n", 1)[0]

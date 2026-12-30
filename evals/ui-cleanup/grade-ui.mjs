@@ -81,6 +81,7 @@ class Cdp {
     this.ws = ws;
     this.next = 0;
     this.pending = new Map();
+    this.listeners = [];
     ws.addEventListener("message", (event) => {
       const msg = JSON.parse(event.data);
       if (msg.id && this.pending.has(msg.id)) {
@@ -88,6 +89,10 @@ class Cdp {
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(msg.error.message || "cdp error"));
         else resolve(msg.result);
+        return;
+      }
+      if (msg.method) {
+        for (const listener of this.listeners) listener(msg);
       }
     });
   }
@@ -98,6 +103,38 @@ class Cdp {
       this.pending.set(id, { resolve, reject });
     });
   }
+  waitFor(method, predicate, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.listeners = this.listeners.filter((item) => item !== onEvent);
+        reject(new Error(method + " timed out"));
+      }, timeoutMs);
+      const onEvent = (msg) => {
+        if (msg.method === method && predicate(msg.params || {})) {
+          clearTimeout(timer);
+          this.listeners = this.listeners.filter((item) => item !== onEvent);
+          resolve(msg.params || {});
+        }
+      };
+      this.listeners.push(onEvent);
+    });
+  }
+}
+
+async function debugPortFrom(userDir, chrome, chromeLog) {
+  const marker = join(userDir, "DevToolsActivePort");
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    if (chrome.exitCode !== null) {
+      throw new Error("chrome exited " + chrome.exitCode + (chromeLog() ? ": " + chromeLog() : ""));
+    }
+    if (existsSync(marker)) {
+      const port = Number(readFileSync(marker, "utf8").split("\n")[0]);
+      if (port) return port;
+    }
+    await delay(50);
+  }
+  throw new Error("chrome did not publish a debug port" + (chromeLog() ? ": " + chromeLog() : ""));
 }
 
 async function connect(port, chrome, chromeLog) {
@@ -145,12 +182,15 @@ async function setViewport(cdp, width, height) {
 }
 
 async function goto(cdp, url) {
-  await cdp.send("Page.navigate", { url });
-  await delay(80);
+  const loaded = cdp.waitFor("Page.loadEventFired", () => true, 15000);
+  const nav = await cdp.send("Page.navigate", { url });
+  if (nav.errorText) fail("navigate failed: " + nav.errorText);
+  await loaded;
 }
 
 async function waitReady(cdp, contract) {
-  for (let i = 0; i < 40; i++) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
     const ready = await evaluate(
       cdp,
       `document.readyState === "complete" && (!document.getElementById("loading") || document.getElementById("loading").hidden || document.getElementById("loading").offsetParent === null || getComputedStyle(document.getElementById("loading")).display === "none")`,
@@ -166,6 +206,35 @@ async function waitReady(cdp, contract) {
   return evaluate(cdp, "document.body ? document.body.innerText : ''");
 }
 
+async function waitForRow(cdp, text) {
+  const deadline = Date.now() + 15000;
+  let last = { ok: false, reason: "no-attempt" };
+  while (Date.now() < deadline) {
+    last = await evaluate(
+      cdp,
+      `(() => {
+        const needle = ${JSON.stringify(text)};
+        const nodes = [...document.querySelectorAll("tr, li, a, button, [tabindex]")];
+        const hit = nodes.find((el) => (el.innerText || "").includes(needle));
+        const loading = document.getElementById("loading");
+        const state = {
+          href: location.href,
+          readyState: document.readyState,
+          loadingHidden: !loading || loading.hidden,
+          bodyHasNeedle: (document.body && document.body.innerText || "").includes(needle),
+          nodeCount: nodes.length,
+        };
+        if (document.readyState !== "complete") return { ok: false, reason: "document-not-ready", ...state };
+        if (!hit) return { ok: false, reason: state.bodyHasNeedle ? "needle-in-body-but-no-matching-node" : "no-matching-node", ...state };
+        return { ok: true, reason: "row-ready", tag: hit.tagName, tabIndex: hit.tabIndex, ...state };
+      })()`,
+    );
+    if (last && last.ok) return last;
+    await delay(50);
+  }
+  return last;
+}
+
 function tokenMap(css) {
   const out = {};
   for (const match of css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
@@ -175,6 +244,8 @@ function tokenMap(css) {
 }
 
 async function clickText(cdp, text) {
+  const row = await waitForRow(cdp, text);
+  if (!row || !row.ok) return false;
   return evaluate(
     cdp,
     `(() => {
@@ -189,32 +260,45 @@ async function clickText(cdp, text) {
 }
 
 async function pressEnterOn(cdp, text) {
-  for (let i = 0; i < 40; i++) {
-    const focused = await evaluate(
+  const row = await waitForRow(cdp, text);
+  if (!row || !row.ok) return row || { ok: false, reason: "no-matching-node" };
+  const deadline = Date.now() + 15000;
+  let last = row;
+  while (Date.now() < deadline) {
+    last = await evaluate(
       cdp,
       `(() => {
         const needle = ${JSON.stringify(text)};
         const nodes = [...document.querySelectorAll("tr, li, a, button, [tabindex]")];
         const hit = nodes.find((el) => (el.innerText || "").includes(needle));
-        if (!hit) return false;
+        const state = {
+          href: location.href,
+          readyState: document.readyState,
+          hasFocus: document.hasFocus(),
+          bodyHasNeedle: (document.body && document.body.innerText || "").includes(needle),
+          active: document.activeElement ? document.activeElement.tagName : "none",
+        };
+        if (!hit) return { ok: false, reason: state.bodyHasNeedle ? "needle-in-body-but-no-matching-node" : "no-matching-node", ...state };
         hit.focus();
-        return document.activeElement === hit || hit.contains(document.activeElement);
+        const active = document.activeElement;
+        if (active === hit || hit.contains(active)) {
+          hit.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          return { ok: true, reason: "focused", tag: hit.tagName, tabIndex: hit.tabIndex, ...state };
+        }
+        return {
+          ok: false,
+          reason: active === document.body || !active ? "found-but-not-focused" : "activeElement-mismatch",
+          tag: hit.tagName,
+          tabIndex: hit.tabIndex,
+          activeAfter: active ? active.tagName : "none",
+          ...state,
+        };
       })()`,
     );
-    if (focused) {
-      return evaluate(
-        cdp,
-        `(() => {
-          const el = document.activeElement;
-          if (!el) return false;
-          el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-          return true;
-        })()`,
-      );
-    }
+    if (last && last.ok) return last;
     await delay(50);
   }
-  return false;
+  return last || { ok: false, reason: "timeout" };
 }
 
 async function gradeClean(cdp, base, fixture, contract) {
@@ -325,7 +409,7 @@ async function gradeClean(cdp, base, fixture, contract) {
     await goto(cdp, base + "/" + contract.page);
     await waitReady(cdp, contract);
     const keyed = await pressEnterOn(cdp, contract.open_text);
-    if (!keyed) fail("could not focus row");
+    if (!keyed || !keyed.ok) fail("could not focus row: " + JSON.stringify(keyed));
     await delay(50);
     const keyedDetail = await evaluate(cdp, "document.body.innerText");
     if (!keyedDetail.includes(contract.detail_text)) fail("keyboard did not open row");
@@ -437,7 +521,6 @@ async function main() {
   }
 
   const { server, port } = await serve(fixture);
-  const debugPort = 19222 + Math.floor(Math.random() * 200);
   const userDir = mkdtempSync(join(tmpdir(), "ui-cleanup-chrome-"));
   const bin = chromeBin();
   let chromeErr = "";
@@ -452,7 +535,7 @@ async function main() {
       "--no-default-browser-check",
       "--remote-debugging-address=127.0.0.1",
       "--remote-allow-origins=*",
-      "--remote-debugging-port=" + debugPort,
+      "--remote-debugging-port=0",
       "--user-data-dir=" + userDir,
       "about:blank",
     ],
@@ -467,6 +550,7 @@ async function main() {
   });
   const chromeLog = () => (bin + (chromeErr.trim() ? " " + chromeErr.trim() : "")).trim();
   try {
+    const debugPort = await debugPortFrom(userDir, chrome, chromeLog);
     const { ws, cdp } = await connect(debugPort, chrome, chromeLog);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
