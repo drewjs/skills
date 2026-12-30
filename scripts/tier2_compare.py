@@ -740,6 +740,7 @@ def run_compare_live(h, spec, plan, args, partial):
     started = time.monotonic()
     k = h.replicates_for(spec, args.quick)
     budget = h.Budget(args.max_runs)
+    token_budget = h.TokenBudget(h.max_total_tokens_value(getattr(args, "max_total_tokens", None)))
     stopped = False
     failed = False
     grading_rows = []
@@ -777,7 +778,11 @@ def run_compare_live(h, spec, plan, args, partial):
                         prompt,
                         args.timeout,
                         preview_port=preview_port,
+                        token_cap=getattr(args, "token_cap", None),
+                        max_total_tokens=token_budget.total,
+                        tokens_used=token_budget.used,
                     )
+                    token_budget.add(result.tokens)
                     after = h.snapshot_tree(fixture)
                     transcript = result.stdout + result.stderr
                     others = [
@@ -808,6 +813,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         result.exit_code == 0
                         and not result.timed_out
                         and not result.capped
+                        and not result.metering_error
                         and audit["passed"]
                         and all(item["passed"] for item in expectations)
                     )
@@ -815,6 +821,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         result.exit_code != 0
                         or result.timed_out
                         or result.capped
+                        or result.metering_error
                         or not audit["passed"]
                     ):
                         failed = True
@@ -842,6 +849,8 @@ def run_compare_live(h, spec, plan, args, partial):
                         "runner_exit": result.exit_code,
                         "timed_out": result.timed_out,
                         "capped": result.capped,
+                        "metering_error": result.metering_error,
+                        "tokens": result.tokens,
                         "passed": passed,
                         "expectations": expectations,
                         "audit": audit,
@@ -867,8 +876,10 @@ def run_compare_live(h, spec, plan, args, partial):
                     print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
                     if result.timed_out:
                         print("  runner timed out after %s s" % args.timeout)
+                    elif result.metering_error:
+                        print("  runner metering error after %s tokens" % result.tokens)
                     elif result.capped:
-                        print("  runner hit token cap")
+                        print("  runner hit token cap at %s tokens" % result.tokens)
                     elif result.exit_code != 0:
                         print("  runner_exit %s" % result.exit_code)
                     if not passed:
@@ -1021,8 +1032,9 @@ def regrade_row(h, spec, case, skill_dir, row):
     runner_exit = meta.get("runner_exit", row.get("runner_exit", 1))
     timed_out = bool(meta.get("timed_out", row.get("timed_out")))
     capped = bool(meta.get("capped", row.get("capped")))
+    metering_error = bool(meta.get("metering_error", row.get("metering_error")))
     audit = row.get("audit") or {"passed": True, "reasons": []}
-    completed = runner_exit == 0 and not timed_out and not capped
+    completed = runner_exit == 0 and not timed_out and not capped and not metering_error
     passed = (
         completed
         and audit.get("passed", True)
@@ -1035,6 +1047,7 @@ def regrade_row(h, spec, case, skill_dir, row):
     updated["runner_exit"] = runner_exit
     updated["timed_out"] = timed_out
     updated["capped"] = capped
+    updated["metering_error"] = metering_error
     updated["transcript"] = str(Path("transcripts") / transcript_path.name)
     return updated
 

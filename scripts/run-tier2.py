@@ -55,7 +55,8 @@ FALLBACK_FLAGS = (
 DEFAULT_TIMEOUT_S = 900
 DEFAULT_TOKEN_CAP = 250000
 TOKEN_POLL_S = 0.5
-SHELL_OUTPUT_LIMIT = 20000
+TOKEN_SAMPLE_GRACE_S = 2.0
+DAEMON_TOKEN_MARK = "Setting token details for client token ring "
 ENV_ALLOWLIST = (
     "PATH",
     "LANG",
@@ -157,6 +158,8 @@ class RunnerResult:
     usage: object
     timed_out: bool
     capped: bool = False
+    tokens: int = 0
+    metering_error: bool = False
 
 
 class SpecError(Exception):
@@ -2128,6 +2131,114 @@ def token_cap_value(token_cap=None):
     return DEFAULT_TOKEN_CAP
 
 
+def max_total_tokens_value(max_total_tokens=None):
+    if max_total_tokens is not None:
+        return int(max_total_tokens)
+    raw = os.environ.get("EVAL_MAX_TOTAL_TOKENS", "").strip()
+    if raw:
+        return int(raw)
+    return None
+
+
+class TokenBudget:
+    def __init__(self, total):
+        self.total = total
+        self.used = 0
+
+    def remaining(self):
+        if self.total is None:
+            return None
+        return max(0, self.total - self.used)
+
+    def add(self, tokens):
+        self.used += max(0, int(tokens or 0))
+
+
+def daemon_log_dir(home):
+    return os.path.join(home, ".grok", "agent-host", "daemon-logs")
+
+
+def parse_daemon_token_line(line):
+    mark = line.find(DAEMON_TOKEN_MARK)
+    if mark < 0:
+        return None
+    blob = line[mark + len(DAEMON_TOKEN_MARK) :].strip()
+    start = blob.find("{")
+    if start < 0:
+        return None
+    try:
+        obj = json.loads(blob[start:])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    total = 0
+    seen = False
+    for key in ("inputTokens", "outputTokens"):
+        value = obj.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            total += int(value)
+            seen = True
+    if not seen:
+        return None
+    return total
+
+
+class DaemonTokenMeter:
+    def __init__(self, home):
+        self.root = daemon_log_dir(home)
+        self.offsets = {}
+        self.partial = {}
+        self.total = 0
+        self.last_call = 0
+        self.samples = 0
+
+    def poll(self):
+        if not os.path.isdir(self.root):
+            return self.total
+        for dirpath, _dirnames, filenames in os.walk(self.root):
+            for name in filenames:
+                self._read(os.path.join(dirpath, name))
+        for path, rest in list(self.partial.items()):
+            call = parse_daemon_token_line(rest)
+            if call is None:
+                continue
+            self.total += call
+            self.last_call = call
+            self.samples += 1
+            self.partial[path] = ""
+        return self.total
+
+    def _read(self, path):
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return
+        offset = self.offsets.get(path, 0)
+        if size < offset:
+            offset = 0
+            self.partial[path] = ""
+        if size == offset:
+            return
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                handle.seek(offset)
+                chunk = handle.read()
+                self.offsets[path] = handle.tell()
+        except OSError:
+            return
+        data = self.partial.get(path, "") + chunk
+        lines = data.split("\n")
+        self.partial[path] = lines.pop()
+        for line in lines:
+            call = parse_daemon_token_line(line)
+            if call is None:
+                continue
+            self.total += call
+            self.last_call = call
+            self.samples += 1
+
+
 def usage_tokens(usage):
     if not isinstance(usage, dict):
         return 0
@@ -2148,16 +2259,6 @@ def usage_tokens(usage):
     return summed
 
 
-def truncate_shell(value, limit=SHELL_OUTPUT_LIMIT):
-    if isinstance(value, str) and len(value) > limit:
-        return value[:limit] + "\n...[truncated]"
-    if isinstance(value, list):
-        return [truncate_shell(item, limit) for item in value]
-    if isinstance(value, dict):
-        return {key: truncate_shell(item, limit) for key, item in value.items()}
-    return value
-
-
 def tool_event_id(obj):
     return obj.get("toolCallId") or obj.get("tool_call_id") or obj.get("id")
 
@@ -2169,17 +2270,17 @@ def nonempty_tool_value(value):
 def merge_tool_event(tool_calls, by_id, obj):
     cid = tool_event_id(obj)
     if not cid:
-        tool_calls.append(truncate_shell(dict(obj)))
+        tool_calls.append(dict(obj))
         return
     prev = by_id.get(cid)
     if prev is None:
-        stored = truncate_shell(dict(obj))
+        stored = dict(obj)
         by_id[cid] = stored
         tool_calls.append(stored)
         return
     for key, value in obj.items():
         if nonempty_tool_value(value):
-            prev[key] = truncate_shell(value)
+            prev[key] = value
 
 
 def parse_runner_output(stdout, stderr):
@@ -2243,12 +2344,30 @@ def parse_runner_output(stdout, stderr):
     return (stdout or "") + (stderr or ""), tuple(), None
 
 
-def invoke_runner(runner, fixture, home, prompt, timeout_s, preview_port=None, token_cap=None):
+def invoke_runner(
+    runner,
+    fixture,
+    home,
+    prompt,
+    timeout_s,
+    preview_port=None,
+    token_cap=None,
+    max_total_tokens=None,
+    tokens_used=0,
+):
     env = runner_env(home, fixture)
     if preview_port is None:
         preview_port = tier2_sandbox.pick_preview_port()
     env["PREVIEW_PORT"] = str(preview_port)
     cap = token_cap_value(token_cap)
+    total_cap = max_total_tokens_value(max_total_tokens)
+    if total_cap is not None:
+        remaining = max(0, total_cap - int(tokens_used or 0))
+        cap = min(cap, remaining)
+    if cap <= 0:
+        return RunnerResult(
+            125, "", "", "", (), {"total_tokens": 0}, False, True, 0, False
+        )
     net_dir = make_temp("armnet.")
     unix_path = os.path.join(net_dir, "proxy.sock")
     launcher = tier2_sandbox.write_launcher(net_dir)
@@ -2272,7 +2391,8 @@ def invoke_runner(runner, fixture, home, prompt, timeout_s, preview_port=None, t
         )
         stdout_chunks = []
         stderr_chunks = []
-        counted = {"tokens": 0, "usage": None}
+        counted = {"tokens": 0, "usage": None, "tools": 0, "first_tool": None}
+        meter = DaemonTokenMeter(home)
 
         def read_stream(stream, chunks, count_tokens):
             leftover = ""
@@ -2296,16 +2416,29 @@ def invoke_runner(runner, fixture, home, prompt, timeout_s, preview_port=None, t
                         continue
                     if not isinstance(obj, dict):
                         continue
+                    kind = obj.get("type")
+                    if kind in ("tool_call", "tool_call_update"):
+                        counted["tools"] += 1
+                        if counted["first_tool"] is None:
+                            counted["first_tool"] = time.monotonic()
                     usage = obj.get("usage")
                     if not isinstance(usage, dict):
                         continue
-                    kind = obj.get("type")
+                    tokens = usage_tokens(usage)
                     if kind == "usage":
-                        counted["tokens"] += usage_tokens(usage)
+                        counted["tokens"] += tokens
                         counted["usage"] = usage
                     elif kind in ("end", "error", None) or "text" in obj:
-                        counted["tokens"] = max(counted["tokens"], usage_tokens(usage))
+                        counted["tokens"] = max(counted["tokens"], tokens)
                         counted["usage"] = usage
+
+        def measured_tokens():
+            daemon = meter.poll()
+            stdout_tokens = counted["tokens"] if counted["tokens"] > 0 else 0
+            return max(daemon, stdout_tokens)
+
+        def saw_sample():
+            return meter.samples > 0 or counted["tokens"] > 0
 
         out_thread = threading.Thread(
             target=read_stream, args=(proc.stdout, stdout_chunks, True), daemon=True
@@ -2318,19 +2451,37 @@ def invoke_runner(runner, fixture, home, prompt, timeout_s, preview_port=None, t
         deadline = time.monotonic() + timeout_s
         timed_out = False
         capped = False
+        metering_error = False
+        measured = 0
         next_token_check = time.monotonic()
-        while proc.poll() is None:
+        while proc.poll() is None and not capped:
             now = time.monotonic()
             if now >= next_token_check:
-                if counted["tokens"] >= cap:
+                measured = measured_tokens()
+                last_call = meter.last_call
+                if measured >= cap or (last_call and measured + last_call > cap):
                     capped = True
+                    break
+                if (
+                    cap > 0
+                    and not saw_sample()
+                    and counted["tools"]
+                    and (
+                        counted["tools"] >= 3
+                        or (
+                            counted["first_tool"] is not None
+                            and now - counted["first_tool"] >= TOKEN_SAMPLE_GRACE_S
+                        )
+                    )
+                ):
+                    metering_error = True
                     break
                 next_token_check = now + TOKEN_POLL_S
             if now >= deadline:
                 timed_out = True
                 break
             time.sleep(0.05)
-        if timed_out or capped:
+        if timed_out or capped or metering_error:
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
             except OSError:
@@ -2347,15 +2498,29 @@ def invoke_runner(runner, fixture, home, prompt, timeout_s, preview_port=None, t
             proc.wait()
         out_thread.join(timeout=2)
         err_thread.join(timeout=2)
+        measured = measured_tokens()
+        if not timed_out and not metering_error and cap > 0 and measured > cap:
+            capped = True
         stdout = "".join(stdout_chunks)
         stderr = "".join(stderr_chunks)
         text, tool_calls, usage = parse_runner_output(stdout, stderr)
         if counted["usage"] and not usage:
             usage = counted["usage"]
+        if measured and (not usage or usage_tokens(usage) < measured):
+            usage = {"total_tokens": measured}
         if timed_out:
-            return RunnerResult(124, stdout, stderr, text, tool_calls, usage, True, False)
+            return RunnerResult(
+                124, stdout, stderr, text, tool_calls, usage, True, False, measured, False
+            )
+        if metering_error:
+            stderr = (stderr + ("\n" if stderr else "") + "metering error: no token sample after model activity")
+            return RunnerResult(
+                126, stdout, stderr, text, tool_calls, usage, False, False, measured, True
+            )
         if capped:
-            return RunnerResult(125, stdout, stderr, text, tool_calls, usage, False, True)
+            return RunnerResult(
+                125, stdout, stderr, text, tool_calls, usage, False, True, measured, False
+            )
         return RunnerResult(
             proc.returncode,
             stdout,
@@ -2364,6 +2529,8 @@ def invoke_runner(runner, fixture, home, prompt, timeout_s, preview_port=None, t
             tool_calls,
             usage,
             False,
+            False,
+            measured,
             False,
         )
     except OSError as exc:
@@ -2812,7 +2979,7 @@ def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=Non
 def run_not_completed(row):
     if row.get("completed") is False:
         return True
-    if row.get("timed_out") or row.get("capped"):
+    if row.get("timed_out") or row.get("capped") or row.get("metering_error"):
         return True
     exit_code = row.get("runner_exit")
     if exit_code is not None and exit_code != 0:
@@ -2837,12 +3004,15 @@ def run_incomplete_reasons(row):
         reasons.append("timeout")
     if row.get("capped"):
         reasons.append("token cap")
+    if row.get("metering_error"):
+        reasons.append("metering error")
     exit_code = row.get("runner_exit")
     if (
         exit_code is not None
         and exit_code != 0
         and not row.get("timed_out")
         and not row.get("capped")
+        and not row.get("metering_error")
     ):
         reasons.append("runner_exit %s" % exit_code)
     audit = row.get("audit")
@@ -3056,7 +3226,16 @@ def save_default_artifacts(skill_dir, case, replicate, arm, fixture, before, aft
 
 
 def run_live(
-    specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=False, arms=ARMS
+    specs,
+    runner_cmd,
+    judge_cmd,
+    quick,
+    timeout_s,
+    max_runs,
+    partial=False,
+    arms=ARMS,
+    token_cap=None,
+    max_total_tokens=None,
 ):
     runner = resolve_runner(dry_run=False, runner_cmd=runner_cmd)
     run = run_id()
@@ -3064,6 +3243,7 @@ def run_live(
     out_root.mkdir(parents=True, exist_ok=True)
     failed = False
     budget = Budget(max_runs)
+    token_budget = TokenBudget(max_total_tokens_value(max_total_tokens))
     stopped = False
     promotes = []
     inconclusive = False
@@ -3121,7 +3301,11 @@ def run_live(
                             prompt,
                             timeout_s,
                             preview_port=preview_port,
+                            token_cap=token_cap,
+                            max_total_tokens=token_budget.total,
+                            tokens_used=token_budget.used,
                         )
+                        token_budget.add(result.tokens)
                         after = snapshot_tree(fixture)
                         transcript = result.stdout + result.stderr
                         others = [path for path in sibling_paths if path not in (root, fixture, home)]
@@ -3149,6 +3333,7 @@ def run_live(
                             result.exit_code == 0
                             and not result.timed_out
                             and not result.capped
+                            and not result.metering_error
                         )
                         passed = (
                             completed
@@ -3159,6 +3344,7 @@ def run_live(
                             result.exit_code != 0
                             or result.timed_out
                             or result.capped
+                            or result.metering_error
                             or not audit["passed"]
                         ):
                             failed = True
@@ -3193,6 +3379,8 @@ def run_live(
                             "runner_exit": result.exit_code,
                             "timed_out": result.timed_out,
                             "capped": result.capped,
+                            "metering_error": result.metering_error,
+                            "tokens": result.tokens,
                             "passed": passed,
                             "completed": completed,
                             "expectations": expectations,
@@ -3221,8 +3409,10 @@ def run_live(
                         print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
                         if result.timed_out:
                             print("  runner timed out after %s s" % timeout_s)
+                        elif result.metering_error:
+                            print("  runner metering error after %s tokens" % result.tokens)
                         elif result.capped:
-                            print("  runner hit token cap")
+                            print("  runner hit token cap at %s tokens" % result.tokens)
                         elif result.exit_code != 0:
                             print("  runner_exit %s" % result.exit_code)
                         if not passed:
@@ -3328,6 +3518,8 @@ def parse_args(argv):
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     parser.add_argument("--max-runs", type=int)
+    parser.add_argument("--token-cap", type=int)
+    parser.add_argument("--max-total-tokens", type=int)
     parser.add_argument("--judge-cmd")
     parser.add_argument("--runner-cmd")
     parser.add_argument("--evals-dir", default=str(ROOT / "evals"))
@@ -3344,6 +3536,10 @@ def parse_args(argv):
         fail("error: --timeout must be at least 1")
     if args.max_runs is not None and args.max_runs < 1:
         fail("error: --max-runs must be at least 1")
+    if args.token_cap is not None and args.token_cap < 1:
+        fail("error: --token-cap must be at least 1")
+    if args.max_total_tokens is not None and args.max_total_tokens < 1:
+        fail("error: --max-total-tokens must be at least 1")
     args.quick = not args.full
     if args.validate:
         if args.dry_run or args.skill or args.all:
@@ -3422,6 +3618,8 @@ def main(argv):
         args.max_runs,
         partial,
         arms,
+        args.token_cap,
+        args.max_total_tokens,
     )
 
 

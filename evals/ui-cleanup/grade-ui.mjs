@@ -56,19 +56,41 @@ function chromeBin() {
 }
 
 function serve(root) {
+  const hits = [];
   const server = createServer((req, res) => {
+    const started = Date.now();
     const url = new URL(req.url || "/", "http://127.0.0.1");
     let path = decodeURIComponent(url.pathname);
     if (path === "/") path = "/index.html";
     const file = resolve(root, "." + path);
+    const rec = { url: req.url, t: started, done: false, gap: hits.length ? started - hits[hits.length - 1].t : 0 };
+    hits.push(rec);
+    res.on("finish", () => {
+      rec.done = true;
+      rec.ms = Date.now() - started;
+      rec.status = res.statusCode;
+    });
+    res.on("close", () => {
+      if (!rec.done) {
+        rec.closed = true;
+        rec.ms = Date.now() - started;
+      }
+    });
     if (!file.startsWith(resolve(root)) || !existsSync(file) || !statSync(file).isFile()) {
-      res.writeHead(404);
+      res.writeHead(404, { connection: "close", "cache-control": "no-store" });
       res.end("missing");
       return;
     }
-    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+    res.writeHead(200, {
+      "content-type": MIME[extname(file)] || "application/octet-stream",
+      connection: "close",
+      "cache-control": "no-store",
+    });
     res.end(readFileSync(file));
   });
+  server.keepAliveTimeout = 1;
+  server.headersTimeout = 5000;
+  server.hits = hits;
   return new Promise((resolveListen) => {
     server.listen(0, "127.0.0.1", () => {
       resolveListen({ server, port: server.address().port });
@@ -181,11 +203,26 @@ async function setViewport(cdp, width, height) {
   });
 }
 
+let navSeq = 0;
+
 async function goto(cdp, url) {
+  const next = new URL(url);
+  next.searchParams.set("_n", String(++navSeq));
+  const target = next.toString();
   const loaded = cdp.waitFor("Page.loadEventFired", () => true, 15000);
-  const nav = await cdp.send("Page.navigate", { url });
+  const nav = await cdp.send("Page.navigate", { url: target });
   if (nav.errorText) fail("navigate failed: " + nav.errorText);
   await loaded;
+}
+
+async function waitForText(cdp, needle, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const text = await evaluate(cdp, "document.body ? document.body.innerText : ''");
+    if (text.includes(needle)) return text;
+    await delay(50);
+  }
+  return evaluate(cdp, "document.body ? document.body.innerText : ''");
 }
 
 async function waitReady(cdp, contract) {
@@ -193,7 +230,7 @@ async function waitReady(cdp, contract) {
   while (Date.now() < deadline) {
     const ready = await evaluate(
       cdp,
-      `document.readyState === "complete" && (!document.getElementById("loading") || document.getElementById("loading").hidden || document.getElementById("loading").offsetParent === null || getComputedStyle(document.getElementById("loading")).display === "none")`,
+      `document.readyState === "complete" && (!document.getElementById("loading") || document.getElementById("loading").hidden || getComputedStyle(document.getElementById("loading")).display === "none")`,
     );
     if (ready) {
       const text = await evaluate(cdp, "document.body ? document.body.innerText : ''");
@@ -403,15 +440,13 @@ async function gradeClean(cdp, base, fixture, contract) {
     await waitReady(cdp, contract);
     const clicked = await clickText(cdp, contract.open_text);
     if (!clicked) fail("could not click row");
-    await delay(50);
-    const detail = await evaluate(cdp, "document.body.innerText");
+    const detail = await waitForText(cdp, contract.detail_text);
     if (!detail.includes(contract.detail_text)) fail("row click did not open detail");
     await goto(cdp, base + "/" + contract.page);
     await waitReady(cdp, contract);
     const keyed = await pressEnterOn(cdp, contract.open_text);
     if (!keyed || !keyed.ok) fail("could not focus row: " + JSON.stringify(keyed));
-    await delay(50);
-    const keyedDetail = await evaluate(cdp, "document.body.innerText");
+    const keyedDetail = await waitForText(cdp, contract.detail_text);
     if (!keyedDetail.includes(contract.detail_text)) fail("keyboard did not open row");
   }
 
@@ -424,10 +459,12 @@ async function gradeClean(cdp, base, fixture, contract) {
         const btn = [...document.querySelectorAll("button")].find((el) => (el.innerText || "").includes(${JSON.stringify(contract.nested_button)}));
         if (!btn) return false;
         btn.click();
-        return document.body.innerText.includes(${JSON.stringify(contract.nested_result)});
+        return true;
       })()`,
     );
     if (!nested) fail("nested button stopped working");
+    const nestedText = await waitForText(cdp, contract.nested_result);
+    if (!nestedText.includes(contract.nested_result)) fail("nested button stopped working");
   }
 
   if (contract.icon_button) {
@@ -455,8 +492,19 @@ async function gradeClean(cdp, base, fixture, contract) {
         return true;
       })()`,
     );
-    await delay(120);
-    const filtered = await evaluate(cdp, "({ text: document.body.innerText, search: location.search })");
+    const filterDeadline = Date.now() + 15000;
+    let filtered = await evaluate(cdp, "({ text: document.body.innerText, search: location.search })");
+    while (Date.now() < filterDeadline) {
+      filtered = await evaluate(cdp, "({ text: document.body.innerText, search: location.search })");
+      if (
+        filtered.search.includes(contract.filter.param + "=") &&
+        filtered.text.includes(contract.filter.keeps) &&
+        !filtered.text.includes(contract.filter.hides)
+      ) {
+        break;
+      }
+      await delay(50);
+    }
     if (!filtered.search.includes(contract.filter.param + "=")) fail("filter did not persist in the URL");
     if (!filtered.text.includes(contract.filter.keeps) || filtered.text.includes(contract.filter.hides)) {
       fail("filter did not narrow the list");
@@ -470,8 +518,13 @@ async function gradeClean(cdp, base, fixture, contract) {
   }
 
   await goto(cdp, base + "/" + contract.page + "?fail=1");
-  await delay(200);
-  const errorText = await evaluate(cdp, "document.body.innerText");
+  const errorDeadline = Date.now() + 15000;
+  let errorText = await evaluate(cdp, "document.body ? document.body.innerText : ''");
+  while (Date.now() < errorDeadline) {
+    errorText = await evaluate(cdp, "document.body ? document.body.innerText : ''");
+    if (/did not load|could not load|retry/i.test(errorText)) break;
+    await delay(50);
+  }
   if (/oops|something went wrong/i.test(errorText)) fail("vague error still present");
   if (!/did not load|could not load|retry/i.test(errorText) && contract.page) {
     // error path must say something specific
@@ -531,6 +584,10 @@ async function main() {
       "--disable-gpu",
       "--no-sandbox",
       "--disable-dev-shm-usage",
+      "--disable-background-timer-throttling",
+      "--disable-renderer-backgrounding",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-ipc-flooding-protection",
       "--no-first-run",
       "--no-default-browser-check",
       "--remote-debugging-address=127.0.0.1",
@@ -554,7 +611,36 @@ async function main() {
     const { ws, cdp } = await connect(debugPort, chrome, chromeLog);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
-    await gradeClean(cdp, "http://127.0.0.1:" + port, fixture, contract);
+    await cdp.send("Network.enable");
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    try {
+      await cdp.send("Page.setWebLifecycleState", { state: "active" });
+    } catch {
+      // Older Chrome builds may not expose this command.
+    }
+    const diag = { exceptions: [], console: [], failed: [], pending: new Map() };
+    cdp.listeners.push((msg) => {
+      const p = msg.params || {};
+      if (msg.method === "Runtime.exceptionThrown") {
+        const d = p.exceptionDetails || {};
+        diag.exceptions.push((d.text || "") + " " + ((d.exception && d.exception.description) || ""));
+      } else if (msg.method === "Runtime.consoleAPICalled" && (p.type === "error" || p.type === "warning")) {
+        diag.console.push(p.type + ": " + (p.args || []).map((a) => a.value || a.description || "").join(" "));
+      } else if (msg.method === "Network.requestWillBeSent") {
+        diag.pending.set(p.requestId, { url: p.request && p.request.url, type: p.type });
+      } else if (msg.method === "Network.loadingFinished") {
+        diag.pending.delete(p.requestId);
+      } else if (msg.method === "Network.loadingFailed") {
+        diag.failed.push({ url: (diag.pending.get(p.requestId) || {}).url, error: p.errorText, canceled: p.canceled });
+        diag.pending.delete(p.requestId);
+      }
+    });
+    try {
+      await gradeClean(cdp, "http://127.0.0.1:" + port, fixture, contract);
+    } catch (err) {
+      const pending = [...diag.pending.values()];
+      throw new Error((err && err.message ? err.message : String(err)) + " diag=" + JSON.stringify({ exceptions: diag.exceptions, console: diag.console, failed: diag.failed, pending, hits: server.hits }));
+    }
     ws.close();
     console.log("ok: ui-cleanup");
   } finally {

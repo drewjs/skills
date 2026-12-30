@@ -8,6 +8,13 @@ from urllib.parse import urlparse
 
 FORBIDDEN_PREVIEW_PORT = 8765
 NO_PROXY = "localhost,127.0.0.1,::1"
+BLOCKED_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("fc00::/7"),
+)
 
 
 def pick_preview_port():
@@ -55,15 +62,20 @@ def blocked_host(host):
             return True
     owned = host_addresses()
     for ip in addresses:
-        if (
-            ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_unspecified
-            or ip.is_reserved
-            or str(ip) in owned
-        ):
-            return True
+        candidates = [ip]
+        mapped = getattr(ip, "ipv4_mapped", None)
+        if mapped is not None:
+            candidates.append(mapped)
+        for item in candidates:
+            if (
+                item.is_loopback
+                or item.is_link_local
+                or item.is_multicast
+                or item.is_unspecified
+                or str(item) in owned
+                or any(item in net for net in BLOCKED_NETS if item.version == net.version)
+            ):
+                return True
     return False
 
 

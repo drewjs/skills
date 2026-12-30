@@ -485,15 +485,16 @@ def test_token_cap_kill():
         elapsed = time.monotonic() - started
         if not result.capped or result.exit_code != 125:
             fail(
-                "token cap did not kill the runner: exit %s capped %s text %s"
-                % (result.exit_code, result.capped, result.text)
+                "token cap did not kill the runner: exit %s capped %s text %s stderr %s"
+                % (result.exit_code, result.capped, result.text, result.stderr)
             )
         if "finished without a cap kill" in result.text:
             fail("token mock finished after the cap: %s" % result.text)
-        tokens = result.stdout.count('"type": "usage"') * 2000
-        if tokens > 15000:
-            fail("token cap overshoot was too large: %s" % tokens)
-        if elapsed > 3:
+        if result.tokens < 2000:
+            fail("capped run did not record measured tokens: %s" % result.tokens)
+        if result.tokens > 5000:
+            fail("token cap overshoot: measured %s" % result.tokens)
+        if elapsed > 5:
             fail("token cap kill took too long: %.2fs" % elapsed)
     finally:
         shutil.rmtree(home, ignore_errors=True)
@@ -501,27 +502,85 @@ def test_token_cap_kill():
     print("ok: token cap kill")
 
 
-def test_shell_output_truncation():
+def test_token_metering_fail_closed():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="blank-app.")
     try:
-        runner = mod.Runner(
-            (str(ROOT / "evals" / "tier2-harness" / "mock-shell-output.sh"),)
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-unmetered.sh"),))
+        started = time.monotonic()
+        result = mod.invoke_runner(
+            runner, fixture, home, "diagnose", 15, token_cap=5000
         )
-        result = mod.invoke_runner(runner, fixture, home, "diagnose", 10)
-        if result.exit_code != 0:
-            fail("shell-output mock failed: %s" % result.stderr)
-        if not result.tool_calls:
-            fail("shell-output mock produced no tool call")
-        blob = json.dumps(result.tool_calls[0])
-        if "x" * 20001 in blob:
-            fail("shell output was not truncated")
-        if "...[truncated]" not in blob:
-            fail("truncated shell output missing marker")
+        elapsed = time.monotonic() - started
+        if not result.metering_error or result.exit_code != 126:
+            fail(
+                "missing token sample did not fail closed: exit %s metering %s text %s stderr %s"
+                % (result.exit_code, result.metering_error, result.text, result.stderr)
+            )
+        if "finished without metering" in result.text:
+            fail("unmetered mock kept running: %s" % result.text)
+        if elapsed > 6:
+            fail("metering fail-closed took too long: %.2fs" % elapsed)
     finally:
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
-    print("ok: shell output truncation")
+    print("ok: token metering fail closed")
+
+
+def test_blocked_proxy_ranges():
+    sandbox = mod.tier2_sandbox
+    allowed = ("198.18.0.1", "198.18.1.20", "8.8.8.8", "1.1.1.1")
+    refused = (
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "100.64.0.1",
+        "fc00::1",
+        "fd12:3456:789a::1",
+        "::ffff:10.1.2.3",
+        "::ffff:192.168.0.9",
+        "::ffff:100.64.1.1",
+    )
+    for host in allowed:
+        if sandbox.blocked_host(host):
+            fail("proxy refused allowed host %s" % host)
+    for host in refused:
+        if not sandbox.blocked_host(host):
+            fail("proxy allowed blocked host %s" % host)
+    print("ok: proxy range blocks")
+
+
+def test_single_case_token_caps():
+    mock = str(ROOT / "evals" / "tier2-harness" / "mock-ui-cleanup.sh")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--skill",
+            "ui-cleanup",
+            "--case",
+            "harbor-bookings-scan",
+            "--runner-cmd",
+            mock,
+            "--token-cap",
+            "1000",
+            "--max-total-tokens",
+            "50",
+            "--timeout",
+            "20",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "harbor-bookings-scan" not in out:
+        fail("single-case token-cap run did not name the case: %s" % out)
+    if "token cap" not in out and "metering" not in out:
+        fail("single-case run did not enforce token caps: %s" % out)
+    print("ok: single case token caps")
 
 
 def test_timeout():
@@ -1308,7 +1367,9 @@ def main():
     test_repo_path_audit()
     test_sandbox_preview_isolation()
     test_token_cap_kill()
-    test_shell_output_truncation()
+    test_token_metering_fail_closed()
+    test_blocked_proxy_ranges()
+    test_single_case_token_caps()
     test_timeout()
     test_goals_grader_isolation()
     test_principles_grader_isolation()

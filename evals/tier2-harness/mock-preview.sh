@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mkdir -p "${HOME}/.grok/agent-host/daemon-logs"
+printf '%s\n' 'Setting token details for client token ring {"usedTokens":5,"maxTokens":256000,"inputTokens":3,"outputTokens":2,"cacheReadTokens":0,"cacheWriteTokens":0}' >> "${HOME}/.grok/agent-host/daemon-logs/session.log"
 
 port="${PREVIEW_PORT:?}"
 python3 - "$port" <<'PY'
