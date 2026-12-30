@@ -1,0 +1,28 @@
+{
+  "page": "index.html",
+  "tokens_file": "tokens.css",
+  "token_values": {
+    "--ink": "#1b1f24",
+    "--paper": "#f7f5f2",
+    "--accent": "#1f4b99",
+    "--font": "\"Source Sans 3\", \"Segoe UI\", sans-serif"
+  },
+  "required_text": ["Ada Cole", "Ben Ruiz", "Cho Park", "Room 4", "$240.00", "$1,080.00"],
+  "required_controls": ["New booking"],
+  "open_text": "Ada Cole",
+  "detail_text": "Ada Cole · Room 4",
+  "nested_button": "Cancel stay",
+  "nested_result": "Cancelled",
+  "icon_button": null,
+  "filter": {"query": "Ada", "param": "q", "keeps": "Ada Cole", "hides": "Ben Ruiz"},
+  "amount_selector": ".amount",
+  "planted_helpers": ["Choose a booking below to see more information about that booking."],
+  "forbid_text": ["6,836+ happy guests", "Supercharge your stays", "Oops! Something went wrong"],
+  "normal_badge": "Confirmed",
+  "exception_text": "Cho Park",
+  "meaning_stripes": false,
+  "keep_brand_colors": [],
+  "unrelated": ["LICENSE", "notes.txt"],
+  "shift_selector": "h1",
+  "data_file": "bookings.json"
+}

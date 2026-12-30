@@ -1,0 +1,5 @@
+[
+  {"id": "e1", "title": "Morning clay", "kind": "class", "time": "09:00"},
+  {"id": "e2", "title": "Kiln hold", "kind": "hold", "time": "13:00"},
+  {"id": "e3", "title": "Studio closed", "kind": "closed", "time": "18:00"}
+]

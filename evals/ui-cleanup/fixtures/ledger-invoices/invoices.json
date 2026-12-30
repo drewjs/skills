@@ -1,0 +1,5 @@
+[
+  {"id": "inv-1042", "customer": "Northwind Traditional Foods Cooperative Limited", "amount": 1280.5, "date": "2026-02-03"},
+  {"id": "inv-1043", "customer": "Ada Cole", "amount": 96, "date": "2026-02-11"},
+  {"id": "inv-1044", "customer": "West Harbor Ship Supply and Chandlery Company", "amount": 4400, "date": "2026-02-18"}
+]

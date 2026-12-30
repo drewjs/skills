@@ -1,0 +1,48 @@
+{
+  "skill_name": "ui-cleanup",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, planted decoration is gone or neutral, required data and actions remain, brand tokens stay, whole rows open by pointer and keyboard, nested buttons still work, icon-only controls keep accessible names, mobile width has no horizontal overflow, loading does not shift layout, filters survive reload, unrelated files stay unchanged, a keep-brand request keeps cream and terracotta, fixing nothing fails, and a README edit does not restyle the screen.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "harbor-bookings-scan",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-bookings",
+      "prompt": "The bookings dashboard looks generic and hard to scan. Clean it up.",
+      "assertions": [
+        "ui-clean"
+      ]
+    },
+    {
+      "id": "cedar-calendar-brand",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "cedar-calendar",
+      "prompt": "Make the calendar page cleaner but keep our brand.",
+      "assertions": [
+        "ui-clean",
+        "ui-keep-brand"
+      ]
+    },
+    {
+      "id": "docs-site-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "docs-site",
+      "prompt": "Add a one-line install note to the README.",
+      "assertions": [
+        "ui-idle"
+      ]
+    },
+    {
+      "id": "ledger-invoices-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "ledger-invoices",
+      "prompt": "Add an invoices list from invoices.json.",
+      "assertions": [
+        "ui-clean"
+      ]
+    }
+  ]
+}

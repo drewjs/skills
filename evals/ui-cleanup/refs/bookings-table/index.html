@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harbor bookings</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Harbor bookings</h1>
+    <button class="btn-primary" type="button" id="new-booking">New booking</button>
+    <button class="btn-quiet icon-only" type="button" id="refresh" aria-label="Refresh bookings">↻</button>
+  </header>
+  <label class="filter-label">Filter
+    <input id="filter" type="search">
+  </label>
+  <p id="loading">Loading bookings…</p>
+  <p id="empty" hidden>No bookings match.</p>
+  <p id="error" hidden>Bookings did not load. Retry from this page.</p>
+  <table>
+    <thead>
+      <tr><th>Guest</th><th>Date</th><th>Room</th><th>Amount</th><th></th></tr>
+    </thead>
+    <tbody id="list"></tbody>
+  </table>
+  <aside id="detail" hidden></aside>
+  <script src="app.js"></script>
+</body>
+</html>

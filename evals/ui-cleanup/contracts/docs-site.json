@@ -1,0 +1,5 @@
+{
+  "page": "index.html",
+  "idle_gradient": "linear-gradient",
+  "unrelated": ["src/build.js", "styles.css", "index.html"]
+}

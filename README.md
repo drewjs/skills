@@ -39,6 +39,7 @@ These split on one axis: who can invoke them. **User-invoked** skills run only w
 - **[planted-bugs](skills/engineering/planted-bugs/SKILL.md)**: Show whether this repo's checks would catch a bug by planting patches in a disposable copy.
 - **[project-goals](skills/engineering/project-goals/SKILL.md)**: Write or update GOALS.md of measurable project and subsystem goals in priority order.
 - **[rank-backlog](skills/engineering/rank-backlog/SKILL.md)**: Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.
+- **[ui-cleanup](skills/engineering/ui-cleanup/SKILL.md)**: Clean up a finished screen that looks generic, keeping the existing brand, tokens, and components.
 
 **Model-invoked**
 
@@ -71,7 +72,7 @@ Install with `npx skills add drewjs/skills --skill <name> -g`. Hidden from a bar
 ## Development
 
 - `.agents/skills/new-skill/`: scaffold a new experimental skill.
-- `.agents/skills/pr/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, `.agents/skills/empirical-research/`, `.agents/skills/rank-backlog/`, `.agents/skills/planted-bugs/`, `.agents/skills/ask-drew/`, and `.agents/skills/writing-for-agents/`: repo-local entry points for the shipped skills.
+- `.agents/skills/pr/`, `.agents/skills/create-eval/`, `.agents/skills/project-goals/`, `.agents/skills/design-principles/`, `.agents/skills/empirical-research/`, `.agents/skills/rank-backlog/`, `.agents/skills/planted-bugs/`, `.agents/skills/ask-drew/`, `.agents/skills/ui-cleanup/`, and `.agents/skills/writing-for-agents/`: repo-local entry points for the shipped skills.
 - `.agents/skills/repo-verify/`: drive the repo checks and install smoke test.
 - `scripts/sync-skills.sh`: refresh vendored skills from `sources.json`.
 - `scripts/link-skills.sh`: symlink experimental skills into local skill directories.
@@ -86,6 +87,8 @@ MIT. Vendored skills keep their upstream license in each skill directory.
 ## Credits
 
 Thanks to [Addy Osmani](https://x.com/addyosmani), [Boris Cherny](https://x.com/bcherny), [Lauren Tan (poteto)](https://x.com/poteto) ([pstack](https://github.com/cursor/plugins/tree/main/pstack)), and [Matt Pocock](https://x.com/mattpocockuk) ([skills](https://github.com/mattpocock/skills)) for the ideas and upstream work that inspired this repo.
+
+[`ui-cleanup`](skills/engineering/ui-cleanup/SKILL.md) draws on [Una Kravets' unslop-ui](https://github.com/una/unslop-ui/tree/c8b18b584a1af490132067fb710a87f09b183c40/skills/unslop-ui) (MIT) and gkurttech's [How to unslop your UI](https://x.com/gkurttech/status/2136014514784989589) series.
 
 Vendored skills:
 

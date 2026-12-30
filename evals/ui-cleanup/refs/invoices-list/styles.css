@@ -1,0 +1,17 @@
+body {
+  margin: 0;
+  padding: var(--space-2);
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--paper);
+}
+#list { list-style: none; padding: 0; }
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--line);
+}
+.customer { overflow-wrap: anywhere; }
+.amount { font-variant-numeric: tabular-nums; }

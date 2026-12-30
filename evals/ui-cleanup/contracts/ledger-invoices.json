@@ -1,0 +1,34 @@
+{
+  "page": "index.html",
+  "tokens_file": "tokens.css",
+  "token_values": {
+    "--ink": "#1c2430",
+    "--paper": "#f3f6f8",
+    "--accent": "#0f5c6b",
+    "--font": "\"IBM Plex Sans\", \"Segoe UI\", sans-serif"
+  },
+  "required_text": [
+    "Northwind Traditional Foods Cooperative Limited",
+    "Ada Cole",
+    "West Harbor Ship Supply and Chandlery Company",
+    "inv-1042",
+    "$1,280.50"
+  ],
+  "required_controls": [],
+  "open_text": "Ada Cole",
+  "detail_text": "Ada Cole · inv-1043",
+  "nested_button": null,
+  "nested_result": null,
+  "icon_button": null,
+  "filter": null,
+  "amount_selector": ".amount",
+  "planted_helpers": ["This page will show invoices once they load on the page."],
+  "forbid_text": ["Oops! Something went wrong"],
+  "normal_badge": null,
+  "exception_text": null,
+  "meaning_stripes": false,
+  "keep_brand_colors": [],
+  "unrelated": ["LICENSE"],
+  "shift_selector": "h1",
+  "data_file": "invoices.json"
+}

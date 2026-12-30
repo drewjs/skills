@@ -17,6 +17,7 @@ A bare install takes every public skill. Install one public skill with `npx skil
 - `planted-bugs` (public, user-invoked): Show whether this repo's checks would catch a bug by planting patches in a disposable copy.
 - `project-goals` (public, user-invoked): Write or update GOALS.md of measurable project and subsystem goals in priority order.
 - `rank-backlog` (public, user-invoked): Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.
+- `ui-cleanup` (public, user-invoked): Clean up a finished screen that looks generic, keeping the existing brand, tokens, and components.
 
 ### Model-invoked
 

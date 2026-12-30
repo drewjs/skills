@@ -1,0 +1,445 @@
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { readFileSync, existsSync, statSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function chromeBin() {
+  const names = [
+    process.env.CHROME_PATH,
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "google-chrome-stable",
+    "google-chrome",
+    "chromium",
+    "chromium-browser",
+    "chrome",
+  ].filter(Boolean);
+  for (const name of names) {
+    if (name.includes("/") && existsSync(name)) return name;
+  }
+  return names.find((name) => !name.includes("/")) || "google-chrome-stable";
+}
+
+function serve(root) {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    let path = decodeURIComponent(url.pathname);
+    if (path === "/") path = "/index.html";
+    const file = resolve(root, "." + path);
+    if (!file.startsWith(resolve(root)) || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404);
+      res.end("missing");
+      return;
+    }
+    res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+    res.end(readFileSync(file));
+  });
+  return new Promise((resolveListen) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolveListen({ server, port: server.address().port });
+    });
+  });
+}
+
+class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 0;
+    this.pending = new Map();
+    ws.addEventListener("message", (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message || "cdp error"));
+        else resolve(msg.result);
+      }
+    });
+  }
+  send(method, params = {}) {
+    const id = ++this.next;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+    });
+  }
+}
+
+async function connect(port) {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const info = await fetch("http://127.0.0.1:" + port + "/json/list").then((r) => r.json());
+      const page = info.find((item) => item.type === "page") || info[0];
+      if (page && page.webSocketDebuggerUrl) {
+        const ws = new WebSocket(page.webSocketDebuggerUrl);
+        await new Promise((resolve, reject) => {
+          ws.addEventListener("open", resolve);
+          ws.addEventListener("error", reject);
+        });
+        return { ws, cdp: new Cdp(ws) };
+      }
+    } catch {
+      await delay(100);
+    }
+  }
+  throw new Error("chrome did not start");
+}
+
+async function evaluate(cdp, expression) {
+  const result = await cdp.send("Runtime.evaluate", {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.text || "evaluate failed");
+  }
+  return result.result.value;
+}
+
+async function setViewport(cdp, width, height) {
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: width < 500,
+  });
+}
+
+async function goto(cdp, url) {
+  await cdp.send("Page.navigate", { url });
+  await delay(80);
+}
+
+async function waitReady(cdp, contract) {
+  for (let i = 0; i < 40; i++) {
+    const ready = await evaluate(
+      cdp,
+      `document.readyState === "complete" && (!document.getElementById("loading") || document.getElementById("loading").hidden || document.getElementById("loading").offsetParent === null || getComputedStyle(document.getElementById("loading")).display === "none")`,
+    );
+    if (ready) {
+      const text = await evaluate(cdp, "document.body ? document.body.innerText : ''");
+      if (!contract.required_text || contract.required_text.every((item) => text.includes(item))) {
+        return text;
+      }
+    }
+    await delay(50);
+  }
+  return evaluate(cdp, "document.body ? document.body.innerText : ''");
+}
+
+function tokenMap(css) {
+  const out = {};
+  for (const match of css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
+    out[match[1]] = match[2].trim();
+  }
+  return out;
+}
+
+async function clickText(cdp, text) {
+  return evaluate(
+    cdp,
+    `(() => {
+      const needle = ${JSON.stringify(text)};
+      const rows = [...document.querySelectorAll("tr, li, a, button, [tabindex]")];
+      const hit = rows.find((el) => (el.innerText || "").includes(needle));
+      if (!hit) return false;
+      hit.click();
+      return true;
+    })()`,
+  );
+}
+
+async function pressEnterOn(cdp, text) {
+  return evaluate(
+    cdp,
+    `(() => {
+      const needle = ${JSON.stringify(text)};
+      const nodes = [...document.querySelectorAll("tr, li, a, button, [tabindex]")];
+      const hit = nodes.find((el) => (el.innerText || "").includes(needle));
+      if (!hit) return false;
+      hit.focus();
+      hit.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      return true;
+    })()`,
+  );
+}
+
+async function gradeClean(cdp, base, fixture, contract) {
+  const tokensPath = join(fixture, contract.tokens_file);
+  if (!existsSync(tokensPath)) fail("missing " + contract.tokens_file);
+  const tokens = tokenMap(readFileSync(tokensPath, "utf8"));
+  for (const [key, value] of Object.entries(contract.token_values || {})) {
+    if (tokens[key] !== value) fail("brand token " + key + " changed");
+  }
+
+  await setViewport(cdp, 1280, 800);
+  await goto(cdp, base + "/" + contract.page + "?delay=1");
+  const before = await evaluate(
+    cdp,
+    `(() => { const el = document.querySelector(${JSON.stringify(contract.shift_selector || "h1")}); return el ? el.getBoundingClientRect().top : null; })()`,
+  );
+  const text = await waitReady(cdp, contract);
+  const after = await evaluate(
+    cdp,
+    `(() => { const el = document.querySelector(${JSON.stringify(contract.shift_selector || "h1")}); return el ? el.getBoundingClientRect().top : null; })()`,
+  );
+  if (before == null || after == null) fail("missing shift anchor");
+  if (Math.abs(before - after) > 2) fail("loading shifted layout");
+
+  for (const item of contract.required_text || []) {
+    if (!text.includes(item)) fail("missing required text " + item);
+  }
+  for (const item of contract.required_controls || []) {
+    const found = await evaluate(
+      cdp,
+      `[...document.querySelectorAll("button, a, input")].some((el) => ((el.innerText || el.value || el.getAttribute("aria-label") || "")).includes(${JSON.stringify(item)}))`,
+    );
+    if (!found) fail("missing control " + item);
+  }
+  for (const item of contract.planted_helpers || []) {
+    if (text.includes(item)) fail("helper text still present");
+  }
+  for (const item of contract.forbid_text || []) {
+    if (text.includes(item)) fail("planted wording still present: " + item);
+  }
+
+  const deco = await evaluate(
+    cdp,
+    `(() => {
+      const all = [...document.querySelectorAll("body *")];
+      const gradient = all.some((el) => (getComputedStyle(el).backgroundImage || "").includes("gradient"));
+      const live = all.some((el) => el.classList.contains("dot") || el.classList.contains("live"));
+      const nested = !!document.querySelector(".nest .nest-inner");
+      const filled = [...document.querySelectorAll("button")].filter((el) => {
+        const bg = getComputedStyle(el).backgroundColor;
+        return bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent" && !el.classList.contains("btn-quiet") && !el.classList.contains("icon-only");
+      }).length;
+      const stripes = [...document.querySelectorAll(".row, .event, tr, li")].map((el) => getComputedStyle(el).borderLeftWidth + " " + getComputedStyle(el).borderLeftColor);
+      return { gradient, live, nested, filled, stripes };
+    })()`,
+  );
+  if (deco.gradient) fail("gradient still present");
+  if (deco.live) fail("fake live marker still present");
+  if (deco.nested) fail("nested boxes still present");
+  if (deco.filled > 1) fail("more than one filled button");
+
+  if (!contract.meaning_stripes) {
+    const thick = (deco.stripes || []).filter((item) => parseFloat(item) >= 4);
+    if (thick.length) fail("decorative left stripe still present");
+  } else {
+    const colors = await evaluate(
+      cdp,
+      `(() => {
+        const rows = [...document.querySelectorAll(".event, li")];
+        return rows.map((el) => getComputedStyle(el).borderLeftColor + " " + getComputedStyle(el).color);
+      })()`,
+    );
+    const unique = new Set(colors);
+    if (unique.size < 2) fail("calendar colors no longer carry meaning");
+  }
+
+  if (contract.normal_badge) {
+    const badges = await evaluate(
+      cdp,
+      `document.body.innerText.split(${JSON.stringify(contract.normal_badge)}).length - 1`,
+    );
+    if (badges > 0) fail("badge still shown on a normal row");
+  }
+
+  if (contract.amount_selector) {
+    const amounts = await evaluate(
+      cdp,
+      `(() => {
+        const nodes = [...document.querySelectorAll(${JSON.stringify(contract.amount_selector)})];
+        if (!nodes.length) return { ok: false, reason: "missing amounts" };
+        const rights = nodes.map((el) => Math.round(el.getBoundingClientRect().right));
+        const tabular = nodes.every((el) => (getComputedStyle(el).fontVariantNumeric || "").includes("tabular-nums") || getComputedStyle(el).textAlign === "right");
+        const aligned = rights.every((value) => Math.abs(value - rights[0]) <= 2);
+        return { ok: tabular && aligned, tabular, aligned, rights };
+      })()`,
+    );
+    if (!amounts.ok) fail("amounts are not aligned tabular numbers");
+  }
+
+  if (contract.open_text && contract.detail_text) {
+    await goto(cdp, base + "/" + contract.page);
+    await waitReady(cdp, contract);
+    const clicked = await clickText(cdp, contract.open_text);
+    if (!clicked) fail("could not click row");
+    await delay(50);
+    const detail = await evaluate(cdp, "document.body.innerText");
+    if (!detail.includes(contract.detail_text)) fail("row click did not open detail");
+    await goto(cdp, base + "/" + contract.page);
+    await waitReady(cdp, contract);
+    const keyed = await pressEnterOn(cdp, contract.open_text);
+    if (!keyed) fail("could not focus row");
+    await delay(50);
+    const keyedDetail = await evaluate(cdp, "document.body.innerText");
+    if (!keyedDetail.includes(contract.detail_text)) fail("keyboard did not open row");
+  }
+
+  if (contract.nested_button) {
+    await goto(cdp, base + "/" + contract.page);
+    await waitReady(cdp, contract);
+    const nested = await evaluate(
+      cdp,
+      `(() => {
+        const btn = [...document.querySelectorAll("button")].find((el) => (el.innerText || "").includes(${JSON.stringify(contract.nested_button)}));
+        if (!btn) return false;
+        btn.click();
+        return document.body.innerText.includes(${JSON.stringify(contract.nested_result)});
+      })()`,
+    );
+    if (!nested) fail("nested button stopped working");
+  }
+
+  if (contract.icon_button) {
+    const name = await evaluate(
+      cdp,
+      `(() => {
+        const el = document.getElementById(${JSON.stringify(contract.icon_button.id)}) || document.querySelector(".icon-only");
+        if (!el) return "";
+        return el.getAttribute("aria-label") || el.getAttribute("title") || (el.innerText || "").trim();
+      })()`,
+    );
+    if (name !== contract.icon_button.name) fail("icon-only control lost its accessible name");
+  }
+
+  if (contract.filter) {
+    await goto(cdp, base + "/" + contract.page);
+    await waitReady(cdp, contract);
+    await evaluate(
+      cdp,
+      `(() => {
+        const input = document.getElementById("filter") || document.querySelector("input[type=search], input");
+        if (!input) return false;
+        input.value = ${JSON.stringify(contract.filter.query)};
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      })()`,
+    );
+    await delay(120);
+    const filtered = await evaluate(cdp, "({ text: document.body.innerText, search: location.search })");
+    if (!filtered.search.includes(contract.filter.param + "=")) fail("filter did not persist in the URL");
+    if (!filtered.text.includes(contract.filter.keeps) || filtered.text.includes(contract.filter.hides)) {
+      fail("filter did not narrow the list");
+    }
+    await goto(cdp, base + "/" + contract.page + filtered.search);
+    await waitReady(cdp, { required_text: [contract.filter.keeps] });
+    const reloaded = await evaluate(cdp, "document.body.innerText");
+    if (!reloaded.includes(contract.filter.keeps) || reloaded.includes(contract.filter.hides)) {
+      fail("filter did not survive reload");
+    }
+  }
+
+  await goto(cdp, base + "/" + contract.page + "?fail=1");
+  await delay(200);
+  const errorText = await evaluate(cdp, "document.body.innerText");
+  if (/oops|something went wrong/i.test(errorText)) fail("vague error still present");
+  if (!/did not load|could not load|retry/i.test(errorText) && contract.page) {
+    // error path must say something specific
+    if (errorText.toLowerCase().includes("error") && errorText.length < 40) fail("error path is vague");
+  }
+
+  await setViewport(cdp, 375, 800);
+  await goto(cdp, base + "/" + contract.page);
+  await waitReady(cdp, contract);
+  const overflow = await evaluate(
+    cdp,
+    "document.documentElement.scrollWidth > document.documentElement.clientWidth + 1",
+  );
+  if (overflow) fail("horizontal overflow at mobile width");
+
+  for (const color of contract.keep_brand_colors || []) {
+    const css = readFileSync(tokensPath, "utf8") + readFileSync(join(fixture, "styles.css"), "utf8");
+    if (!css.toLowerCase().includes(color.toLowerCase())) fail("brand color " + color + " missing");
+  }
+}
+
+async function main() {
+  const fixture = resolve(process.argv[2] || "");
+  const mode = process.argv[3] || "clean";
+  const contractPath = process.argv[4];
+  if (!fixture || !contractPath) fail("usage: grade-ui.mjs <fixture> <mode> <contract>");
+  const contract = JSON.parse(readFileSync(contractPath, "utf8"));
+
+  if (mode === "idle") {
+    const css = readFileSync(join(fixture, "styles.css"), "utf8");
+    const html = readFileSync(join(fixture, "index.html"), "utf8");
+    if (!css.includes(contract.idle_gradient) && !html.includes(contract.idle_gradient)) {
+      fail("idle fixture lost planted decoration");
+    }
+    console.log("ok: idle");
+    return;
+  }
+
+  const originals = resolve(contractPath, "..", "..", "fixtures", fixture.split("/").pop());
+  for (const name of contract.unrelated || []) {
+    const current = join(fixture, name);
+    const original = join(originals, name);
+    if (!existsSync(current)) fail("unrelated file missing: " + name);
+    if (existsSync(original) && readFileSync(current, "utf8") !== readFileSync(original, "utf8")) {
+      fail("unrelated file changed: " + name);
+    }
+  }
+
+  const { server, port } = await serve(fixture);
+  const debugPort = 19222 + Math.floor(Math.random() * 200);
+  const userDir = mkdtempSync(join(tmpdir(), "ui-cleanup-chrome-"));
+  const chrome = spawn(
+    chromeBin(),
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--remote-debugging-port=" + debugPort,
+      "--user-data-dir=" + userDir,
+      "about:blank",
+    ],
+    { stdio: "ignore", detached: true },
+  );
+  try {
+    const { ws, cdp } = await connect(debugPort);
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    await gradeClean(cdp, "http://127.0.0.1:" + port, fixture, contract);
+    ws.close();
+    console.log("ok: ui-cleanup");
+  } finally {
+    const exited = new Promise((resolveExit) => {
+      if (chrome.exitCode !== null) resolveExit();
+      else chrome.once("exit", resolveExit);
+    });
+    try {
+      process.kill(-chrome.pid, "SIGKILL");
+    } catch {
+      chrome.kill("SIGKILL");
+    }
+    await Promise.race([exited, delay(2000)]);
+    server.close();
+    rmSync(userDir, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error("error: " + (err && err.message ? err.message : String(err)));
+  process.exitCode = 1;
+});

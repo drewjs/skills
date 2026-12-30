@@ -1,0 +1,13 @@
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--paper);
+}
+header { padding: 20px; }
+.helper { color: var(--muted); }
+.spinner {
+  margin: 40px 20px;
+  padding: 40px;
+  background: linear-gradient(90deg, #dbeafe, #fae8ff);
+}

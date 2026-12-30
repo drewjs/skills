@@ -1,0 +1,15 @@
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--paper);
+}
+header, table, #loading, #error, #detail { margin: var(--space-2); }
+table { width: calc(100% - 32px); border-collapse: collapse; }
+th, td { text-align: left; padding: var(--space-1); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.amount { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr { cursor: pointer; }
+@media (max-width: 640px) {
+  table, thead, tbody, tr, th, td { display: block; }
+  thead { display: none; }
+}

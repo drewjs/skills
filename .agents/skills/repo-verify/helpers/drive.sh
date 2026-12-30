@@ -61,6 +61,7 @@ case "$feature" in
       printf '%s\n' "$public_out" | grep -q "rank-backlog" || fail "public list missing rank-backlog"
       printf '%s\n' "$public_out" | grep -q "planted-bugs" || fail "public list missing planted-bugs"
       printf '%s\n' "$public_out" | grep -q "ask-drew" || fail "public list missing ask-drew"
+      printf '%s\n' "$public_out" | grep -q "ui-cleanup" || fail "public list missing ui-cleanup"
       for leaked in new-skill repo-verify hello; do
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
           fail "public list leaked $leaked"
@@ -83,7 +84,7 @@ EOF
       printf '%s\n' "$internal_out"
       echo "exit: $internal_status"
       [ "$internal_status" -eq 0 ] || exit "$internal_status"
-      for name in pr create-eval project-goals design-principles empirical-research rank-backlog planted-bugs ask-drew new-skill repo-verify; do
+      for name in pr create-eval project-goals design-principles empirical-research rank-backlog planted-bugs ask-drew ui-cleanup new-skill repo-verify; do
         printf '%s\n' "$internal_out" | grep -q "$name" || fail "internal list missing $name"
       done
       while IFS= read -r name; do
@@ -176,6 +177,7 @@ SKILL
       printf '%s\n' "$public_out" | grep -q "rank-backlog" || fail "public list missing rank-backlog"
       printf '%s\n' "$public_out" | grep -q "planted-bugs" || fail "public list missing planted-bugs"
       printf '%s\n' "$public_out" | grep -q "ask-drew" || fail "public list missing ask-drew"
+      printf '%s\n' "$public_out" | grep -q "ui-cleanup" || fail "public list missing ui-cleanup"
       while IFS= read -r leaked; do
         [ -n "$leaked" ] || continue
         if printf '%s\n' "$public_out" | grep -q "$leaked"; then
@@ -265,6 +267,7 @@ EOF
     grep -q "ok: rank-backlog tier 1" "$out" || fail "tier 1 proof missing rank-backlog success line"
     grep -q "ok: planted-bugs tier 1" "$out" || fail "tier 1 proof missing planted-bugs success line"
     grep -q "ok: ask-drew tier 1" "$out" || fail "tier 1 proof missing ask-drew success line"
+    grep -q "ok: ui-cleanup tier 1" "$out" || fail "tier 1 proof missing ui-cleanup success line"
     grep -q "ok: writing-for-agents tier 1" "$out" || fail "tier 1 proof missing writing-for-agents success line"
     grep -q "ok: tier2-harness tier 1" "$out" || fail "tier 1 proof missing tier2-harness success line"
     grep -q "ok: tier 1 evals passed" "$out" || fail "tier 1 proof missing success line"
