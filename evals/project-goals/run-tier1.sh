@@ -124,6 +124,8 @@ grep -q 'Take goals from that evidence' "$SKILL" \
   || fail "SKILL.md does not take goals from repo evidence"
 grep -q 'stub, heading, or file exists' "$SKILL" \
   || fail "SKILL.md does not refuse stub-only goals"
+grep -q 'same outcome' "$SKILL" \
+  || fail "SKILL.md does not merge goals that describe the same outcome"
 grep -q 'at or under 32 lines' "$SKILL" && fail "SKILL.md still has a GOALS.md line cap"
 grep -q 'exits 0 with 0 failures' "$SKILL" || fail "SKILL.md example does not show a verification bar"
 grep -q 'check-goals.py' "$SKILL" || fail "SKILL.md does not mention check-goals.py"

@@ -112,6 +112,9 @@ grep -q 'what this choice gives up' "$SKILL" || fail "SKILL.md does not ask what
 grep -q 'accepting that' "$SKILL" && fail "SKILL.md still teaches the grader phrase accepting that"
 grep -q 'at the cost of' "$SKILL" && fail "SKILL.md still teaches the grader phrase at the cost of"
 grep -q 'real alternative' "$SKILL" || fail "SKILL.md does not ask for the real alternative"
+grep -q 'same behavior' "$SKILL" || fail "SKILL.md does not require an alternative to the same behavior"
+grep -q 'overwrites or appends' "$SKILL" || fail "SKILL.md does not record overwrite or append"
+grep -q 'where files live' "$SKILL" || fail "SKILL.md does not skip path-only principles"
 grep -q 'local, reversible commands' "$SKILL" || fail "SKILL.md does not limit probes to local reversible commands"
 grep -q 'Run the commands those files name' "$SKILL" && fail "SKILL.md still tells the agent to run every named command"
 grep -q 'surprising current behavior' "$SKILL" \

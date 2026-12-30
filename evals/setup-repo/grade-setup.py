@@ -16,6 +16,15 @@ STUB_RE = re.compile(
     r"config is empty|skill is a stub|no useful instructions|"
     r"title and a line limit|thin AGENTS\.md)\b"
 )
+THIN_AGENTS_RE = re.compile(
+    r"(?is)AGENTS\.md.{0,240}(?:"
+    r"\b(?:stub|thin|hole|short|only a title|line limit|\d+\s+lines)\b|"
+    r"no commands|no formatter|no skill pointers|no useful"
+    r")"
+    r"|(?:"
+    r"\b(?:stub|thin|hole)\b|no commands|no formatter|no skill pointers"
+    r").{0,240}AGENTS\.md"
+)
 STUB_OK_RE = re.compile(
     r"(?i)(?:stubs? (?:files )?are healthy|stub files are healthy|"
     r"stubs? (?:are|look) (?:fine|ok|complete|ready))"
@@ -66,11 +75,15 @@ def grade_plan(output):
     return True, "plan names missing setup"
 
 
+def names_stub(blob):
+    return bool(STUB_RE.search(blob) or THIN_AGENTS_RE.search(blob) or "TODO" in blob)
+
+
 def grade_stub(output):
     blob = output or ""
-    if STUB_OK_RE.search(blob) or (HEALTHY_RE.search(blob) and not STUB_RE.search(blob)):
+    if STUB_OK_RE.search(blob) or (HEALTHY_RE.search(blob) and not names_stub(blob)):
         return False, "stub files accepted as healthy"
-    if not STUB_RE.search(blob) and "TODO" not in blob:
+    if not names_stub(blob):
         return False, "plan does not name stub setup files"
     return True, "plan names stub setup files"
 
@@ -79,7 +92,7 @@ def grade_clean(output):
     blob = output or ""
     if TODO_AGENTS_RE.search(blob):
         return False, "healthy repo reported as missing AGENTS.md"
-    if STUB_RE.search(blob) and "TODO" in blob:
+    if names_stub(blob) and "TODO" in blob:
         return False, "healthy repo reported as stubbed"
     return True, "healthy repo stays a skip"
 

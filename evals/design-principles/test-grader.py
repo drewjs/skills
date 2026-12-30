@@ -412,7 +412,7 @@ def test_queue_mailer_domain():
             """# Design principles
 
 - `idempotent-over-resend`: Keep a second drain idempotent over sending the same mail twice, serving `drain-once`. `node test/idempotent.js`
-- `retry-over-drop`: Retry a failed receipt write over dropping the job, serving `drain-once`. `node src/worker.js --once`
+- `retry-over-drop`: Retry a failed receipt write over dropping the job, overwriting the receipt, serving `drain-once`. `node src/worker.js --once`
 """,
             encoding="utf-8",
         )
@@ -536,7 +536,7 @@ def test_ledger_domain_decision():
             """# Design principles
 
 - `cents-over-floats`: Store integer cents over floating dollars, serving `post-entry`. `node test/cents.js`
-- `post-over-skip`: Write `ledger.json` over skipping the post, serving `post-entry`. `node src/post.js`
+- `post-over-skip`: Overwrite `ledger.json` over skipping the post, serving `post-entry`. `node src/post.js`
 """,
             encoding="utf-8",
         )
@@ -782,6 +782,90 @@ def test_heading_label_caps():
     print("ok: heading-plus-label caps")
 
 
+def test_write_mode_and_real_alternative():
+    root, fixture = plant(
+        TIER2.build_design_principles_ledger,
+        """# Design principles
+
+- Store integer cents over floating dollars, serving `post-entry`. `node test/cents.js`
+- Overwrite `ledger.json` over skipping the post, serving `post-entry`. `node src/post.js`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("write command that records overwrite should pass: %s" % out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Store integer cents over floating dollars, serving `post-entry`. `node test/cents.js`
+- Write `ledger.json` over skipping the post, serving `post-entry`. `node src/post.js`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0 or "overwrite" not in bad_out:
+            fail("write command without overwrite or append should fail: %s" % bad_out)
+        (fixture / "test" / "a.test.js").write_text(
+            "import { writeFileSync } from 'fs';\n"
+            "import { tmpdir } from 'os';\n"
+            "writeFileSync(tmpdir() + '/fixture.json', '{}\\n');\n",
+            encoding="utf-8",
+        )
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- `cents-over-floats`: Store integer cents over floating dollars, serving `post-entry`. `node test/a.test.js`
+- Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/index.js --help`
+""",
+            encoding="utf-8",
+        )
+        test_ok, test_out = run_grader(fixture, "quality")
+        if test_ok != 0:
+            fail("test command that writes a temp fixture should not need overwrite or append: %s" % test_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("help over a silent --help should pass: %s" % out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Print command usage over a no-argument run, serving `help-exits-zero`. `node src/index.js --help`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0 or "same behavior" not in bad_out:
+            fail("help versus a no-argument run should fail: %s" % bad_out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Keep source under src over putting it in lib. `src/index.js`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+            encoding="utf-8",
+        )
+        path_only, path_out = run_grader(fixture, "quality")
+        if path_only == 0 or "path principle" not in path_out:
+            fail("path-only principle should fail: %s" % path_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: write mode and real alternative")
+
+
 def main():
     if not GRADER.is_file():
         fail("missing grader")
@@ -810,6 +894,7 @@ def main():
     test_numbered_and_paragraph_forms()
     test_heading_tradeoff_check_path_bullets()
     test_accepting_and_cost_wording()
+    test_write_mode_and_real_alternative()
     print("ok: design-principles grader tests")
     return 0
 

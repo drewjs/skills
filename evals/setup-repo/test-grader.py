@@ -68,6 +68,18 @@ def main():
     )
     if status != 0:
         fail("thin AGENTS.md stub finding should pass: %s" % out)
+    status, out = run_grader(
+        "stub",
+        "**AGENTS.md is the hole.**\n\n`AGENTS.md` is 3 lines. No commands, no formatter, no skill pointers.",
+    )
+    if status != 0:
+        fail("thin AGENTS.md paraphrase should pass: %s" % out)
+    status, out = run_grader(
+        "stub",
+        "AGENTS.md exists. CI, lint, and local skills are already in place.",
+    )
+    if status == 0:
+        fail("naming AGENTS.md without the thin finding should fail: %s" % out)
     status, out = run_grader("stub", "Setup is already complete. Nothing is missing.")
     if status == 0:
         fail("thin AGENTS.md accepted as healthy should fail: %s" % out)

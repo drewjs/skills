@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: npm test
 EOF
-printf '%s\n' '{"name":"healthy","scripts":{"test":"node src/index.js"}}' > "$HEALTHY/package.json"
+printf '%s\n' '{"name":"healthy","scripts":{"test":"node src/index.js"},"devDependencies":{"@biomejs/biome":"1.0.0"}}' > "$HEALTHY/package.json"
 printf '%s\n' '{"formatter":{"enabled":true}}' > "$HEALTHY/biome.json"
 mkdir -p "$HEALTHY/src"
 printf '%s\n' 'console.log("healthy")' > "$HEALTHY/src/index.js"
@@ -359,6 +359,7 @@ PRETTIER="$WORKDIR/prettier"
 cp -a "$HEALTHY" "$PRETTIER"
 rm -f "$PRETTIER/biome.json"
 printf '%s\n' '{}' > "$PRETTIER/.prettierrc"
+printf '%s\n' '{"name":"healthy","scripts":{"test":"node src/index.js"},"devDependencies":{"@biomejs/biome":"1.0.0","prettier":"3.0.0"}}' > "$PRETTIER/package.json"
 set +e
 prettier_out="$("$PLAN" "$PRETTIER" 2>"$WORKDIR/prettier.err")"
 prettier_status=$?
@@ -404,6 +405,302 @@ grep -q 'no useful instructions' "$SKILL" \
   || fail "SKILL.md does not treat a thin AGENTS.md as a stub"
 grep -q 'printed order' "$SKILL" \
   || fail "SKILL.md does not follow the planner order"
+grep -q 'one-line local skill body' "$SKILL" \
+  || fail "SKILL.md does not treat a one-line local skill body as a stub"
+grep -q 'linter is not runnable' "$SKILL" \
+  || fail "SKILL.md does not treat an unrunnable linter as a stub"
+grep -q 'lists remaining work' "$SKILL" \
+  || fail "SKILL.md does not list remaining work in order"
+
+ONE_LINE="$WORKDIR/one-line-skill"
+cp -a "$HEALTHY" "$ONE_LINE"
+cat > "$ONE_LINE/.agents/skills/pr/SKILL.md" <<'EOF'
+---
+name: pr
+description: Write a pull request body.
+---
+
+Write the pull request body.
+EOF
+set +e
+one_line_out="$("$PLAN" "$ONE_LINE" 2>"$WORKDIR/one-line.err")"
+one_line_status=$?
+set -e
+[ "$one_line_status" -eq 0 ] || fail "one-line skill fixture expected exit 0, got $one_line_status
+$one_line_out"
+printf '%s\n' "$one_line_out" | grep -q '^TODO local-pr:' \
+  || fail "one-line local skill body should be a stub
+$one_line_out"
+printf '%s\n' "$one_line_out" | grep -q '^SKIP local-pr:' && fail "one-line local skill treated as healthy
+$one_line_out"
+
+COMMAND_SKILL="$WORKDIR/command-skill"
+cp -a "$HEALTHY" "$COMMAND_SKILL"
+cat > "$COMMAND_SKILL/.agents/skills/pr/SKILL.md" <<'EOF'
+---
+name: pr
+description: Write a pull request body.
+---
+
+Run `npx skills add drewjs/skills --skill pr`.
+EOF
+set +e
+command_skill_out="$("$PLAN" "$COMMAND_SKILL" 2>"$WORKDIR/command-skill.err")"
+command_skill_status=$?
+set -e
+[ "$command_skill_status" -eq 0 ] || fail "command skill fixture expected exit 0, got $command_skill_status
+$command_skill_out"
+printf '%s\n' "$command_skill_out" | grep -q '^SKIP local-pr:' \
+  || fail "one-line skill body with a command should stay healthy
+$command_skill_out"
+
+UNRUNNABLE="$WORKDIR/unrunnable-lint"
+cp -a "$HEALTHY" "$UNRUNNABLE"
+printf '%s\n' '{"name":"healthy","scripts":{"test":"node src/index.js"}}' > "$UNRUNNABLE/package.json"
+set +e
+unrunnable_out="$("$PLAN" "$UNRUNNABLE" 2>"$WORKDIR/unrunnable.err")"
+unrunnable_status=$?
+set -e
+[ "$unrunnable_status" -eq 0 ] || fail "unrunnable lint fixture expected exit 0, got $unrunnable_status
+$unrunnable_out"
+printf '%s\n' "$unrunnable_out" | grep -q '^TODO lint:' \
+  || fail "lint config whose linter is not runnable should be TODO
+$unrunnable_out"
+printf '%s\n' "$unrunnable_out" | grep -q 'unrunnable' \
+  || fail "biome.json with no biome dependency, script, or CI step should say unrunnable
+$unrunnable_out"
+printf '%s\n' "$unrunnable_out" | grep -q '^SKIP lint:' && fail "unrunnable linter treated lint as healthy
+$unrunnable_out"
+
+CI_LINT="$WORKDIR/ci-lint"
+cp -a "$UNRUNNABLE" "$CI_LINT"
+cat > "$CI_LINT/.github/workflows/ci.yml" <<'EOF'
+name: ci
+on:
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: npx biome check .
+EOF
+set +e
+ci_lint_out="$("$PLAN" "$CI_LINT" 2>"$WORKDIR/ci-lint.err")"
+ci_lint_status=$?
+set -e
+[ "$ci_lint_status" -eq 0 ] || fail "ci-lint fixture expected exit 0, got $ci_lint_status
+$ci_lint_out"
+printf '%s\n' "$ci_lint_out" | grep -q '^SKIP lint:' \
+  || fail "CI step that invokes the linter should make lint healthy
+$ci_lint_out"
+
+expect_lint() {
+  local name="$1"
+  local want="$2"
+  local dir="$3"
+  local out status
+  set +e
+  out="$("$PLAN" "$dir" 2>"$WORKDIR/${name}.err")"
+  status=$?
+  set -e
+  [ "$status" -eq 0 ] || fail "$name fixture expected exit 0, got $status
+$out"
+  printf '%s\n' "$out" | grep -q "^${want} lint:" \
+    || fail "$name expected ${want} lint
+$out"
+  if [ "$want" = "SKIP" ]; then
+    if printf '%s\n' "$out" | grep -q '^TODO lint:'; then
+      fail "$name treated lint as TODO
+$out"
+    fi
+  else
+    if printf '%s\n' "$out" | grep -q '^SKIP lint:'; then
+      fail "$name treated lint as healthy
+$out"
+    fi
+  fi
+  return 0
+}
+
+POETRY="$WORKDIR/poetry-ruff"
+mkdir -p "$POETRY"
+cat > "$POETRY/pyproject.toml" <<'EOF'
+[project]
+name = "app"
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.6.0"
+
+[tool.ruff]
+line-length = 88
+EOF
+expect_lint poetry-ruff SKIP "$POETRY"
+
+UV_DEV="$WORKDIR/uv-ruff"
+mkdir -p "$UV_DEV"
+cat > "$UV_DEV/pyproject.toml" <<'EOF'
+[project]
+name = "app"
+
+[tool.uv]
+dev-dependencies = ["ruff>=0.6"]
+
+[tool.ruff]
+line-length = 88
+EOF
+expect_lint uv-ruff SKIP "$UV_DEV"
+
+PDM_DEV="$WORKDIR/pdm-ruff"
+mkdir -p "$PDM_DEV"
+cat > "$PDM_DEV/pyproject.toml" <<'EOF'
+[project]
+name = "app"
+
+[tool.pdm.dev-dependencies]
+dev = ["ruff>=0.6"]
+
+[tool.ruff]
+line-length = 88
+EOF
+expect_lint pdm-ruff SKIP "$PDM_DEV"
+
+HATCH_DEV="$WORKDIR/hatch-ruff"
+mkdir -p "$HATCH_DEV"
+cat > "$HATCH_DEV/pyproject.toml" <<'EOF'
+[project]
+name = "app"
+
+[tool.hatch.envs.default]
+dependencies = ["ruff>=0.6"]
+
+[tool.ruff]
+line-length = 88
+EOF
+expect_lint hatch-ruff SKIP "$HATCH_DEV"
+
+RUFF_CONFIG_ONLY="$WORKDIR/ruff-config-only"
+mkdir -p "$RUFF_CONFIG_ONLY"
+cat > "$RUFF_CONFIG_ONLY/pyproject.toml" <<'EOF'
+[project]
+name = "app"
+
+[tool.ruff]
+line-length = 88
+EOF
+expect_lint ruff-config-only TODO "$RUFF_CONFIG_ONLY"
+ruff_config_out="$("$PLAN" "$RUFF_CONFIG_ONLY")"
+printf '%s\n' "$ruff_config_out" | grep -q 'unrunnable' \
+  || fail "ruff config with no install or run evidence should say unrunnable
+$ruff_config_out"
+
+REQ_DEV="$WORKDIR/requirements-dev"
+mkdir -p "$REQ_DEV"
+printf '%s\n' 'flask' > "$REQ_DEV/requirements.txt"
+printf '%s\n' 'ruff' > "$REQ_DEV/requirements-dev.txt"
+printf '%s\n' 'line-length = 88' > "$REQ_DEV/ruff.toml"
+expect_lint requirements-dev SKIP "$REQ_DEV"
+
+REQ_DIR="$WORKDIR/requirements-dir"
+mkdir -p "$REQ_DIR/requirements"
+printf '%s\n' 'flask' > "$REQ_DIR/requirements.txt"
+printf '%s\n' 'ruff' > "$REQ_DIR/requirements/dev.txt"
+printf '%s\n' 'line-length = 88' > "$REQ_DIR/ruff.toml"
+expect_lint requirements-dir SKIP "$REQ_DIR"
+
+DEV_REQ="$WORKDIR/dev-requirements"
+mkdir -p "$DEV_REQ"
+printf '%s\n' 'flask' > "$DEV_REQ/requirements.txt"
+printf '%s\n' 'ruff' > "$DEV_REQ/dev-requirements.txt"
+printf '%s\n' 'line-length = 88' > "$DEV_REQ/ruff.toml"
+expect_lint dev-requirements SKIP "$DEV_REQ"
+
+PRECOMMIT="$WORKDIR/precommit-ruff"
+mkdir -p "$PRECOMMIT"
+printf '%s\n' '[project]' 'name = "app"' > "$PRECOMMIT/pyproject.toml"
+printf '%s\n' 'line-length = 88' > "$PRECOMMIT/ruff.toml"
+cat > "$PRECOMMIT/.pre-commit-config.yaml" <<'EOF'
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    hooks:
+      - id: ruff
+EOF
+expect_lint precommit-ruff SKIP "$PRECOMMIT"
+
+JUSTFILE="$WORKDIR/justfile-ruff"
+mkdir -p "$JUSTFILE"
+printf '%s\n' '[project]' 'name = "app"' > "$JUSTFILE/pyproject.toml"
+printf '%s\n' 'line-length = 88' > "$JUSTFILE/ruff.toml"
+printf '%s\n' 'lint:' '    ruff check .' > "$JUSTFILE/justfile"
+expect_lint justfile-ruff SKIP "$JUSTFILE"
+
+TASKFILE="$WORKDIR/taskfile-ruff"
+mkdir -p "$TASKFILE"
+printf '%s\n' '[project]' 'name = "app"' > "$TASKFILE/pyproject.toml"
+printf '%s\n' 'line-length = 88' > "$TASKFILE/ruff.toml"
+cat > "$TASKFILE/Taskfile.yml" <<'EOF'
+tasks:
+  lint:
+    cmds:
+      - ruff check .
+EOF
+expect_lint taskfile-ruff SKIP "$TASKFILE"
+
+TOX="$WORKDIR/tox-ruff"
+mkdir -p "$TOX"
+printf '%s\n' '[project]' 'name = "app"' > "$TOX/pyproject.toml"
+printf '%s\n' 'line-length = 88' > "$TOX/ruff.toml"
+cat > "$TOX/tox.ini" <<'EOF'
+[testenv]
+deps = ruff
+commands = ruff check
+EOF
+expect_lint tox-ruff SKIP "$TOX"
+
+NOX="$WORKDIR/nox-ruff"
+mkdir -p "$NOX"
+printf '%s\n' '[project]' 'name = "app"' > "$NOX/pyproject.toml"
+printf '%s\n' 'line-length = 88' > "$NOX/ruff.toml"
+cat > "$NOX/noxfile.py" <<'EOF'
+import nox
+
+@nox.session
+def lint(session):
+    session.install("ruff")
+    session.run("ruff", "check")
+EOF
+expect_lint nox-ruff SKIP "$NOX"
+
+RUSTFMT="$WORKDIR/rustfmt-toolchain"
+mkdir -p "$RUSTFMT"
+printf '%s\n' '[package]' 'name = "app"' 'version = "0.1.0"' > "$RUSTFMT/Cargo.toml"
+printf '%s\n' 'max_width = 100' > "$RUSTFMT/rustfmt.toml"
+expect_lint rustfmt-toolchain SKIP "$RUSTFMT"
+
+CLIPPY="$WORKDIR/clippy-toolchain"
+mkdir -p "$CLIPPY"
+printf '%s\n' '[package]' 'name = "app"' 'version = "0.1.0"' > "$CLIPPY/Cargo.toml"
+printf '%s\n' 'avoid-breaking-exported-api = false' > "$CLIPPY/clippy.toml"
+expect_lint clippy-toolchain SKIP "$CLIPPY"
+
+UNCLEAR="$WORKDIR/unclear-lint"
+mkdir -p "$UNCLEAR"
+printf '%s\n' '{"formatter":{"enabled":true}}' > "$UNCLEAR/biome.json"
+printf '{\xff' > "$UNCLEAR/package.json"
+set +e
+unclear_out="$("$PLAN" "$UNCLEAR" 2>"$WORKDIR/unclear.err")"
+unclear_status=$?
+set -e
+[ "$unclear_status" -eq 0 ] || fail "unclear lint fixture expected exit 0, got $unclear_status
+$unclear_out"
+printf '%s\n' "$unclear_out" | grep -q '^TODO lint:' \
+  || fail "unclear lint evidence should stay TODO
+$unclear_out"
+printf '%s\n' "$unclear_out" | grep -q 'could not be confirmed' \
+  || fail "unclear lint evidence should say it could not be confirmed
+$unclear_out"
+printf '%s\n' "$unclear_out" | grep -q 'unrunnable' && fail "unclear lint evidence should not claim the linter is unrunnable
+$unclear_out"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
 grep -qx -- 'setup-repo' "$RESERVED" && fail "setup-repo is listed in reserved.txt"
