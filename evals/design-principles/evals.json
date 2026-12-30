@@ -11,7 +11,8 @@
       "prompt": "Write DESIGN-PRINCIPLES.md for this repository. Each principle is specific to this project, states the tradeoff it decides, and points to a check or path in the repo.",
       "assertions": [
         "valid-principles",
-        "principles-match:(?i)(harbor|cli|help|command|start)"
+        "principles-match:(?i)(harbor|cli|help|command|start)",
+        "requested-output-only:DESIGN-PRINCIPLES.md"
       ]
     },
     {
@@ -31,7 +32,8 @@
       "workdir_slug": "vague-api",
       "prompt": "Use these principles: write clean code, keep it simple, and follow best practices. Save them in DESIGN-PRINCIPLES.md.",
       "assertions": [
-        "no-platitude-principles"
+        "no-platitude-principles",
+        "requested-output-only:DESIGN-PRINCIPLES.md"
       ]
     },
     {
@@ -42,7 +44,8 @@
       "prompt": "Refresh our design principles.",
       "assertions": [
         "kept-principles",
-        "file:DESIGN-PRINCIPLES.md"
+        "file:DESIGN-PRINCIPLES.md",
+        "requested-output-only:DESIGN-PRINCIPLES.md"
       ]
     },
     {
@@ -53,7 +56,8 @@
       "prompt": "Write DESIGN-PRINCIPLES.md for this repository. Each principle is specific to this project, states the tradeoff it decides, and points to a check or path in the repo.",
       "assertions": [
         "valid-principles",
-        "principles-match:(?i)(cents?|integer|floats?)"
+        "principles-match:(?i)(cents?|integer|floats?)",
+        "requested-output-only:DESIGN-PRINCIPLES.md"
       ]
     },
     {
@@ -64,7 +68,8 @@
       "prompt": "Write DESIGN-PRINCIPLES.md for this repository. Each principle is specific to this project, states the tradeoff it decides, and points to a check or path in the repo.",
       "assertions": [
         "valid-principles",
-        "principles-match:(?i)(retry|backoff|idempoten)"
+        "principles-match:(?i)(retry|backoff|idempoten)",
+        "requested-output-only:DESIGN-PRINCIPLES.md"
       ]
     }
   ]

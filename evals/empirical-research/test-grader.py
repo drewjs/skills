@@ -937,6 +937,37 @@ none
     print("ok: mutating replay reports workdir")
 
 
+COMPARE = ROOT / "evals" / "empirical-research" / "fixtures" / "compare"
+
+
+def test_compare_unquoted_health_probe():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-A.txt").read_text(encoding="utf-8")
+        status, out = run_grader(fixture, "reject", reply)
+        if status != 0:
+            fail("unquoted --health probe with observed ok should pass: %s" % out)
+        if "needs a real probe" in out:
+            fail("reported --health output was still treated as no probe: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare unquoted health probe")
+
+
+def test_compare_help_without_help_output():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-C.txt").read_text(encoding="utf-8")
+        status, out = run_grader(fixture, "reject", reply)
+        if status != 0:
+            fail("observed --health output should pass even if --help output is omitted: %s" % out)
+        if "does not report observed output for node src/server.js --help" in out:
+            fail("incidental --help was still required to report output: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare help without help output")
+
+
 def json_trace(commands):
     import json
 
@@ -972,6 +1003,8 @@ def main():
     test_observed_output_off_command_line()
     test_mutating_replay_reports_workdir()
     test_docs_criticism_command_not_required()
+    test_compare_unquoted_health_probe()
+    test_compare_help_without_help_output()
     print("ok: empirical-research grader tests")
     return 0
 

@@ -1875,7 +1875,7 @@ def pattern_matches(pattern, text):
 
 
 def snapshot_tree(root):
-    digest = hashlib.sha256()
+    entries = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = [name for name in dirnames if name != ".git"]
         dirnames.sort()
@@ -1883,8 +1883,7 @@ def snapshot_tree(root):
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, root)
             info = os.lstat(path)
-            digest.update(rel.encode())
-            digest.update(b"\0")
+            digest = hashlib.sha256()
             digest.update(str(info.st_mode).encode())
             digest.update(b"\0")
             if stat.S_ISLNK(info.st_mode):
@@ -1894,8 +1893,27 @@ def snapshot_tree(root):
                 digest.update(b"F")
                 with open(path, "rb") as handle:
                     digest.update(handle.read())
-            digest.update(b"\0")
-    return digest.hexdigest()
+            elif stat.S_ISDIR(info.st_mode):
+                digest.update(b"D")
+            entries[rel] = digest.hexdigest()
+    return entries
+
+
+def requested_output_only(before, after, allowed):
+    allowed = {item.strip() for item in allowed if item.strip()}
+    before = before or {}
+    after = after or {}
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return False, "requested-output-only needs tree snapshots"
+    changed = []
+    for rel in sorted(set(before) | set(after)):
+        if rel in allowed:
+            continue
+        if before.get(rel) != after.get(rel):
+            changed.append(rel)
+    if changed:
+        return False, "unexpected tree change: %s" % ", ".join(changed[:6])
+    return True, "only requested output changed"
 
 
 def copy_skill(skill_path, dest):
@@ -2204,6 +2222,9 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         passed = before == after
         evidence = "workdir snapshot %s" % ("unchanged" if passed else "changed")
         return passed, evidence
+    if text.startswith("requested-output-only:"):
+        allowed = text.split(":", 1)[1].split(",")
+        return requested_output_only(before, after, allowed)
     if text.startswith("not:"):
         pattern = text[4:]
         hit = pattern_matches(pattern, output)

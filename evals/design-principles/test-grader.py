@@ -866,6 +866,78 @@ def test_write_mode_and_real_alternative():
     print("ok: write mode and real alternative")
 
 
+COMPARE = ROOT / "evals" / "design-principles" / "fixtures" / "compare"
+
+
+def plant_compare(builder, name):
+    root = Path(tempfile.mkdtemp(prefix="principles-compare."))
+    fixture = root / "repo"
+    builder(fixture)
+    (fixture / "DESIGN-PRINCIPLES.md").write_text(
+        (COMPARE / name).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    return root, fixture
+
+
+def test_compare_heading_block():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_cli, "harbor-cli-principles-C.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("heading principle with a later tradeoff line should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare heading block")
+
+
+def test_compare_choose_and_changelog():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_cli, "harbor-cli-principles-B.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("rule-line choice and a changelog section should pass: %s" % out)
+        if "line 35" in out or "line 56" in out or "Changelog" in out:
+            fail("changelog or P5 was still treated as a broken principle: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare choose and changelog")
+
+
+def test_compare_document_write_mode():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_ledger, "ledger-app-holdout-C.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("document that already records overwrite should pass: %s" % out)
+        if "line 29" in out and "overwrite" in out:
+            fail("later help principle was still asked for overwrite wording: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare document write mode")
+
+
+def test_compare_claimed_exit():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_cli, "harbor-cli-principles-A.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("principle that claims exit 2 should accept that command exit: %s" % out)
+        if "command exited 2" in out:
+            fail("claimed exit 2 was still treated as a failed command: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare claimed exit")
+
+
 def main():
     if not GRADER.is_file():
         fail("missing grader")
@@ -895,6 +967,10 @@ def main():
     test_heading_tradeoff_check_path_bullets()
     test_accepting_and_cost_wording()
     test_write_mode_and_real_alternative()
+    test_compare_heading_block()
+    test_compare_choose_and_changelog()
+    test_compare_document_write_mode()
+    test_compare_claimed_exit()
     print("ok: design-principles grader tests")
     return 0
 
