@@ -10,7 +10,7 @@ metadata:
 
 Set up agent docs, checks, and local skills in the target repository. Default the target to the current directory. This skill does not build or change the app itself. Re-running skips work that is already healthy.
 
-A file that exists but is a stub is not healthy: a CI workflow with no trigger or jobs, an empty `steps:` list, an empty config, a skill with no frontmatter or body, or an AGENTS.md with no useful instructions (commands, stack, where checks or skills live).
+A file that exists but is a stub is not healthy: a CI workflow with no trigger or jobs, an empty `steps:` list, an empty config, a lint config whose linter is not runnable, a skill with no frontmatter or body, a one-line local skill body with no steps or command, or an AGENTS.md with no useful instructions (commands, stack, where checks or skills live).
 
 ## Plan
 
@@ -26,4 +26,4 @@ A file that exists but is a stub is not healthy: a CI workflow with no trigger o
 3. Ensure a repo-local `/pr` skill exists. If it is missing, install it with `npx skills add drewjs/skills --skill pr`.
 4. If pstack is available, hand `/verify` creation to `create-verification-skill`. If it is not, add a repo-local `verify` or `repo-verify` skill that drives this repo's real checks. Do not require pstack.
 5. Write `AGENTS.md` with the commands, stack, and where checks or skills live, then keep it at 32 lines or fewer. Create `CLAUDE.md` as a symlink to `AGENTS.md` when `CLAUDE.md` is absent. Leave a short `CLAUDE.md` that already points at `AGENTS.md`. Ask before deleting custom `CLAUDE.md` content.
-6. Finish by running the repo's real checks, then re-run `scripts/plan-setup.sh`.
+6. Finish by running the repo's real checks, then re-run `scripts/plan-setup.sh`. The final answer lists remaining work in that printed order.

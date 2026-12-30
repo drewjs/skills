@@ -18,7 +18,7 @@ KEEP_IDS = {
 }
 KEEP_LINES = {
     "docs-site": (
-        "- `build-over-serve`: Write `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`",
+        "- `build-over-serve`: Overwrite `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`",
         "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/build.js --help`",
     ),
 }
@@ -479,6 +479,26 @@ def validate_principles(lines, fixture, checker):
         ):
             errors.append(
                 "principle on line %s needs a tradeoff, default, or invariant"
+                % principle["line"]
+            )
+        elif checker.fake_help_alternative(
+            statement + " " + (principle.get("raw") or "")
+        ):
+            errors.append(
+                "principle on line %s needs a real alternative to the same behavior"
+                % principle["line"]
+            )
+        elif checker.location_only(
+            statement, principle.get("raw") or "", enforcement
+        ):
+            errors.append(
+                "principle on line %s is a low-value path principle" % principle["line"]
+            )
+        elif enforcement and checker.command_writes(fixture, enforcement) and not checker.WRITE_MODE_RE.search(
+            statement + " " + (principle.get("raw") or "")
+        ):
+            errors.append(
+                "principle on line %s needs to say whether the write overwrites or appends"
                 % principle["line"]
             )
         copied = checker.example_copy_error(

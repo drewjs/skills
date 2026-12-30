@@ -12,10 +12,10 @@ Later agents read `DESIGN-PRINCIPLES.md` to decide tradeoffs. This skill only wr
 
 ## Write
 
-1. Read the repository: README, CI, package scripts, lint config, source, any existing `DESIGN-PRINCIPLES.md`, and `GOALS.md` if present. Leave `PRINCIPLES.md` untouched. Run only local, reversible commands: tests, lint, build, help, and running the program locally. Read deploy, publish, migrate, paid, and other side-effecting commands. Remove any files those probes create.
-2. Keep a small set of principles that are specific to this project. Each principle must come from evidence in this repo, including surprising current behavior a later agent would trip on.
-3. Each principle states a tradeoff, a default, or a hard invariant. Name the real alternative found in this repo and what this choice gives up.
-4. Each principle points to a check, lint rule, command, or path that already exists in the repo.
+1. Read the repository: README, CI, package scripts, lint config, source, any existing `DESIGN-PRINCIPLES.md`, and `GOALS.md` if present. Leave `PRINCIPLES.md` untouched. Run only local, reversible commands: tests, lint, build, help, and running the program locally. When a command writes data, record whether it overwrites or appends. Read deploy, publish, migrate, paid, and other side-effecting commands. Remove any files those probes create.
+2. Keep a small set of principles that are specific to this project. Each principle must come from evidence in this repo, including surprising current behavior a later agent would trip on. Skip low-value principles about where files live.
+3. Each principle states a tradeoff, a default, or a hard invariant. Name the real alternative found in this repo to the same behavior and what this choice gives up. Help versus a no-argument run is not that alternative.
+4. Each principle points to a check, lint rule, command, or path that already exists in the repo. When that check writes data, say whether it overwrites or appends.
 5. If `GOALS.md` is present, cite a goal id only when the principle actually serves that goal. Do not write or edit `GOALS.md`.
 6. If `DESIGN-PRINCIPLES.md` already exists and still matches the repo, keep it. Preserve existing ids and wording that still hold. Change only what is wrong.
 7. Refuse a platitude. Ask for the decision and the check. Do not write "write clean code", "keep it simple", or similar wording with no decision.

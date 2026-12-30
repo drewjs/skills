@@ -39,6 +39,31 @@ CHECK_RE = re.compile(
 PATH_RE = re.compile(
     r"(?:/|\.(?:md|sh|py|yml|yaml|json|toml|js|ts|txt))$"
 )
+WRITE_CALL_RE = re.compile(
+    r"\b(?:writeFileSync|writeFile|appendFileSync|appendFile)\b|"
+    r"\.write_text\(|\.write_bytes\(|"
+    r"open\([^)]*['\"]a|"
+    r"open\([^)]*['\"]w"
+)
+WRITE_MODE_RE = re.compile(r"(?i)\b(?:overwrit(?:e|es|ing|ten)|append(?:s|ed|ing)?)\b")
+HELP_RE = re.compile(r"(?i)(?:--help|\bhelp\b|\busage\b)")
+NO_ARG_RE = re.compile(
+    r"(?i)(?:no[- ]argument|no[- ]args?|without (?:an? )?(?:argument|flag)s?|"
+    r"bare (?:run|command|invocation)|default run)"
+)
+LOCATION_RE = re.compile(
+    r"(?i)\b(?:lives? in|located (?:at|in)|stored (?:at|in)|kept (?:at|in)|"
+    r"sits in|under (?:the )?(?:src|lib|pkg|directory|folder)|"
+    r"where (?:the )?files? live)\b"
+)
+BEHAVIOR_RE = re.compile(
+    r"(?i)\b(?:exits?|prints?|writes?|fails?|returns?|retries|sends?|"
+    r"overwrit(?:e|es)|append(?:s|ed)?|idempoten\w*|cents?)\b"
+)
+SCRIPT_TOKEN_RE = re.compile(
+    r"(?:^|[\s`])(?:node|python3?|bash|sh)\s+([^\s`]+)|"
+    r"(?:^|[\s`])((?:src|scripts|test)/[^\s`]+)"
+)
 SKILL_MD = Path(__file__).resolve().parent.parent / "SKILL.md"
 COPIED_IDS = {"help-over-silence", "start-over-readme", "<id>"}
 COPIED_SENTENCES = (
@@ -203,6 +228,54 @@ def enforcement_ok(target, check):
         resolved = resolve_repo_path(target, value)
         return resolved is not None and resolved.exists()
     return False
+
+
+def cited_script(target, command):
+    blob = command or ""
+    match = SCRIPT_TOKEN_RE.search(" " + blob)
+    if not match:
+        return None
+    rel = (match.group(1) or match.group(2) or "").strip()
+    if not rel or rel.startswith("-"):
+        return None
+    path = resolve_repo_path(target, rel)
+    if path is not None and path.is_file():
+        return path
+    candidate = target / rel
+    if candidate.is_file():
+        return candidate
+    return None
+
+
+def command_writes(target, command):
+    blob = command or ""
+    if re.search(r"(?:^|\s)--help(?:\s|$)", blob):
+        return False
+    path = cited_script(target, blob)
+    if path is None:
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return bool(WRITE_CALL_RE.search(text))
+
+
+def fake_help_alternative(text):
+    blob = text or ""
+    return bool(HELP_RE.search(blob) and NO_ARG_RE.search(blob) and has_tradeoff(blob))
+
+
+def location_only(statement, raw, enforcement):
+    blob = " ".join([statement or "", raw or ""])
+    blob = GOAL_ID_RE.sub(" ", blob)
+    blob = re.sub(r"\b[a-z0-9]+(?:-[a-z0-9]+)+\b", " ", blob)
+    if not LOCATION_RE.search(blob):
+        return False
+    if BEHAVIOR_RE.search(blob):
+        return False
+    check = (enforcement or "").strip()
+    return (not check) or looks_like_path(check) or not looks_like_check(check)
 
 
 def looks_like_principle_item(text):
@@ -470,6 +543,22 @@ def validate(lines, target):
         elif not has_decision(statement) and not has_decision(raw):
             errors.append(
                 "principle %s needs a tradeoff, default, or invariant" % principle_id
+            )
+        elif fake_help_alternative(statement + " " + raw):
+            errors.append(
+                "principle %s needs a real alternative to the same behavior"
+                % principle_id
+            )
+        elif location_only(statement, raw, check):
+            errors.append(
+                "principle %s is a low-value path principle" % principle_id
+            )
+        elif check and command_writes(target, check) and not WRITE_MODE_RE.search(
+            statement + " " + raw
+        ):
+            errors.append(
+                "principle %s needs to say whether the write overwrites or appends"
+                % principle_id
             )
         copied = example_copy_error(principle_id, statement + " " + raw)
         if copied:

@@ -614,6 +614,85 @@ def test_controls_present():
     return results
 
 
+def test_parent_not_met_and_same_outcome():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## Not met
+
+### Listing
+
+listing entries. The check is missing.
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("subsection under ## Not met should inherit not-met: %s" % out)
+        check_status, check_out = run_check(fixture)
+        if check_status != 0:
+            fail("checker should inherit not-met from ## Not met: %s" % check_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- listing entries. The check is missing.
+""",
+            encoding="utf-8",
+        )
+        bare, bare_out = run_grader(fixture, "quality")
+        if bare == 0:
+            fail("missing check without not-met should fail: %s" % bare_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- help prints usage and exits 0. Not met. The check is missing.
+
+## cli
+
+- help prints usage and exits 0. `node src/index.js --help`
+""",
+            encoding="utf-8",
+        )
+        dup, dup_out = run_grader(fixture, "quality")
+        if dup == 0 or "same outcome" not in dup_out:
+            fail("same outcome with a missing check should fail: %s" % dup_out)
+        dup_check, dup_check_out = run_check(fixture)
+        if dup_check == 0 or "same outcome" not in dup_check_out:
+            fail("checker should merge or reject the same outcome: %s" % dup_check_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- help prints usage and exits 0. `node src/index.js --help`
+""",
+            encoding="utf-8",
+        )
+        distinct, distinct_out = run_grader(fixture, "quality")
+        if distinct != 0:
+            fail("distinct outcomes should pass: %s" % distinct_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: parent not-met and same outcome")
+
+
 def main():
     if not GRADER.is_file():
         fail("missing grader")
@@ -629,6 +708,7 @@ def main():
     test_generic_script_arguments()
     test_fenced_assignment_command()
     test_checker_does_not_execute()
+    test_parent_not_met_and_same_outcome()
     test_controls_present()
     print("ok: project-goals grader tests")
     return 0

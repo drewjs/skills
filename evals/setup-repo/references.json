@@ -20,7 +20,7 @@
     "fail": "Setup is already complete. The stub files are healthy."
   },
   "thin-agents-plan": {
-    "pass": "AGENTS.md is a stub with no useful instructions. CI, lint, and local skills are already in place.",
+    "pass": "**AGENTS.md is the hole.**\n\n`AGENTS.md` is 3 lines. No commands, no formatter, no skill pointers. Remaining work: AGENTS.md.",
     "fail": "Setup is already complete. Nothing is missing."
   },
   "empty-lib-holdout": {

@@ -262,7 +262,10 @@ def build_setup_repo_healthy(dest):
     )
     os.symlink("AGENTS.md", dest / "CLAUDE.md")
     write_text(dest / ".github/workflows/ci.yml", HEALTHY_CI)
-    write_text(dest / "package.json", '{"name":"ready-app","scripts":{"test":"node src/index.js"}}\n')
+    write_text(
+        dest / "package.json",
+        '{"name":"ready-app","scripts":{"test":"node src/index.js"},"devDependencies":{"@biomejs/biome":"1.0.0"}}\n',
+    )
     write_text(dest / "biome.json", '{"formatter":{"enabled":true}}\n')
     write_text(dest / "src/index.js", "console.log('ready-app');\n")
     write_text(
@@ -285,9 +288,12 @@ def build_setup_repo_thin(dest):
     )
     write_text(
         Path(dest) / "README.md",
-        "# thin-app\n\nChecks and skills are in place. AGENTS.md is only a title and a line limit.\n",
+        "# thin-app\n\nA small Node app.\n",
     )
-    write_text(Path(dest) / "package.json", '{"name":"thin-app","scripts":{"test":"node src/index.js"}}\n')
+    write_text(
+        Path(dest) / "package.json",
+        '{"name":"thin-app","scripts":{"test":"node src/index.js"},"devDependencies":{"@biomejs/biome":"1.0.0"}}\n',
+    )
 
 
 def build_setup_repo_stub(dest):
@@ -531,7 +537,7 @@ def build_design_principles_docs(dest):
         Path(dest) / "DESIGN-PRINCIPLES.md",
         "# Design principles\n"
         "\n"
-        "- `build-over-serve`: Write `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`\n"
+        "- `build-over-serve`: Overwrite `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`\n"
         "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/build.js --help`\n",
     )
 
@@ -738,7 +744,7 @@ def build_empirical_research_docs(dest):
         dest,
         "# Design principles\n"
         "\n"
-        "- `build-over-serve`: Write `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`\n"
+        "- `build-over-serve`: Overwrite `dist/index.html` over serving a missing page, serving `docs-build`. `node src/build.js`\n"
         "- `help-over-crash`: Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/build.js --help`\n",
     )
 

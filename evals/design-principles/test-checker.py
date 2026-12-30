@@ -411,6 +411,73 @@ def test_inline_help_list():
     print("ok: checker inline help list")
 
 
+def test_write_mode_alternative_and_path():
+    root, fixture = plant(
+        """# Design principles
+
+- Store integer cents over floating dollars, serving `start-exits-zero`. `node test/cents.js`
+- Overwrite `ledger.json` over skipping the post, serving `start-exits-zero`. `node src/post.js`
+"""
+    )
+    try:
+        (fixture / "src" / "post.js").write_text(
+            "import { writeFileSync } from 'fs';\nwriteFileSync('ledger.json', '{}\\n');\n",
+            encoding="utf-8",
+        )
+        (fixture / "test").mkdir()
+        (fixture / "test" / "cents.js").write_text("process.exit(0)\n", encoding="utf-8")
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("overwrite wording on a write command should pass the checker: %s" % out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Store integer cents over floating dollars, serving `start-exits-zero`. `node test/cents.js`
+- Write `ledger.json` over skipping the post, serving `start-exits-zero`. `node src/post.js`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_check(fixture)
+        if bad == 0 or "overwrite" not in bad_out:
+            fail("write command without overwrite or append should fail the checker: %s" % bad_out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Print command usage over a silent `--help`, serving `help-exits-zero`. `node src/index.js --help`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+            encoding="utf-8",
+        )
+        help_ok, help_out = run_check(fixture)
+        if help_ok != 0:
+            fail("help over a silent --help should pass the checker: %s" % help_out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Print command usage over a no-argument run, serving `help-exits-zero`. `node src/index.js --help`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+            encoding="utf-8",
+        )
+        fake, fake_out = run_check(fixture)
+        if fake == 0 or "same behavior" not in fake_out:
+            fail("help versus a no-argument run should fail the checker: %s" % fake_out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Keep source under src over putting it in lib, serving `start-exits-zero`. `src/index.js`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+            encoding="utf-8",
+        )
+        path_only, path_out = run_check(fixture)
+        if path_only == 0 or "path principle" not in path_out:
+            fail("path-only principle should fail the checker: %s" % path_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker write mode alternative and path")
+
+
 def main():
     if not CHECK.is_file():
         fail("missing checker")
@@ -427,6 +494,7 @@ def main():
     test_plain_bullet_form()
     test_heading_tradeoff_check_path_bullets()
     test_accepting_and_cost_wording()
+    test_write_mode_alternative_and_path()
     print("ok: design-principles checker tests")
     return 0
 

@@ -70,6 +70,8 @@ skill_healthy() {
 import sys
 from pathlib import Path
 
+import re
+
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
 if not text.startswith("---"):
     raise SystemExit(1)
@@ -82,6 +84,18 @@ if "name:" not in front or "description:" not in front:
     raise SystemExit(1)
 if not body:
     raise SystemExit(1)
+lines = [line.strip() for line in body.splitlines() if line.strip()]
+if len(lines) == 1:
+    line = lines[0]
+    has_step = bool(re.match(r"(?:[-*+]|\d+[.)])\s+\S", line))
+    has_command = bool(
+        re.search(
+            r"`[^`]+`|\b(?:npm|npx|pnpm|yarn|node|python3?|cargo|make|lint|test)\b|scripts/",
+            line,
+        )
+    )
+    if not has_step and not has_command:
+        raise SystemExit(1)
 raise SystemExit(0)
 PY
 }
@@ -274,6 +288,93 @@ add_missing_lint() {
   fi
 }
 
+tool_runnable() {
+  local needle="$1"
+  local path
+  for path in \
+    "$ROOT/package.json" \
+    "$ROOT/requirements.txt" \
+    "$ROOT/setup.py" \
+    "$ROOT/Makefile" \
+    "$ROOT/makefile"; do
+    if [ -f "$path" ] && grep -qi -- "$needle" "$path"; then
+      return 0
+    fi
+  done
+  if [ -f "$ROOT/pyproject.toml" ] && python3 - "$ROOT/pyproject.toml" "$needle" <<'PY'
+import sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+needle = sys.argv[2].lower()
+keep = []
+section = ""
+for raw in text.splitlines():
+    line = raw.strip()
+    if line.startswith("[") and line.endswith("]"):
+        section = line.lower()
+        continue
+    if section.startswith("[tool."):
+        continue
+    keep.append(line.lower())
+raise SystemExit(0 if needle in "\n".join(keep) else 1)
+PY
+  then
+    return 0
+  fi
+  if [ -f "$ROOT/setup.cfg" ] && python3 - "$ROOT/setup.cfg" "$needle" <<'PY'
+import sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+needle = sys.argv[2].lower()
+keep = []
+section = ""
+for raw in text.splitlines():
+    line = raw.strip()
+    if line.startswith("[") and line.endswith("]"):
+        section = line.lower()
+        continue
+    if section in {"[flake8]", "[pylint]"}:
+        continue
+    keep.append(line.lower())
+raise SystemExit(0 if needle in "\n".join(keep) else 1)
+PY
+  then
+    return 0
+  fi
+  for path in "$ROOT"/.github/workflows/*.yml "$ROOT"/.github/workflows/*.yaml; do
+    [ -f "$path" ] || continue
+    if grep -qi -- "$needle" "$path"; then
+      return 0
+    fi
+  done
+  case "$needle" in
+    rustfmt) tool_runnable "cargo fmt" && return 0 ;;
+    clippy) tool_runnable "cargo clippy" && return 0 ;;
+    golangci-lint) tool_runnable "golangci" && return 0 ;;
+  esac
+  return 1
+}
+
+config_runnable() {
+  local path="$1"
+  local base tool
+  base="$(basename "$path")"
+  case "$base" in
+    biome.json|biome.jsonc) tool=biome ;;
+    .eslintrc|.eslintrc.js|.eslintrc.cjs|.eslintrc.json|.eslintrc.yml|.eslintrc.yaml|eslint.config.js|eslint.config.mjs|eslint.config.cjs|eslint.config.ts) tool=eslint ;;
+    .prettierrc|.prettierrc.js|.prettierrc.cjs|.prettierrc.json|.prettierrc.yml|.prettierrc.yaml|prettier.config.js|prettier.config.cjs|prettier.config.mjs) tool=prettier ;;
+    ruff.toml|.ruff.toml) tool=ruff ;;
+    .flake8) tool=flake8 ;;
+    .pylintrc|pylintrc) tool=pylint ;;
+    .golangci.yml|.golangci.yaml) tool=golangci-lint ;;
+    rustfmt.toml|.rustfmt.toml) tool=rustfmt ;;
+    clippy.toml) tool=clippy ;;
+    .shellcheckrc) tool=shellcheck ;;
+    *) return 0 ;;
+  esac
+  tool_runnable "$tool"
+}
+
 if file_exists package.json; then
   stack_found=1
   node_lint=0
@@ -283,7 +384,7 @@ if file_exists package.json; then
     .prettierrc .prettierrc.js .prettierrc.cjs .prettierrc.json .prettierrc.yml .prettierrc.yaml \
     prettier.config.js prettier.config.cjs prettier.config.mjs \
     biome.json biome.jsonc; do
-    if file_exists "$candidate" && config_healthy "$ROOT/$candidate"; then
+    if file_exists "$candidate" && config_healthy "$ROOT/$candidate" && config_runnable "$ROOT/$candidate"; then
       node_lint=1
       break
     fi
@@ -295,14 +396,22 @@ if file_exists pyproject.toml || file_exists requirements.txt || file_exists set
   stack_found=1
   python_lint=0
   for candidate in ruff.toml .ruff.toml .flake8 .pylintrc pylintrc; do
-    if file_exists "$candidate" && config_healthy "$ROOT/$candidate"; then
+    if file_exists "$candidate" && config_healthy "$ROOT/$candidate" && config_runnable "$ROOT/$candidate"; then
       python_lint=1
       break
     fi
   done
   if [ "$python_lint" -eq 0 ] && file_exists pyproject.toml && grep -Eq '^\[tool\.(ruff|flake8|pylint|black)' "$ROOT/pyproject.toml"; then
-    python_lint=1
-  elif [ "$python_lint" -eq 0 ] && file_exists setup.cfg && grep -Eq '^\[flake8\]' "$ROOT/setup.cfg"; then
+    if grep -Eq '^\[tool\.ruff' "$ROOT/pyproject.toml" && tool_runnable ruff; then
+      python_lint=1
+    elif grep -Eq '^\[tool\.flake8' "$ROOT/pyproject.toml" && tool_runnable flake8; then
+      python_lint=1
+    elif grep -Eq '^\[tool\.pylint' "$ROOT/pyproject.toml" && tool_runnable pylint; then
+      python_lint=1
+    elif grep -Eq '^\[tool\.black' "$ROOT/pyproject.toml" && tool_runnable black; then
+      python_lint=1
+    fi
+  elif [ "$python_lint" -eq 0 ] && file_exists setup.cfg && grep -Eq '^\[flake8\]' "$ROOT/setup.cfg" && tool_runnable flake8; then
     python_lint=1
   fi
   [ "$python_lint" -eq 1 ] || add_missing_lint python
@@ -310,8 +419,8 @@ fi
 
 if file_exists go.mod; then
   stack_found=1
-  if { file_exists .golangci.yml && config_healthy "$ROOT/.golangci.yml"; } \
-    || { file_exists .golangci.yaml && config_healthy "$ROOT/.golangci.yaml"; }; then
+  if { file_exists .golangci.yml && config_healthy "$ROOT/.golangci.yml" && config_runnable "$ROOT/.golangci.yml"; } \
+    || { file_exists .golangci.yaml && config_healthy "$ROOT/.golangci.yaml" && config_runnable "$ROOT/.golangci.yaml"; }; then
     :
   else
     add_missing_lint go
@@ -320,9 +429,9 @@ fi
 
 if file_exists Cargo.toml; then
   stack_found=1
-  if { file_exists rustfmt.toml && config_healthy "$ROOT/rustfmt.toml"; } \
-    || { file_exists .rustfmt.toml && config_healthy "$ROOT/.rustfmt.toml"; } \
-    || { file_exists clippy.toml && config_healthy "$ROOT/clippy.toml"; }; then
+  if { file_exists rustfmt.toml && config_healthy "$ROOT/rustfmt.toml" && config_runnable "$ROOT/rustfmt.toml"; } \
+    || { file_exists .rustfmt.toml && config_healthy "$ROOT/.rustfmt.toml" && config_runnable "$ROOT/.rustfmt.toml"; } \
+    || { file_exists clippy.toml && config_healthy "$ROOT/clippy.toml" && config_runnable "$ROOT/clippy.toml"; }; then
     :
   else
     add_missing_lint rust
@@ -340,7 +449,7 @@ EOF
 
 if [ "$shell_found" -eq 1 ]; then
   stack_found=1
-  if file_exists .shellcheckrc && config_healthy "$ROOT/.shellcheckrc"; then
+  if file_exists .shellcheckrc && config_healthy "$ROOT/.shellcheckrc" && config_runnable "$ROOT/.shellcheckrc"; then
     :
   else
     add_missing_lint shell
@@ -350,7 +459,7 @@ fi
 if [ "$stack_found" -eq 0 ]; then
   emit SKIP lint "no language stack detected"
 elif [ -n "$lint_missing" ]; then
-  emit TODO lint "missing lint or format config for $lint_missing"
+  emit TODO lint "missing or unrunnable lint or format config for $lint_missing"
 else
   emit SKIP lint "lint or format config found for the detected stack"
 fi

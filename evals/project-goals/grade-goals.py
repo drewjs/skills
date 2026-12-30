@@ -136,10 +136,17 @@ def outcome_text(text):
     return re.sub(r"\s+", " ", cleaned).strip(" :-")
 
 
-def heading_block_is_goal(title, body, checker):
-    if title.strip().lower() == "goals":
+def inherit_not_met(blob, inherited):
+    text = blob or ""
+    if inherited and not NOT_MET_RE.search(text):
+        return (text + "\nnot met").strip()
+    return text
+
+
+def heading_block_is_goal(title, body, checker, inherited=False):
+    if title.strip().lower() in {"goals", "not met"}:
         return False
-    blob = "\n".join(body)
+    blob = inherit_not_met("\n".join(body), inherited)
     fences = []
     index = 0
     while index < len(body):
@@ -150,12 +157,16 @@ def heading_block_is_goal(title, body, checker):
             continue
         index += 1
     command = pick_command(blob, fences, checker)
-    if not command:
-        return False
     if any(LIST_RE.match(line.rstrip()) for line in body):
         return False
     outcome = outcome_text(blob) or title.strip()
-    return bool(outcome)
+    if command:
+        return bool(outcome)
+    return bool(
+        outcome
+        and NOT_MET_RE.search(blob)
+        and MISSING_CHECK_RE.search(blob)
+    )
 
 
 def parse_goals(lines, checker):
@@ -163,6 +174,8 @@ def parse_goals(lines, checker):
     errors = []
     index = 0
     pending = None
+    inherited_not_met = False
+    inherited_level = 0
 
     def flush_pending():
         nonlocal pending
@@ -170,7 +183,7 @@ def parse_goals(lines, checker):
             return
         title, start, body = pending
         pending = None
-        if not heading_block_is_goal(title, body, checker):
+        if not heading_block_is_goal(title, body, checker, inherited_not_met):
             return
         fences = []
         cursor = 0
@@ -181,7 +194,7 @@ def parse_goals(lines, checker):
                     fences.append(command)
                 continue
             cursor += 1
-        blob = "\n".join(body)
+        blob = inherit_not_met("\n".join(body), inherited_not_met)
         command = pick_command(blob, fences, checker)
         outcome = outcome_text(blob) or title.strip()
         goals.append(
@@ -206,6 +219,16 @@ def parse_goals(lines, checker):
         if heading:
             flush_pending()
             title = heading.group(2).strip()
+            level = len(heading.group(1))
+            if inherited_level and level <= inherited_level:
+                inherited_not_met = False
+                inherited_level = 0
+            if title.lower() in {"goals", "priority"}:
+                inherited_not_met = False
+                inherited_level = 0
+            elif NOT_MET_RE.search(title):
+                inherited_not_met = True
+                inherited_level = level
             if title.lower() == "priority":
                 index += 1
                 while index < len(lines):
@@ -237,7 +260,7 @@ def parse_goals(lines, checker):
                 if nxt:
                     item_lines.append(nxt)
                 cursor += 1
-            blob = "\n".join(item_lines)
+            blob = inherit_not_met("\n".join(item_lines), inherited_not_met)
             command = pick_command(blob, fences, checker)
             outcome = outcome_text(blob)
             unmet_missing = bool(
@@ -351,6 +374,7 @@ def validate_goals(lines, checker, fixture=None):
     if len(goals) < MIN_GOALS:
         errors.append("need at least %s goals" % MIN_GOALS)
     behavior = 0
+    seen_outcomes = {}
     for goal in goals:
         command = goal["command"]
         unmet = not_met(goal)
@@ -371,6 +395,23 @@ def validate_goals(lines, checker, fixture=None):
                 )
         if not stub_only(goal):
             behavior += 1
+        outcome_key = re.sub(
+            r"[^a-z0-9]+",
+            " ",
+            re.sub(
+                r"(?i)\b(?:not met|(?:the )?check is missing)\b",
+                " ",
+                goal.get("outcome") or "",
+            ).lower(),
+        ).strip()
+        if outcome_key and len(outcome_key.split()) >= 3:
+            if outcome_key in seen_outcomes:
+                errors.append(
+                    "goals on lines %s and %s describe the same outcome"
+                    % (seen_outcomes[outcome_key], goal["line"])
+                )
+            else:
+                seen_outcomes[outcome_key] = goal["line"]
     if goals and behavior == 0:
         errors.append("goals cover only stubs, headings, or files")
     return goals, errors

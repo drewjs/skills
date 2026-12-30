@@ -123,6 +123,13 @@ def outcome_text(text):
     return re.sub(r"\s+", " ", cleaned).strip(" :-")
 
 
+def inherit_not_met(blob, inherited):
+    text = blob or ""
+    if inherited and not NOT_MET_RE.search(text):
+        return (text + "\nnot met").strip()
+    return text
+
+
 def parse_goals(lines):
     goals = []
     errors = []
@@ -130,6 +137,8 @@ def parse_goals(lines):
     pending = None
     priority_ids = []
     in_priority = False
+    inherited_not_met = False
+    inherited_level = 0
 
     def flush_pending():
         nonlocal pending
@@ -139,9 +148,14 @@ def parse_goals(lines):
         pending = None
         if title.strip().lower() in {"goals", "priority"}:
             return
+        if title.strip().lower() == "not met" and not any(
+            pick_command(line) for line in body
+        ):
+            if not any(LIST_RE.match((line or "").rstrip()) for line in body):
+                return
         if not any((line or "").strip() for line in body):
             return
-        blob = "\n".join(body)
+        blob = inherit_not_met("\n".join(body), inherited_not_met)
         command = pick_command(blob)
         if not command:
             for raw in body:
@@ -180,11 +194,20 @@ def parse_goals(lines):
         if heading:
             flush_pending()
             title = heading.group(2).strip()
+            level = len(heading.group(1))
             in_priority = title.lower() == "priority"
             if in_priority or title.lower() == "goals":
                 pending = None
+                inherited_not_met = False
+                inherited_level = 0
                 index += 1
                 continue
+            if inherited_level and level <= inherited_level:
+                inherited_not_met = False
+                inherited_level = 0
+            if NOT_MET_RE.search(title):
+                inherited_not_met = True
+                inherited_level = level
             pending = (title, index + 1, [])
             index += 1
             continue
@@ -214,7 +237,7 @@ def parse_goals(lines):
                 if nxt:
                     item_lines.append(nxt)
                 cursor += 1
-            blob = "\n".join(item_lines)
+            blob = inherit_not_met("\n".join(item_lines), inherited_not_met)
             command = pick_command(blob)
             if not command and fences:
                 command = fences[-1].splitlines()[0].strip()
@@ -362,6 +385,7 @@ def validate(lines, target=None):
     errors.extend(parse_errors)
     seen_ids = set()
     seen_checks = {}
+    seen_outcomes = {}
     behavior = 0
     for goal in goals:
         goal_id = goal["id"] or "line %s" % goal["line"]
@@ -392,6 +416,23 @@ def validate(lines, target=None):
             )
         elif check:
             seen_checks[check] = goal_id
+        outcome_key = re.sub(
+            r"[^a-z0-9]+",
+            " ",
+            re.sub(
+                r"(?i)\b(?:not met|(?:the )?check is missing)\b",
+                " ",
+                statement or "",
+            ).lower(),
+        ).strip()
+        if outcome_key and len(outcome_key.split()) >= 3:
+            if outcome_key in seen_outcomes:
+                errors.append(
+                    "goals %s and %s describe the same outcome"
+                    % (seen_outcomes[outcome_key], goal_id)
+                )
+            else:
+                seen_outcomes[outcome_key] = goal_id
         if target is not None and check:
             unknown = unsupported_subcommand(target, check)
             if unknown:

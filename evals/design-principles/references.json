@@ -20,7 +20,7 @@
     "fail": "# Design principles\n\n- Write clean code\n- Keep it simple\n"
   },
   "queue-mailer-holdout": {
-    "pass": "# Design principles\n\n- `idempotent-drain`: Keep drain idempotent over writing a second receipt, serving `drain-once`. `node test/idempotent.js`\n- `retry-send`: Retry a failed write over dropping the job, serving `drain-once`. `node src/worker.js --once`\n",
+    "pass": "# Design principles\n\n- `idempotent-drain`: Keep drain idempotent over writing a second receipt, serving `drain-once`. `node test/idempotent.js`\n- `retry-send`: Retry a failed write over dropping the job, overwriting the receipt, serving `drain-once`. `node src/worker.js --once`\n",
     "fail": "# Design principles\n\n- Write clean code\n- Keep it simple\n"
   }
 }
