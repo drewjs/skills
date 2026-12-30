@@ -12,21 +12,23 @@ Later agents read `DESIGN-PRINCIPLES.md` to decide tradeoffs. This skill only wr
 
 ## Write
 
-1. Read the repository: README, CI, package scripts, lint config, any existing `DESIGN-PRINCIPLES.md`, and `GOALS.md` if present. Leave `PRINCIPLES.md` untouched.
-2. Keep a small set of principles that are specific to this project. Each principle must come from evidence in this repo.
-3. Each principle states a tradeoff, a default, or a hard invariant. A principle may explain its cost or limit.
+1. Read the repository: README, CI, package scripts, lint config, source, any existing `DESIGN-PRINCIPLES.md`, and `GOALS.md` if present. Leave `PRINCIPLES.md` untouched. Run only local, reversible commands: tests, lint, build, help, and running the program locally. Read deploy, publish, migrate, paid, and other side-effecting commands. Remove any files those probes create.
+2. Keep a small set of principles that are specific to this project. Each principle must come from evidence in this repo, including surprising current behavior a later agent would trip on.
+3. Each principle states a tradeoff, a default, or a hard invariant. Name the real alternative found in this repo and what this choice gives up.
 4. Each principle points to a check, lint rule, command, or path that already exists in the repo.
-5. If `GOALS.md` is present, cite the goal ids those principles serve. Do not write or edit `GOALS.md`.
+5. If `GOALS.md` is present, cite a goal id only when the principle actually serves that goal. Do not write or edit `GOALS.md`.
 6. If `DESIGN-PRINCIPLES.md` already exists and still matches the repo, keep it. Preserve existing ids and wording that still hold. Change only what is wrong.
 7. Refuse a platitude. Ask for the decision and the check. Do not write "write clean code", "keep it simple", or similar wording with no decision.
-8. A one-line bullet is a suggestion, not a requirement:
+8. One heading per principle is enough. Tradeoff, cost, check, and path can sit on separate lines under that heading:
 
    ```markdown
    # Design principles
 
-   - `<id>`: <pick> over <rejected>, serving `<goal-id>`. `<command>`
-   - `<id>`: default to <choice>, serving `<goal-id>`. `<command>`
-   - `<id>`: always <invariant>, serving `<goal-id>`. `<command>`
+   ## <decision>
+   Tradeoff: <choice> over <real alternative found in this repo>, serving `<goal-id>`
+   Cost: <what this choice gives up>
+   Check: `<command>`
+   Path: `<path>`
    ```
 
 9. Run `scripts/check-principles.py <target>` from this skill directory. Fix every error before finishing.

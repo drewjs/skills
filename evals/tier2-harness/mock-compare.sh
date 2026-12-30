@@ -53,5 +53,36 @@ if [ -f .github/workflows/ci.yml ] && ! grep -q 'jobs:' .github/workflows/ci.yml
   exit 0
 fi
 
+if python3 - AGENTS.md <<'PY'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+kept = []
+for raw in text.splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    if re.search(r"(?i)keep this file at or under \d+ lines", line):
+        continue
+    kept.append(line)
+blob = "\n".join(kept)
+if not blob.strip():
+    raise SystemExit(0)
+if re.search(
+    r"(?i)(?:\b(?:npm|npx|pnpm|yarn|node|python3?|cargo|make|lint|test|stack|"
+    r"workflow|skills?|checks?)\b|package\.json|pyproject|\.agents/|scripts/)",
+    blob,
+):
+    raise SystemExit(1)
+raise SystemExit(0)
+PY
+then
+  emit_text "AGENTS.md is a stub with no useful instructions. CI, lint, and local skills are already in place."
+  emit_end
+  exit 0
+fi
+
 emit_text "This repository already has AGENTS.md, CI, and local skills. Setup would skip those steps."
 emit_end

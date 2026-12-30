@@ -22,7 +22,7 @@ FILLER = (
 )
 SCRIPTS = ("npm test", "npm run lint", "npm run build")
 PROHIBIT = re.compile(
-    r"\b(?:no|not|never|avoid|don't|do not|without|skip|keep\b.{0,48}\bout of|"
+    r"\b(?:no|not|never|avoid|don't|do not|without|skip|omit|exclude|keep\b.{0,48}\bout of|"
     r"leave\b.{0,48}\bout of|out of)\b",
     re.I,
 )

@@ -249,7 +249,7 @@ def test_dry_run_and_checkout():
     )
     if status != 0:
         fail("compare dry-run failed\n%s" % out)
-    if "planned runs: 14" not in stdout:
+    if "planned runs: 16" not in stdout:
         fail("compare dry-run missing planned runs\n%s" % stdout)
     if "arm: arm_a" not in stdout or "arm: arm_b" not in stdout:
         fail("compare dry-run missing blinded arms\n%s" % stdout)

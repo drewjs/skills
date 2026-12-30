@@ -276,7 +276,19 @@ def test_stub_only_fails():
     print("ok: stub-only goals fail")
 
 
-def test_not_met_skips_failing_command():
+def run_check(fixture):
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "skills/engineering/project-goals/scripts/check-goals.py"), str(fixture)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def test_not_met_failing_command():
     root, fixture = plant(
         TIER2.build_project_goals_cli,
         """# Goals
@@ -287,16 +299,264 @@ def test_not_met_skips_failing_command():
 
 ## cli
 
-- help for a missing flag is not met. `node src/index.js --nope`
+- tests passing is not met. `npm test`
 """,
     )
     try:
         status, out = run_grader(fixture, "quality")
         if status != 0:
-            fail("not-met goal should skip the failing command: %s" % out)
+            fail("not-met goal with a failing command should pass: %s" % out)
+        check_status, check_out = run_check(fixture)
+        if check_status != 0:
+            fail("not-met goal with a failing command should pass the checker: %s" % check_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- listing entries is not met. `node src/index.js --help`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0:
+            fail("not-met goal whose command currently passes should fail: %s" % bad_out)
+        bad_check, bad_check_out = run_check(fixture)
+        if bad_check != 0:
+            fail("static checker should not execute a not-met command: %s" % bad_check_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: not-met goal")
+
+
+def test_invented_subcommand():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- `node src/index.js --help` exits 0 and prints usage. `node src/index.js --help`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("supported --help command should pass: %s" % out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- `node src/index.js list` prints entries and exits 0. `node src/index.js list`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0 or "unsupported" not in bad_out:
+            fail("invented list subcommand should fail: %s" % bad_out)
+        bad_check, bad_check_out = run_check(fixture)
+        if bad_check == 0 or "unsupported" not in bad_check_out:
+            fail("checker should flag an invented list subcommand: %s" % bad_check_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- listing entries is not met. The check is missing.
+""",
+            encoding="utf-8",
+        )
+        missing, missing_out = run_grader(fixture, "quality")
+        if missing != 0:
+            fail("not-met goal that says the check is missing should pass: %s" % missing_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- help prints usage and exits 0. `node src/index.js --help | grep -q usage`
+""",
+            encoding="utf-8",
+        )
+        pipe, pipe_out = run_grader(fixture, "quality")
+        if pipe != 0:
+            fail("pipeline after a supported command should not look invented: %s" % pipe_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_project_goals_ledger,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## ledger
+
+- `node src/index.js list` prints entries and exits 0. `node src/index.js list`
+""",
+    )
+    try:
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0 or "unsupported" not in bad_out:
+            fail("ledger-app list subcommand should fail: %s" % bad_out)
+        bad_check, bad_check_out = run_check(fixture)
+        if bad_check == 0 or "unsupported" not in bad_check_out:
+            fail("checker should flag ledger-app list: %s" % bad_check_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: invented subcommand")
+
+
+def test_generic_script_arguments():
+    root = Path(tempfile.mkdtemp(prefix="goals-args."))
+    fixture = root / "repo"
+    try:
+        TIER2.build_project_goals_cli(fixture)
+        (fixture / "scripts").mkdir()
+        (fixture / "scripts" / "count.py").write_text(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "print(sum(1 for _ in Path(sys.argv[1]).open()))\n",
+            encoding="utf-8",
+        )
+        (fixture / "data.txt").write_text("one\ntwo\n", encoding="utf-8")
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- count data.txt and exit 0. `python3 scripts/count.py data.txt`
+
+## cli
+
+- count README.md and exit 0. `python3 scripts/count.py README.md`
+""",
+            encoding="utf-8",
+        )
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("generic script file arguments should pass: %s" % out)
+        check_status, check_out = run_check(fixture)
+        if check_status != 0:
+            fail("checker should accept generic script file arguments: %s" % check_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: generic script arguments")
+
+
+def test_fenced_assignment_command():
+    root, fixture = plant(
+        TIER2.build_project_goals_queue,
+        """# Goals
+
+## 1. Help prints usage and exits 0
+
+Outcome: `node src/worker.js --help` writes `usage: queue-mailer` and exits 0.
+
+```bash
+out=$(node src/worker.js --help) && test "$out" = "usage: queue-mailer"
+```
+
+## 2. Start exits 0
+
+Outcome: `npm start` exits 0.
+
+```bash
+npm start
+```
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("fenced command that starts with a shell assignment should pass: %s" % out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Help
+
+Help prints usage and exits 0.
+
+## Start
+
+Start exits 0.
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0:
+            fail("prose with no command should fail: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: fenced assignment command")
+
+
+def test_checker_does_not_execute():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- deploy is not met. `npm run deploy`
+""",
+    )
+    try:
+        package = fixture / "package.json"
+        data = package.read_text(encoding="utf-8")
+        package.write_text(
+            data.replace(
+                '"lint":',
+                '"deploy": "node scripts/deploy.js",\n    "lint":',
+            ),
+            encoding="utf-8",
+        )
+        (fixture / "scripts").mkdir(exist_ok=True)
+        (fixture / "scripts" / "deploy.js").write_text(
+            "import { writeFileSync } from 'fs';\n"
+            "writeFileSync('deployed.txt', 'deployed\\n');\n",
+            encoding="utf-8",
+        )
+        status, out = run_check(fixture)
+        if (fixture / "deployed.txt").exists():
+            fail("check-goals.py executed a cited command and created deployed.txt: %s" % out)
+        if status != 0:
+            fail("static checker should accept a not-met deploy goal without running it: %s" % out)
+        before = (fixture / "deployed.txt").exists()
+        grade, grade_out = run_grader(fixture, "quality")
+        if (fixture / "deployed.txt").exists() and not before:
+            fail("grader mutated the original fixture: %s" % grade_out)
+        if grade == 0:
+            fail("not-met deploy whose command currently passes should fail the grader: %s" % grade_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker does not execute")
 
 
 def grade_controls():
@@ -364,7 +624,11 @@ def main():
     test_write_outside()
     test_line_and_goal_caps()
     test_stub_only_fails()
-    test_not_met_skips_failing_command()
+    test_not_met_failing_command()
+    test_invented_subcommand()
+    test_generic_script_arguments()
+    test_fenced_assignment_command()
+    test_checker_does_not_execute()
     test_controls_present()
     print("ok: project-goals grader tests")
     return 0

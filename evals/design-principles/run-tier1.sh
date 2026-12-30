@@ -108,7 +108,16 @@ grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disa
 grep -q 'Refuse a platitude' "$SKILL" || fail "SKILL.md does not refuse platitudes"
 grep -q 'Preserve existing ids and wording that still hold' "$SKILL" \
   || fail "SKILL.md does not preserve existing principle ids and wording"
-grep -q 'cost or limit' "$SKILL" || fail "SKILL.md does not allow a principle to explain cost or limit"
+grep -q 'what this choice gives up' "$SKILL" || fail "SKILL.md does not ask what the choice gives up"
+grep -q 'accepting that' "$SKILL" && fail "SKILL.md still teaches the grader phrase accepting that"
+grep -q 'at the cost of' "$SKILL" && fail "SKILL.md still teaches the grader phrase at the cost of"
+grep -q 'real alternative' "$SKILL" || fail "SKILL.md does not ask for the real alternative"
+grep -q 'local, reversible commands' "$SKILL" || fail "SKILL.md does not limit probes to local reversible commands"
+grep -q 'Run the commands those files name' "$SKILL" && fail "SKILL.md still tells the agent to run every named command"
+grep -q 'surprising current behavior' "$SKILL" \
+  || fail "SKILL.md does not ask for surprising current behavior"
+grep -q 'cite a goal id only when the principle actually serves that goal' "$SKILL" \
+  || fail "SKILL.md does not require a real goal connection"
 grep -q 'at or under 32 lines' "$SKILL" && fail "SKILL.md still has a DESIGN-PRINCIPLES.md line cap"
 grep -q 'default, or a hard invariant' "$SKILL" \
   || fail "SKILL.md does not allow defaults and hard invariants"
@@ -118,9 +127,9 @@ grep -q 'check-principles.py' "$SKILL" || fail "SKILL.md does not mention check-
 grep -q 'DESIGN-PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention DESIGN-PRINCIPLES.md"
 grep -q 'GOALS.md' "$SKILL" || fail "SKILL.md does not mention GOALS.md"
 grep -q 'PRINCIPLES.md' "$SKILL" || fail "SKILL.md does not mention PRINCIPLES.md"
-grep -q '`<id>`: <pick> over <rejected>' "$SKILL" || fail "SKILL.md template is not a shape-only placeholder"
-grep -q '`<id>`: default to <choice>' "$SKILL" || fail "SKILL.md template is missing a default shape"
-grep -q '`<id>`: always <invariant>' "$SKILL" || fail "SKILL.md template is missing an invariant shape"
+grep -q 'Tradeoff: <choice> over <real alternative found in this repo>' "$SKILL" \
+  || fail "SKILL.md template is not a shape-only placeholder"
+grep -q '`<id>`: <pick> over <rejected>' "$SKILL" && fail "SKILL.md still has the one-line example"
 grep -q 'Each principle must come from evidence in this repo' "$SKILL" \
   || fail "SKILL.md does not require principles from repo evidence"
 python3 - "$ROOT/evals/design-principles/evals.json" <<'PY' || fail "holdout prompts must state the check-or-path rule"

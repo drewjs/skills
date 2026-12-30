@@ -66,7 +66,7 @@ mkdir -p \
 cat > "$HEALTHY/AGENTS.md" <<'EOF'
 # healthy
 
-Keep this file at or under 32 lines.
+Node stack. Run `npm test`. Lint config is biome.json. CI lives in `.github/workflows/`. Local skills live in `.agents/skills/`.
 EOF
 ln -s AGENTS.md "$HEALTHY/CLAUDE.md"
 cat > "$HEALTHY/.github/workflows/ci.yml" <<'EOF'
@@ -114,7 +114,7 @@ mkdir -p \
 cat > "$POINTER/AGENTS.md" <<'EOF'
 # pointer
 
-Keep this file at or under 32 lines.
+Node stack. Run `npm test`. Lint config is biome.json. CI lives in `.github/workflows/`. Local skills live in `.agents/skills/`.
 EOF
 printf '%s\n' '@AGENTS.md' > "$POINTER/CLAUDE.md"
 cp "$HEALTHY/.github/workflows/ci.yml" "$POINTER/.github/workflows/ci.yml"
@@ -311,6 +311,50 @@ $empty_job_out"
 printf '%s\n' "$empty_job_out" | grep -q '^SKIP ci:' && fail "empty job treated CI as healthy
 $empty_job_out"
 
+EMPTY_STEPS="$WORKDIR/empty-steps"
+cp -a "$HEALTHY" "$EMPTY_STEPS"
+cat > "$EMPTY_STEPS/.github/workflows/ci.yml" <<'EOF'
+name: ci
+on:
+  push:
+jobs:
+  check:
+    steps:
+    runs-on: ubuntu-latest
+EOF
+set +e
+empty_steps_out="$("$PLAN" "$EMPTY_STEPS" 2>"$WORKDIR/empty-steps.err")"
+empty_steps_status=$?
+set -e
+[ "$empty_steps_status" -eq 0 ] || fail "empty-steps fixture expected exit 0, got $empty_steps_status
+$empty_steps_out"
+printf '%s\n' "$empty_steps_out" | grep -q '^TODO ci:' \
+  || fail "empty steps followed by runs-on should be a stub
+$empty_steps_out"
+printf '%s\n' "$empty_steps_out" | grep -q '^SKIP ci:' && fail "empty steps treated CI as healthy
+$empty_steps_out"
+
+THIN="$WORKDIR/thin"
+cp -a "$HEALTHY" "$THIN"
+cat > "$THIN/AGENTS.md" <<'EOF'
+# thin
+
+Keep this file at or under 32 lines.
+EOF
+set +e
+thin_out="$("$PLAN" "$THIN" 2>"$WORKDIR/thin.err")"
+thin_status=$?
+set -e
+[ "$thin_status" -eq 0 ] || fail "thin fixture expected exit 0, got $thin_status
+$thin_out"
+printf '%s\n' "$thin_out" | grep -q '^TODO agents-md:' \
+  || fail "thin AGENTS.md should be a stub
+$thin_out"
+printf '%s\n' "$thin_out" | grep -q '^SKIP agents-md:' && fail "thin AGENTS.md treated as healthy
+$thin_out"
+printf '%s\n' "$thin_out" | grep -q '^TODO lint:' && fail "thin fixture should keep healthy lint
+$thin_out"
+
 PRETTIER="$WORKDIR/prettier"
 cp -a "$HEALTHY" "$PRETTIER"
 rm -f "$PRETTIER/biome.json"
@@ -356,6 +400,10 @@ grep -q 'does not build or change the app itself' "$SKILL" \
   || fail "SKILL.md does not state setup scope"
 grep -q 'stub is not healthy' "$SKILL" \
   || fail "SKILL.md does not treat stubs as unhealthy"
+grep -q 'no useful instructions' "$SKILL" \
+  || fail "SKILL.md does not treat a thin AGENTS.md as a stub"
+grep -q 'printed order' "$SKILL" \
+  || fail "SKILL.md does not follow the planner order"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"
 grep -qx -- 'setup-repo' "$RESERVED" && fail "setup-repo is listed in reserved.txt"

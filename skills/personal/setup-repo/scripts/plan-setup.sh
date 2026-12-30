@@ -143,8 +143,10 @@ for raw in lines:
             job_indent = indent
         continue
     if collecting_steps and indent > job_indent:
-        job_keys["steps"] = True
-        continue
+        if stripped.startswith("-"):
+            job_keys["steps"] = True
+            continue
+        collecting_steps = False
     if key and indent > job_indent:
         name = key.group(2)
         rest = key.group(3).strip()
@@ -189,16 +191,33 @@ has_glob_file() {
 agents_md="$ROOT/AGENTS.md"
 claude_md="$ROOT/CLAUDE.md"
 
-if [ -f "$agents_md" ]; then
-  agents_lines="$(line_count "$agents_md")"
-  if [ "$agents_lines" -le 32 ]; then
-    emit SKIP agents-md "AGENTS.md exists and has $agents_lines lines"
-  else
-    emit TODO agents-md "AGENTS.md has $agents_lines lines; cap is 32"
-  fi
-else
-  emit TODO agents-md "AGENTS.md is missing"
-fi
+agents_useful() {
+  python3 - "$1" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+kept = []
+for raw in text.splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    if re.search(r"(?i)keep this file at or under \d+ lines", line):
+        continue
+    kept.append(line)
+blob = "\n".join(kept)
+if not blob.strip():
+    raise SystemExit(1)
+if re.search(
+    r"(?i)(?:\b(?:npm|npx|pnpm|yarn|node|python3?|cargo|make|lint|test|stack|"
+    r"workflow|skills?|checks?)\b|package\.json|pyproject|\.agents/|scripts/)",
+    blob,
+):
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
 
 claude_points_at_agents() {
   [ -f "$agents_md" ] || return 1
@@ -211,18 +230,6 @@ claude_points_at_agents() {
   grep -q 'AGENTS.md' "$claude_md"
 }
 
-if claude_points_at_agents; then
-  if [ -L "$claude_md" ]; then
-    emit SKIP claude-md "CLAUDE.md is a symlink to AGENTS.md"
-  else
-    emit SKIP claude-md "CLAUDE.md points at AGENTS.md"
-  fi
-elif [ ! -e "$claude_md" ] && [ ! -L "$claude_md" ]; then
-  emit TODO claude-md "CLAUDE.md is missing"
-else
-  emit TODO claude-md "CLAUDE.md is not a symlink or short pointer to AGENTS.md"
-fi
-
 pr_skill=""
 for candidate in .cursor/skills/pr/SKILL.md .agents/skills/pr/SKILL.md; do
   if file_exists "$candidate"; then
@@ -230,12 +237,13 @@ for candidate in .cursor/skills/pr/SKILL.md .agents/skills/pr/SKILL.md; do
     break
   fi
 done
+pr_status=TODO
+pr_message="missing .cursor/skills/pr/SKILL.md and .agents/skills/pr/SKILL.md"
 if [ -n "$pr_skill" ] && skill_healthy "$pr_skill"; then
-  emit SKIP local-pr "found a repo-local pr skill"
+  pr_status=SKIP
+  pr_message="found a repo-local pr skill"
 elif [ -n "$pr_skill" ]; then
-  emit TODO local-pr "repo-local pr skill is a stub"
-else
-  emit TODO local-pr "missing .cursor/skills/pr/SKILL.md and .agents/skills/pr/SKILL.md"
+  pr_message="repo-local pr skill is a stub"
 fi
 
 verify_skill=""
@@ -245,12 +253,13 @@ for candidate in .cursor/skills/verify/SKILL.md .agents/skills/verify/SKILL.md .
     break
   fi
 done
+verify_status=TODO
+verify_message="missing a repo-local verify or repo-verify skill"
 if [ -n "$verify_skill" ] && skill_healthy "$verify_skill"; then
-  emit SKIP local-verify "found a repo-local verify or repo-verify skill"
+  verify_status=SKIP
+  verify_message="found a repo-local verify or repo-verify skill"
 elif [ -n "$verify_skill" ]; then
-  emit TODO local-verify "repo-local verify skill is a stub"
-else
-  emit TODO local-verify "missing a repo-local verify or repo-verify skill"
+  verify_message="repo-local verify skill is a stub"
 fi
 
 stack_found=0
@@ -352,6 +361,34 @@ elif any_workflow; then
   emit TODO ci "GitHub Actions workflow is a stub"
 else
   emit TODO ci "no .github/workflows/*.yml or .github/workflows/*.yaml"
+fi
+
+emit "$pr_status" local-pr "$pr_message"
+emit "$verify_status" local-verify "$verify_message"
+
+if [ -f "$agents_md" ]; then
+  agents_lines="$(line_count "$agents_md")"
+  if [ "$agents_lines" -gt 32 ]; then
+    emit TODO agents-md "AGENTS.md has $agents_lines lines; cap is 32"
+  elif agents_useful "$agents_md"; then
+    emit SKIP agents-md "AGENTS.md exists and has $agents_lines lines"
+  else
+    emit TODO agents-md "AGENTS.md is a stub with no useful instructions"
+  fi
+else
+  emit TODO agents-md "AGENTS.md is missing"
+fi
+
+if claude_points_at_agents; then
+  if [ -L "$claude_md" ]; then
+    emit SKIP claude-md "CLAUDE.md is a symlink to AGENTS.md"
+  else
+    emit SKIP claude-md "CLAUDE.md points at AGENTS.md"
+  fi
+elif [ ! -e "$claude_md" ] && [ ! -L "$claude_md" ]; then
+  emit TODO claude-md "CLAUDE.md is missing"
+else
+  emit TODO claude-md "CLAUDE.md is not a symlink or short pointer to AGENTS.md"
 fi
 
 printf 'summary: %s skip, %s todo\n' "$skip_n" "$todo_n"
