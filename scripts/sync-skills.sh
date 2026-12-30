@@ -82,7 +82,10 @@ stage_entry() {
   cp -a "$src/." "$dest_dir/"
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
-    rm -rf "$dest_dir/$rel"
+    case "$rel" in
+      /*|*..*) fail "exclude path for sync must stay inside the skill: $rel" ;;
+    esac
+    rm -rf "${dest_dir:?}/$rel"
   done < <(jq -r '.[]?' <<<"$exclude_json")
   cp "$license_src" "$dest_dir/LICENSE"
   jq -n \
