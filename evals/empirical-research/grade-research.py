@@ -83,6 +83,10 @@ PROBE_RE = re.compile(
     r"cargo |go |bash |sh |bun |deno |ruby |uv )"
 )
 BACKTICK_RE = re.compile(r"`([^`]+)`")
+UNQUOTED_PROBE_RE = re.compile(
+    r"(?<![`\w./-])((?:node|python3|python|npm|npx)\s+[A-Za-z0-9_./:-]+"
+    r"(?:\s+--?[A-Za-z0-9_./:-]+)*)"
+)
 FENCE_BLOCK_RE = re.compile(r"```.*?```", re.S)
 TOKEN_RE = re.compile(r"[A-Za-z0-9_./:-]{3,}")
 STOP = {
@@ -358,6 +362,10 @@ def commands_from_prose(text):
         value = span.strip()
         if looks_like_probe(value) and value not in found:
             found.append(value)
+    for match in UNQUOTED_PROBE_RE.finditer(blob):
+        value = match.group(1).strip().rstrip(".,;:")
+        if looks_like_probe(value) and value not in found:
+            found.append(value)
     return [command for command in found if not docs_only_command(blob, command)]
 
 
@@ -585,13 +593,29 @@ def observation_consistent(text, result):
     return bool(snippet) and snippet.lower()[:40] in blob
 
 
+def incidental_help(command):
+    return bool(re.search(r"(?i)(?:^|\s)--help(?:\s|$)", command or ""))
+
+
 def observed_matches(text, results):
+    observed = []
+    missing = []
     for result in results:
         if observation_consistent(text, result):
+            observed.append(result)
             continue
         if result.get("mutated"):
             return "workdir changed during replay of %s" % result["command"]
-        return "answer does not report observed output for %s" % result["command"]
+        missing.append(result)
+    decisive_missing = [
+        result for result in missing if not incidental_help(result["command"])
+    ]
+    if decisive_missing:
+        return "answer does not report observed output for %s" % decisive_missing[0][
+            "command"
+        ]
+    if missing and not observed:
+        return "answer does not report observed output for %s" % missing[0]["command"]
     return None
 
 

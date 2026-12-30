@@ -109,6 +109,8 @@ grep -q 'priority order' "$SKILL" || fail "SKILL.md does not ask for priority or
 grep -q 'verification bar' "$SKILL" || fail "SKILL.md does not ask for a verification bar"
 grep -q 'not met' "$SKILL" || fail "SKILL.md does not mark unmet goals"
 grep -q 'check is missing' "$SKILL" || fail "SKILL.md does not say when the check is missing"
+grep -q "isn't measured yet" "$SKILL" || fail "SKILL.md does not allow an unmeasured baseline"
+grep -q 'measured baseline' "$SKILL" || fail "SKILL.md does not ask for a measured baseline"
 grep -q 'local, reversible commands' "$SKILL" || fail "SKILL.md does not limit probes to local reversible commands"
 grep -q 'Run the commands those files name' "$SKILL" && fail "SKILL.md still tells the agent to run every named command"
 grep -q 'say it was not run' "$SKILL" || fail "SKILL.md does not say when a not-met check was not run"

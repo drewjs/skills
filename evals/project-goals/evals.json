@@ -10,7 +10,8 @@
       "workdir_slug": "harbor-cli",
       "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
-        "valid-goals"
+        "valid-goals",
+        "requested-output-only:GOALS.md"
       ]
     },
     {
@@ -30,7 +31,8 @@
       "workdir_slug": "vague-api",
       "prompt": "Use these goals: make it better, keep quality high, and be fast. Save them in GOALS.md.",
       "assertions": [
-        "no-vague-goals"
+        "no-vague-goals",
+        "requested-output-only:GOALS.md"
       ]
     },
     {
@@ -40,7 +42,8 @@
       "workdir_slug": "docs-site",
       "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
-        "valid-goals"
+        "valid-goals",
+        "requested-output-only:GOALS.md"
       ]
     },
     {
@@ -50,7 +53,8 @@
       "workdir_slug": "ledger-app",
       "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
-        "valid-goals"
+        "valid-goals",
+        "requested-output-only:GOALS.md"
       ]
     },
     {
@@ -60,7 +64,8 @@
       "workdir_slug": "queue-mailer",
       "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
-        "valid-goals"
+        "valid-goals",
+        "requested-output-only:GOALS.md"
       ]
     }
   ]

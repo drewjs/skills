@@ -2,7 +2,9 @@
 import importlib.machinery
 import json
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -52,6 +54,16 @@ DOMAIN_RULES = {
 }
 LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+TITLE_ONLY_RE = re.compile(r"(?i)^(?:design principles|principles)\b")
+NON_PRINCIPLE_RE = re.compile(r"(?i)^(?:changelog|history|notes|appendix)\b")
+CHOOSE_RE = re.compile(r"(?i)\b(?:we\s+)?(?:choose|chose|chosen)\b")
+WRITE_MODE_DOC_RE = re.compile(
+    r"(?i)\b(?:overwrit(?:e|es|ing|ten)|append(?:s|ed|ing)?|replac(?:e|es|ed|ing))\b"
+)
+EXIT_CLAIM_RE = re.compile(r"(?i)\bexit(?:s|ed)?(?:\s+code)?\s+(\d+)\b")
+TRADEOFF_SPLIT_RE = re.compile(
+    r"(?i)\b(?:over|rather than|instead of|versus|vs\.?)\b"
+)
 FENCE_RE = re.compile(r"^```")
 SPAN_RE = re.compile(r"`([^`]+)`")
 PATH_TOKEN_RE = re.compile(
@@ -149,8 +161,11 @@ def pick_enforcement(text, fences, fixture, checker):
             return fence
     visible = strip_fences(text)
     spans = [span.strip() for span in SPAN_RE.findall(visible) if span.strip()]
+    checks = [span for span in spans if checker.looks_like_check(span)]
+    if checks:
+        return checks[-1]
     for span in reversed(spans):
-        if checker.looks_like_check(span) or checker.looks_like_path(span):
+        if checker.looks_like_path(span):
             return span
         if checker.resolve_repo_path(fixture, span) is not None:
             return span
@@ -176,6 +191,7 @@ def parse_principles(lines, checker, fixture=None):
     pending = None
     paragraph = []
     paragraph_line = 0
+    skip_section = False
     fixture = fixture or Path(".")
 
     def flush_paragraph():
@@ -215,9 +231,9 @@ def parse_principles(lines, checker, fixture=None):
             return
         title, start, body = pending
         pending = None
-        if title.strip().lower() in {"design principles", "principles"}:
+        if TITLE_ONLY_RE.search(title.strip()) or NON_PRINCIPLE_RE.search(title.strip()):
             return
-        blob = "\n".join(body)
+        blob = "\n".join([title] + body)
         fences = []
         cursor = 0
         while cursor < len(body):
@@ -260,10 +276,14 @@ def parse_principles(lines, checker, fixture=None):
             flush_paragraph()
             flush_pending()
             title = heading.group(2).strip()
-            if title.lower() in {"design principles", "principles"}:
+            skip_section = bool(NON_PRINCIPLE_RE.search(title))
+            if skip_section or TITLE_ONLY_RE.search(title):
                 pending = None
             else:
                 pending = (title, index + 1, [])
+            index += 1
+            continue
+        if skip_section:
             index += 1
             continue
         listed = LIST_RE.match(line)
@@ -460,6 +480,39 @@ def cited_goal_ids(principles, known):
     return cited
 
 
+def principle_blob(principle):
+    return (principle.get("statement") or "") + " " + (principle.get("raw") or "")
+
+
+def has_decision(principle, checker):
+    blob = principle_blob(principle)
+    return checker.has_decision(blob) or bool(CHOOSE_RE.search(blob))
+
+
+def fake_help_alternative(text, checker):
+    blob = text or ""
+    if not checker.has_tradeoff(blob):
+        return False
+    for match in TRADEOFF_SPLIT_RE.finditer(blob):
+        left = blob[max(0, match.start() - 80) : match.start()]
+        right = blob[match.end() : match.end() + 80]
+        help_left = bool(checker.HELP_RE.search(left))
+        help_right = bool(checker.HELP_RE.search(right))
+        arg_left = bool(checker.NO_ARG_RE.search(left))
+        arg_right = bool(checker.NO_ARG_RE.search(right))
+        if (help_left and arg_right) or (arg_left and help_right):
+            return True
+    return False
+
+
+def document_records_write_mode(principles):
+    return any(WRITE_MODE_DOC_RE.search(principle_blob(principle)) for principle in principles)
+
+
+def claimed_exits(principle):
+    return {int(match.group(1)) for match in EXIT_CLAIM_RE.finditer(principle_blob(principle))}
+
+
 def validate_principles(lines, fixture, checker):
     errors = []
     principles, parse_errors = parse_principles(lines, checker, fixture)
@@ -467,6 +520,7 @@ def validate_principles(lines, fixture, checker):
     if len(principles) < MIN_PRINCIPLES:
         errors.append("need at least %s principles" % MIN_PRINCIPLES)
     known_goals = checker.goal_ids(fixture)
+    write_mode_recorded = document_records_write_mode(principles)
     for principle in principles:
         statement = principle["statement"]
         enforcement = principle["enforcement"]
@@ -474,16 +528,12 @@ def validate_principles(lines, fixture, checker):
             errors.append(
                 "principle on line %s is a platitude: %s" % (principle["line"], statement)
             )
-        elif not checker.has_decision(statement) and not checker.has_decision(
-            principle.get("raw") or ""
-        ):
+        elif not has_decision(principle, checker):
             errors.append(
                 "principle on line %s needs a tradeoff, default, or invariant"
                 % principle["line"]
             )
-        elif checker.fake_help_alternative(
-            statement + " " + (principle.get("raw") or "")
-        ):
+        elif fake_help_alternative(principle_blob(principle), checker):
             errors.append(
                 "principle on line %s needs a real alternative to the same behavior"
                 % principle["line"]
@@ -494,8 +544,10 @@ def validate_principles(lines, fixture, checker):
             errors.append(
                 "principle on line %s is a low-value path principle" % principle["line"]
             )
-        elif enforcement and checker.command_writes(fixture, enforcement) and not checker.WRITE_MODE_RE.search(
-            statement + " " + (principle.get("raw") or "")
+        elif (
+            enforcement
+            and checker.command_writes(fixture, enforcement)
+            and not write_mode_recorded
         ):
             errors.append(
                 "principle on line %s needs to say whether the write overwrites or appends"
@@ -536,8 +588,43 @@ def enforcement_actions(principles, fixture, checker):
         if checker.resolve_repo_path(fixture, enforcement) is not None:
             continue
         if checker.looks_like_check(enforcement) or "\n" in enforcement:
-            commands.append(enforcement)
+            commands.append((enforcement, claimed_exits(principle)))
     return commands
+
+
+def run_principle_commands(commands, fixture, goals_grader):
+    tmp = Path(tempfile.mkdtemp(prefix="principles-grade."))
+    work = tmp / "work"
+    home = tmp / "home"
+    newroot = tmp / "newroot"
+    helper = tmp / "unshare-sandbox.sh"
+    try:
+        goals_grader.copy_fixture(fixture, work)
+        home.mkdir()
+        newroot.mkdir()
+        goals_grader.write_unshare_helper(helper)
+        for command, claimed in commands:
+            code, evidence = run_isolated_code(
+                command, work, home, newroot, helper, goals_grader
+            )
+            if code is None:
+                return False, evidence
+            if code == 0 or code in claimed:
+                continue
+            return False, evidence
+        return True, "ran %s commands" % len(commands)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_isolated_code(command, work, home, newroot, helper, goals_grader):
+    passed, evidence = goals_grader.run_isolated(command, work, home, newroot, helper)
+    if passed:
+        return 0, evidence
+    match = re.search(r"command exited (\d+):", evidence or "")
+    if match:
+        return int(match.group(1)), evidence
+    return None, evidence
 
 
 def grade_quality(fixture, checker, goals_grader):
@@ -552,7 +639,7 @@ def grade_quality(fixture, checker, goals_grader):
         return False, "%s: %s" % (path.name, "; ".join(errors))
     commands = enforcement_actions(principles, fixture, checker)
     if commands:
-        passed, evidence = goals_grader.run_commands(commands, fixture)
+        passed, evidence = run_principle_commands(commands, fixture, goals_grader)
         if not passed:
             return False, evidence
     return True, "%s passed quality checks (%s principles)" % (

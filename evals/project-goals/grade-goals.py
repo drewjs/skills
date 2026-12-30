@@ -17,7 +17,15 @@ COMMAND_TIMEOUT_S = 15
 OUTPUT_CAP = 65536
 MIN_GOALS = 2
 NOT_MET_RE = re.compile(r"(?i)\bnot met\b")
-MISSING_CHECK_RE = re.compile(r"(?i)\bcheck is missing\b")
+MISSING_CHECK_RE = re.compile(
+    r"(?i)(?:\bcheck(?:\s+is)?\s+missing\b|\bcheck:\s*missing\b)"
+)
+FIELD_RE = re.compile(
+    r"(?i)^\s*(?:\*\*)?(?:status|metric|baseline|target|guardrail|method|check|outcome)(?:\*\*)?\s*:"
+)
+CHECK_FIELD_RE = re.compile(
+    r"(?i)^\s*(?:\*\*)?(?:method|check)(?:\*\*)?\s*:\s*(.*)$"
+)
 STUB_RE = re.compile(
     r"(?i)(?:\b(?:exists?|present|titled|heading)\b|"
     r"test -[fd]\b|grep -q ['\"]?\^#)"
@@ -120,9 +128,32 @@ def is_command(value, checker):
     return text.endswith(".sh") or text.endswith(".py")
 
 
+def missing_check_text(text):
+    return bool(MISSING_CHECK_RE.search(text or ""))
+
+
 def pick_command(text, fences, checker):
+    if missing_check_text(text):
+        return ""
     if fences:
         return fences[-1]
+    for raw in (text or "").splitlines():
+        field = CHECK_FIELD_RE.match(raw.strip().lstrip("-* ").strip())
+        if not field:
+            listed = LIST_RE.match(raw.rstrip())
+            if listed:
+                field = CHECK_FIELD_RE.match(listed.group(1).strip())
+        if not field:
+            continue
+        value = field.group(1).strip()
+        if missing_check_text(value) or missing_check_text(raw):
+            return ""
+        spans = [span.strip() for span in COMMAND_RE.findall(value) if span.strip()]
+        checks = [span for span in spans if is_command(span, checker)]
+        if checks:
+            return checks[-1]
+        if is_command(value.strip("`"), checker):
+            return value.strip("`")
     spans = [span.strip() for span in COMMAND_RE.findall(text) if span.strip()]
     checks = [span for span in spans if is_command(span, checker)]
     if checks:
@@ -157,7 +188,9 @@ def heading_block_is_goal(title, body, checker, inherited=False):
             continue
         index += 1
     command = pick_command(blob, fences, checker)
-    if any(LIST_RE.match(line.rstrip()) for line in body):
+    listed = [LIST_RE.match(line.rstrip()) for line in body]
+    listed = [item for item in listed if item]
+    if listed and not all(FIELD_RE.match(item.group(1).strip()) for item in listed):
         return False
     outcome = outcome_text(blob) or title.strip()
     if command:
@@ -242,6 +275,17 @@ def parse_goals(lines, checker):
             continue
         listed = LIST_RE.match(line)
         if listed:
+            item = listed.group(1)
+            if pending is not None and FIELD_RE.match(item.strip()):
+                pending[2].append(raw)
+                index += 1
+                while index < len(lines):
+                    nxt = lines[index].rstrip()
+                    if not nxt or HEADING_RE.match(nxt) or LIST_RE.match(nxt):
+                        break
+                    pending[2].append(lines[index])
+                    index += 1
+                continue
             flush_pending()
             item_lines = [listed.group(1)]
             cursor = index + 1
@@ -267,6 +311,9 @@ def parse_goals(lines, checker):
                 NOT_MET_RE.search(blob) and MISSING_CHECK_RE.search(blob)
             )
             if not command and not unmet_missing:
+                if not OUTCOME_RE.search(blob) and not NOT_MET_RE.search(blob):
+                    index = cursor
+                    continue
                 errors.append("line %s needs a command or check that proves it" % (index + 1))
             elif not outcome:
                 errors.append("line %s needs an observable outcome" % (index + 1))
@@ -751,7 +798,7 @@ def grade_quality(fixture, checker):
     unmet_commands = []
     for goal in goals:
         command = goal["command"]
-        if not command:
+        if not command or missing_check(goal):
             continue
         if not_met(goal):
             unmet_commands.append(command)
