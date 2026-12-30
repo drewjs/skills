@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { readFileSync, existsSync, statSync, mkdtempSync, rmSync } from "node:fs";
+import { accessSync, constants, readFileSync, existsSync, statSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,23 +17,42 @@ function fail(message) {
   throw new Error(message);
 }
 
+function isExec(path) {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function chromeBin() {
   const names = [
+    process.env.CHROME_BIN,
     process.env.CHROME_PATH,
-    "/usr/bin/google-chrome-stable",
     "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/opt/google/chrome/chrome",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
-    "google-chrome-stable",
+    "/usr/local/share/chromium/chrome-linux/chrome",
     "google-chrome",
+    "google-chrome-stable",
     "chromium",
     "chromium-browser",
     "chrome",
   ].filter(Boolean);
   for (const name of names) {
-    if (name.includes("/") && existsSync(name)) return name;
+    if (name.includes("/")) {
+      if (isExec(name)) return name;
+      continue;
+    }
+    for (const dir of (process.env.PATH || "/usr/bin:/bin").split(":")) {
+      const candidate = join(dir, name);
+      if (isExec(candidate)) return candidate;
+    }
   }
-  return names.find((name) => !name.includes("/")) || "google-chrome-stable";
+  fail("no Chrome or Chromium binary found");
 }
 
 function serve(root) {
@@ -81,8 +100,11 @@ class Cdp {
   }
 }
 
-async function connect(port) {
-  for (let i = 0; i < 40; i++) {
+async function connect(port, chrome, chromeLog) {
+  for (let i = 0; i < 100; i++) {
+    if (chrome.exitCode !== null) {
+      throw new Error("chrome exited " + chrome.exitCode + (chromeLog() ? ": " + chromeLog() : ""));
+    }
     try {
       const info = await fetch("http://127.0.0.1:" + port + "/json/list").then((r) => r.json());
       const page = info.find((item) => item.type === "page") || info[0];
@@ -95,10 +117,10 @@ async function connect(port) {
         return { ws, cdp: new Cdp(ws) };
       }
     } catch {
-      await delay(100);
+      await delay(150);
     }
   }
-  throw new Error("chrome did not start");
+  throw new Error("chrome did not start" + (chromeLog() ? ": " + chromeLog() : ""));
 }
 
 async function evaluate(cdp, expression) {
@@ -403,21 +425,35 @@ async function main() {
   const { server, port } = await serve(fixture);
   const debugPort = 19222 + Math.floor(Math.random() * 200);
   const userDir = mkdtempSync(join(tmpdir(), "ui-cleanup-chrome-"));
+  const bin = chromeBin();
+  let chromeErr = "";
   const chrome = spawn(
-    chromeBin(),
+    bin,
     [
       "--headless=new",
       "--disable-gpu",
       "--no-sandbox",
       "--disable-dev-shm-usage",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--remote-debugging-address=127.0.0.1",
+      "--remote-allow-origins=*",
       "--remote-debugging-port=" + debugPort,
       "--user-data-dir=" + userDir,
       "about:blank",
     ],
-    { stdio: "ignore", detached: true },
+    { stdio: ["ignore", "ignore", "pipe"], detached: true },
   );
+  chrome.stderr.on("data", (chunk) => {
+    chromeErr += chunk.toString();
+    if (chromeErr.length > 4000) chromeErr = chromeErr.slice(-4000);
+  });
+  chrome.on("error", (err) => {
+    chromeErr += (chromeErr ? "\n" : "") + (err && err.message ? err.message : String(err));
+  });
+  const chromeLog = () => (bin + (chromeErr.trim() ? " " + chromeErr.trim() : "")).trim();
   try {
-    const { ws, cdp } = await connect(debugPort);
+    const { ws, cdp } = await connect(debugPort, chrome, chromeLog);
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
     await gradeClean(cdp, "http://127.0.0.1:" + port, fixture, contract);

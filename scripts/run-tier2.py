@@ -1746,7 +1746,12 @@ def run_ui_grader(fixture, mode, output):
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "LANG": os.environ.get("LANG", "C"),
         "HOME": tempfile.mkdtemp(prefix="ui-grader-home."),
+        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
     }
+    for key in ("CHROME_BIN", "CHROME_PATH", "XDG_RUNTIME_DIR"):
+        value = os.environ.get(key)
+        if value:
+            env[key] = value
     handle = tempfile.NamedTemporaryFile(
         prefix="ui-output.", suffix=".txt", delete=False
     )
