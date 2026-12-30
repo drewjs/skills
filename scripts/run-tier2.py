@@ -7,15 +7,22 @@ import random
 import re
 import shlex
 import shutil
+import signal
 import stat
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+_SCRIPTS = Path(__file__).resolve().parent
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+import tier2_sandbox
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,6 +53,9 @@ FALLBACK_FLAGS = (
     "--no-wait-for-background",
 )
 DEFAULT_TIMEOUT_S = 900
+DEFAULT_TOKEN_CAP = 250000
+TOKEN_POLL_S = 0.5
+SHELL_OUTPUT_LIMIT = 20000
 ENV_ALLOWLIST = (
     "PATH",
     "LANG",
@@ -145,6 +155,7 @@ class RunnerResult:
     tool_calls: tuple
     usage: object
     timed_out: bool
+    capped: bool = False
 
 
 class SpecError(Exception):
@@ -2035,6 +2046,8 @@ def runner_env(home, fixture):
         env["CURSOR_API_KEY"] = grok_key
     env["HOME"] = home
     env["PWD"] = fixture
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        env.pop(key, None)
     return env
 
 
@@ -2063,7 +2076,7 @@ def bwrap_bin():
     return _BWRAP
 
 
-def sandbox_argv(argv, fixture):
+def sandbox_argv(argv, fixture, unix_path=None, launcher=None):
     argv = list(argv)
     bwrap = bwrap_bin()
     if not bwrap:
@@ -2072,6 +2085,7 @@ def sandbox_argv(argv, fixture):
     wrapped = [
         bwrap,
         "--die-with-parent",
+        "--unshare-net",
         "--dev-bind",
         "/",
         "/",
@@ -2086,6 +2100,8 @@ def sandbox_argv(argv, fixture):
             bind_dir = os.path.dirname(resolved)
             wrapped.extend(["--ro-bind", bind_dir, bind_dir])
     wrapped.extend(["--chdir", fixture, "--"])
+    if unix_path and launcher:
+        wrapped.extend([sys.executable, launcher, unix_path, "--"])
     wrapped.extend(argv)
     return wrapped
 
@@ -2094,6 +2110,51 @@ def invoked_prompt(spec, case, arm, force_skill=False):
     if (force_skill or arm == "with_skill") and case.kind == "positive":
         return "/%s\n\n%s" % (spec.skill_name, case.prompt)
     return case.prompt
+
+
+def attach_preview(spec, prompt, preview_port):
+    if spec.skill_name != "ui-cleanup" or not preview_port:
+        return prompt
+    return "%s\n\nPreview the screen at http://127.0.0.1:%s." % (prompt, preview_port)
+
+
+def token_cap_value(token_cap=None):
+    if token_cap is not None:
+        return int(token_cap)
+    raw = os.environ.get("EVAL_TOKEN_CAP", "").strip()
+    if raw:
+        return int(raw)
+    return DEFAULT_TOKEN_CAP
+
+
+def usage_tokens(usage):
+    if not isinstance(usage, dict):
+        return 0
+    total = usage.get("total_tokens")
+    if isinstance(total, (int, float)) and not isinstance(total, bool):
+        return int(total)
+    summed = 0
+    for key in (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+        "reasoning_tokens",
+    ):
+        value = usage.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            summed += int(value)
+    return summed
+
+
+def truncate_shell(value, limit=SHELL_OUTPUT_LIMIT):
+    if isinstance(value, str) and len(value) > limit:
+        return value[:limit] + "\n...[truncated]"
+    if isinstance(value, list):
+        return [truncate_shell(item, limit) for item in value]
+    if isinstance(value, dict):
+        return {key: truncate_shell(item, limit) for key, item in value.items()}
+    return value
 
 
 def tool_event_id(obj):
@@ -2107,17 +2168,17 @@ def nonempty_tool_value(value):
 def merge_tool_event(tool_calls, by_id, obj):
     cid = tool_event_id(obj)
     if not cid:
-        tool_calls.append(dict(obj))
+        tool_calls.append(truncate_shell(dict(obj)))
         return
     prev = by_id.get(cid)
     if prev is None:
-        stored = dict(obj)
+        stored = truncate_shell(dict(obj))
         by_id[cid] = stored
         tool_calls.append(stored)
         return
     for key, value in obj.items():
         if nonempty_tool_value(value):
-            prev[key] = value
+            prev[key] = truncate_shell(value)
 
 
 def parse_runner_output(stdout, stderr):
@@ -2169,7 +2230,9 @@ def parse_runner_output(stdout, stderr):
                 text_chunks.append(str(obj.get("data")))
             elif kind in ("tool_call", "tool_call_update"):
                 merge_tool_event(tool_calls, by_id, obj)
-            elif kind in ("end", "usage", "error") and isinstance(obj.get("usage"), dict):
+            elif kind == "usage" and isinstance(obj.get("usage"), dict):
+                usage = obj.get("usage")
+            elif kind in ("end", "error") and isinstance(obj.get("usage"), dict):
                 usage = obj.get("usage")
     if parsed_any:
         text = "".join(text_chunks)
@@ -2179,42 +2242,135 @@ def parse_runner_output(stdout, stderr):
     return (stdout or "") + (stderr or ""), tuple(), None
 
 
-def invoke_runner(runner, fixture, home, prompt, timeout_s):
+def invoke_runner(runner, fixture, home, prompt, timeout_s, preview_port=None, token_cap=None):
     env = runner_env(home, fixture)
-    argv = sandbox_argv(list(runner.argv_prefix) + [prompt], fixture)
+    if preview_port is None:
+        preview_port = tier2_sandbox.pick_preview_port()
+    env["PREVIEW_PORT"] = str(preview_port)
+    cap = token_cap_value(token_cap)
+    net_dir = make_temp("armnet.")
+    unix_path = os.path.join(net_dir, "proxy.sock")
+    launcher = tier2_sandbox.write_launcher(net_dir)
+    proxy = None
+    proc = None
     try:
-        proc = subprocess.run(
+        if bwrap_bin():
+            proxy = tier2_sandbox.EgressProxy(unix_path)
+            argv = sandbox_argv(
+                list(runner.argv_prefix) + [prompt], fixture, unix_path, launcher
+            )
+        else:
+            argv = list(runner.argv_prefix) + [prompt]
+        proc = subprocess.Popen(
             argv,
             cwd=fixture,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_s,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout or ""
-        stderr = exc.stderr or ""
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode("utf-8", "replace")
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode("utf-8", "replace")
+        stdout_chunks = []
+        stderr_chunks = []
+        counted = {"tokens": 0, "usage": None}
+
+        def read_stream(stream, chunks, count_tokens):
+            leftover = ""
+            while True:
+                piece = stream.read1(4096) if hasattr(stream, "read1") else stream.read(4096)
+                if not piece:
+                    break
+                text = piece.decode("utf-8", "replace")
+                chunks.append(text)
+                if not count_tokens:
+                    continue
+                leftover += text
+                while "\n" in leftover:
+                    line, leftover = leftover.split("\n", 1)
+                    line = line.strip()
+                    if not line.startswith("{"):
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(obj, dict):
+                        continue
+                    usage = obj.get("usage")
+                    if not isinstance(usage, dict):
+                        continue
+                    kind = obj.get("type")
+                    if kind == "usage":
+                        counted["tokens"] += usage_tokens(usage)
+                        counted["usage"] = usage
+                    elif kind in ("end", "error", None) or "text" in obj:
+                        counted["tokens"] = max(counted["tokens"], usage_tokens(usage))
+                        counted["usage"] = usage
+
+        out_thread = threading.Thread(
+            target=read_stream, args=(proc.stdout, stdout_chunks, True), daemon=True
+        )
+        err_thread = threading.Thread(
+            target=read_stream, args=(proc.stderr, stderr_chunks, False), daemon=True
+        )
+        out_thread.start()
+        err_thread.start()
+        deadline = time.monotonic() + timeout_s
+        timed_out = False
+        capped = False
+        next_token_check = time.monotonic()
+        while proc.poll() is None:
+            now = time.monotonic()
+            if now >= next_token_check:
+                if counted["tokens"] >= cap:
+                    capped = True
+                    break
+                next_token_check = now + TOKEN_POLL_S
+            if now >= deadline:
+                timed_out = True
+                break
+            time.sleep(0.05)
+        if timed_out or capped:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    proc.kill()
+                proc.wait()
+        else:
+            proc.wait()
+        out_thread.join(timeout=2)
+        err_thread.join(timeout=2)
+        stdout = "".join(stdout_chunks)
+        stderr = "".join(stderr_chunks)
         text, tool_calls, usage = parse_runner_output(stdout, stderr)
-        return RunnerResult(124, stdout, stderr, text, tool_calls, usage, True)
+        if counted["usage"] and not usage:
+            usage = counted["usage"]
+        if timed_out:
+            return RunnerResult(124, stdout, stderr, text, tool_calls, usage, True, False)
+        if capped:
+            return RunnerResult(125, stdout, stderr, text, tool_calls, usage, False, True)
+        return RunnerResult(
+            proc.returncode,
+            stdout,
+            stderr,
+            text,
+            tool_calls,
+            usage,
+            False,
+            False,
+        )
     except OSError as exc:
         fail("error: failed to invoke tier 2 runner: %s" % exc)
-    text, tool_calls, usage = parse_runner_output(proc.stdout, proc.stderr)
-    return RunnerResult(
-        proc.returncode,
-        proc.stdout,
-        proc.stderr,
-        text,
-        tool_calls,
-        usage,
-        False,
-    )
+    finally:
+        if proxy is not None:
+            proxy.close()
+        shutil.rmtree(net_dir, ignore_errors=True)
 
 
 def check_assertion(text, output, fixture, before, after, tool_calls=(), transcript=""):
@@ -2655,7 +2811,7 @@ def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=Non
 def run_not_completed(row):
     if row.get("completed") is False:
         return True
-    if row.get("timed_out"):
+    if row.get("timed_out") or row.get("capped"):
         return True
     exit_code = row.get("runner_exit")
     if exit_code is not None and exit_code != 0:
@@ -2678,8 +2834,15 @@ def run_incomplete_reasons(row):
     reasons = []
     if row.get("timed_out"):
         reasons.append("timeout")
+    if row.get("capped"):
+        reasons.append("token cap")
     exit_code = row.get("runner_exit")
-    if exit_code is not None and exit_code != 0 and not row.get("timed_out"):
+    if (
+        exit_code is not None
+        and exit_code != 0
+        and not row.get("timed_out")
+        and not row.get("capped")
+    ):
         reasons.append("runner_exit %s" % exit_code)
     audit = row.get("audit")
     if isinstance(audit, dict) and "passed" in audit and not audit.get("passed"):
@@ -2766,8 +2929,11 @@ def run_dry(specs, runner_cmd, quick, arms=ARMS):
                     prompt = invoked_prompt(spec, case, arm)
                     print("case: %s" % case.id)
                     print("arm: %s" % arm)
+                    preview_port = tier2_sandbox.pick_preview_port()
+                    prompt = attach_preview(spec, prompt, preview_port)
                     print("cwd: %s" % fixture)
                     print("HOME: %s" % home)
+                    print("preview: %s" % preview_port)
                     print("command: %s" % format_command(runner, prompt))
                 finally:
                     if root:
@@ -2943,8 +3109,18 @@ def run_live(
                         root, fixture, home = prepare_arm(spec, case, arm)
                         sibling_paths.extend([root, fixture, home])
                         before = snapshot_tree(fixture)
-                        prompt = invoked_prompt(spec, case, arm)
-                        result = invoke_runner(runner, fixture, home, prompt, timeout_s)
+                        preview_port = tier2_sandbox.pick_preview_port()
+                        prompt = attach_preview(
+                            spec, invoked_prompt(spec, case, arm), preview_port
+                        )
+                        result = invoke_runner(
+                            runner,
+                            fixture,
+                            home,
+                            prompt,
+                            timeout_s,
+                            preview_port=preview_port,
+                        )
                         after = snapshot_tree(fixture)
                         transcript = result.stdout + result.stderr
                         others = [path for path in sibling_paths if path not in (root, fixture, home)]
@@ -2968,7 +3144,11 @@ def run_live(
                             result.tool_calls,
                             transcript,
                         )
-                        completed = result.exit_code == 0 and not result.timed_out
+                        completed = (
+                            result.exit_code == 0
+                            and not result.timed_out
+                            and not result.capped
+                        )
                         passed = (
                             completed
                             and audit["passed"]
@@ -2977,6 +3157,7 @@ def run_live(
                         if (
                             result.exit_code != 0
                             or result.timed_out
+                            or result.capped
                             or not audit["passed"]
                         ):
                             failed = True
@@ -3010,6 +3191,7 @@ def run_live(
                             "workdir_slug": case.workdir_slug,
                             "runner_exit": result.exit_code,
                             "timed_out": result.timed_out,
+                            "capped": result.capped,
                             "passed": passed,
                             "completed": completed,
                             "expectations": expectations,
@@ -3038,6 +3220,8 @@ def run_live(
                         print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
                         if result.timed_out:
                             print("  runner timed out after %s s" % timeout_s)
+                        elif result.capped:
+                            print("  runner hit token cap")
                         elif result.exit_code != 0:
                             print("  runner_exit %s" % result.exit_code)
                         if not passed:

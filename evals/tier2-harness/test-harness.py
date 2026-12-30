@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -411,6 +412,107 @@ def test_repo_path_audit():
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: repo-path audit")
+
+
+def test_sandbox_preview_isolation():
+    if not mod.bwrap_bin():
+        fail("bwrap is required for the sandbox isolation test")
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    host = None
+    try:
+        import http.server
+        import threading
+
+        class Host(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"host-ok")
+
+            def log_message(self, *args):
+                pass
+
+        host = http.server.HTTPServer(("127.0.0.1", 8765), Host)
+        thread = threading.Thread(target=host.serve_forever, daemon=True)
+        thread.start()
+        preview_port = mod.tier2_sandbox.pick_preview_port()
+        if preview_port == 8765:
+            fail("preview port reused 8765")
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-preview.sh"),))
+        result = mod.invoke_runner(
+            runner, fixture, home, "diagnose", 10, preview_port=preview_port
+        )
+        if result.exit_code != 0:
+            fail("preview mock failed: %s %s" % (result.stderr, result.text))
+        if "preview:preview-ok" not in result.text:
+            fail("sandboxed arm could not reach its preview server: %s" % result.text)
+        if "host:reached" in result.text:
+            fail("sandboxed arm reached the host server on 8765: %s" % result.text)
+        if "host:blocked:" not in result.text:
+            fail("sandboxed arm did not report a blocked host server: %s" % result.text)
+        if "proxy-host:HTTP/1.1 403" not in result.text:
+            fail("proxy did not refuse the host loopback address: %s" % result.text)
+        argv = mod.sandbox_argv(["/bin/true"], fixture)
+        if "--unshare-net" not in argv:
+            fail("sandbox_argv did not unshare the network")
+    finally:
+        if host is not None:
+            host.shutdown()
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: sandbox preview isolation")
+
+
+def test_token_cap_kill():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-tokens.sh"),))
+        started = time.monotonic()
+        result = mod.invoke_runner(
+            runner, fixture, home, "diagnose", 15, token_cap=5000
+        )
+        elapsed = time.monotonic() - started
+        if not result.capped or result.exit_code != 125:
+            fail(
+                "token cap did not kill the runner: exit %s capped %s text %s"
+                % (result.exit_code, result.capped, result.text)
+            )
+        if "finished without a cap kill" in result.text:
+            fail("token mock finished after the cap: %s" % result.text)
+        tokens = result.stdout.count('"type": "usage"') * 2000
+        if tokens > 15000:
+            fail("token cap overshoot was too large: %s" % tokens)
+        if elapsed > 3:
+            fail("token cap kill took too long: %.2fs" % elapsed)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: token cap kill")
+
+
+def test_shell_output_truncation():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.Runner(
+            (str(ROOT / "evals" / "tier2-harness" / "mock-shell-output.sh"),)
+        )
+        result = mod.invoke_runner(runner, fixture, home, "diagnose", 10)
+        if result.exit_code != 0:
+            fail("shell-output mock failed: %s" % result.stderr)
+        if not result.tool_calls:
+            fail("shell-output mock produced no tool call")
+        blob = json.dumps(result.tool_calls[0])
+        if "x" * 20001 in blob:
+            fail("shell output was not truncated")
+        if "...[truncated]" not in blob:
+            fail("truncated shell output missing marker")
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: shell output truncation")
 
 
 def test_timeout():
@@ -1195,6 +1297,9 @@ def main():
     test_env_scrub()
     test_auth_alias()
     test_repo_path_audit()
+    test_sandbox_preview_isolation()
+    test_token_cap_kill()
+    test_shell_output_truncation()
     test_timeout()
     test_goals_grader_isolation()
     test_principles_grader_isolation()

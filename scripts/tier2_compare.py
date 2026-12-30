@@ -368,6 +368,7 @@ def save_arm_artifacts(skill_dir, case, replicate, arm, fixture, before, after, 
             "after": after,
             "runner_exit": result.exit_code,
             "timed_out": result.timed_out,
+            "capped": result.capped,
             "text": result.text,
             "tool_calls": list(result.tool_calls),
             "usage": result.usage,
@@ -693,11 +694,15 @@ def run_compare_dry(h, spec, plan, runner_cmd, quick):
                 root, fixture, home = prepare_compare_arm(
                     h, spec, case, sources[arm].path
                 )
-                prompt = invoked_compare_prompt(spec, case)
+                preview_port = h.tier2_sandbox.pick_preview_port()
+                prompt = h.attach_preview(
+                    spec, invoked_compare_prompt(spec, case), preview_port
+                )
                 print("case: %s" % case.id)
                 print("arm: %s" % arm)
                 print("cwd: %s" % fixture)
                 print("HOME: %s" % home)
+                print("preview: %s" % preview_port)
                 print("command: %s" % h.format_command(runner, prompt))
             finally:
                 if root:
@@ -761,9 +766,17 @@ def run_compare_live(h, spec, plan, args, partial):
                     )
                     sibling_paths.extend([root, fixture, home])
                     before = h.snapshot_tree(fixture)
-                    prompt = invoked_compare_prompt(spec, case)
+                    preview_port = h.tier2_sandbox.pick_preview_port()
+                    prompt = h.attach_preview(
+                        spec, invoked_compare_prompt(spec, case), preview_port
+                    )
                     result = h.invoke_runner(
-                        runner, fixture, home, prompt, args.timeout
+                        runner,
+                        fixture,
+                        home,
+                        prompt,
+                        args.timeout,
+                        preview_port=preview_port,
                     )
                     after = h.snapshot_tree(fixture)
                     transcript = result.stdout + result.stderr
@@ -794,10 +807,16 @@ def run_compare_live(h, spec, plan, args, partial):
                     passed = (
                         result.exit_code == 0
                         and not result.timed_out
+                        and not result.capped
                         and audit["passed"]
                         and all(item["passed"] for item in expectations)
                     )
-                    if result.exit_code != 0 or result.timed_out or not audit["passed"]:
+                    if (
+                        result.exit_code != 0
+                        or result.timed_out
+                        or result.capped
+                        or not audit["passed"]
+                    ):
                         failed = True
                     transcript_name = "%s-r%s-%s.txt" % (case.id, replicate, arm)
                     h.write_text(
@@ -822,6 +841,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         "workdir_slug": case.workdir_slug,
                         "runner_exit": result.exit_code,
                         "timed_out": result.timed_out,
+                        "capped": result.capped,
                         "passed": passed,
                         "expectations": expectations,
                         "audit": audit,
@@ -847,6 +867,8 @@ def run_compare_live(h, spec, plan, args, partial):
                     print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
                     if result.timed_out:
                         print("  runner timed out after %s s" % args.timeout)
+                    elif result.capped:
+                        print("  runner hit token cap")
                     elif result.exit_code != 0:
                         print("  runner_exit %s" % result.exit_code)
                     if not passed:
@@ -998,8 +1020,9 @@ def regrade_row(h, spec, case, skill_dir, row):
     )
     runner_exit = meta.get("runner_exit", row.get("runner_exit", 1))
     timed_out = bool(meta.get("timed_out", row.get("timed_out")))
+    capped = bool(meta.get("capped", row.get("capped")))
     audit = row.get("audit") or {"passed": True, "reasons": []}
-    completed = runner_exit == 0 and not timed_out
+    completed = runner_exit == 0 and not timed_out and not capped
     passed = (
         completed
         and audit.get("passed", True)
@@ -1011,6 +1034,7 @@ def regrade_row(h, spec, case, skill_dir, row):
     updated["expectations"] = expectations
     updated["runner_exit"] = runner_exit
     updated["timed_out"] = timed_out
+    updated["capped"] = capped
     updated["transcript"] = str(Path("transcripts") / transcript_path.name)
     return updated
 

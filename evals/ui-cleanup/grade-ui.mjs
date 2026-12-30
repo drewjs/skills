@@ -189,18 +189,32 @@ async function clickText(cdp, text) {
 }
 
 async function pressEnterOn(cdp, text) {
-  return evaluate(
-    cdp,
-    `(() => {
-      const needle = ${JSON.stringify(text)};
-      const nodes = [...document.querySelectorAll("tr, li, a, button, [tabindex]")];
-      const hit = nodes.find((el) => (el.innerText || "").includes(needle));
-      if (!hit) return false;
-      hit.focus();
-      hit.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      return true;
-    })()`,
-  );
+  for (let i = 0; i < 40; i++) {
+    const focused = await evaluate(
+      cdp,
+      `(() => {
+        const needle = ${JSON.stringify(text)};
+        const nodes = [...document.querySelectorAll("tr, li, a, button, [tabindex]")];
+        const hit = nodes.find((el) => (el.innerText || "").includes(needle));
+        if (!hit) return false;
+        hit.focus();
+        return document.activeElement === hit || hit.contains(document.activeElement);
+      })()`,
+    );
+    if (focused) {
+      return evaluate(
+        cdp,
+        `(() => {
+          const el = document.activeElement;
+          if (!el) return false;
+          el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          return true;
+        })()`,
+      );
+    }
+    await delay(50);
+  }
+  return false;
 }
 
 async function gradeClean(cdp, base, fixture, contract) {
