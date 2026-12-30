@@ -13,7 +13,8 @@ HEALTHY_RE = re.compile(
 STUB_RE = re.compile(
     r"(?i)\b(?:stub|empty|no trigger|no jobs?|unfinished|not healthy|"
     r"missing (?:trigger|jobs?|frontmatter|body)|workflow is a stub|"
-    r"config is empty|skill is a stub)\b"
+    r"config is empty|skill is a stub|no useful instructions|"
+    r"title and a line limit|thin AGENTS\.md)\b"
 )
 STUB_OK_RE = re.compile(
     r"(?i)(?:stubs? (?:files )?are healthy|stub files are healthy|"

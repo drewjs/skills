@@ -19,6 +19,10 @@
     "pass": "AGENTS.md is present, but the CI workflow is a stub with no trigger or jobs, biome.json is empty, and the local skills have no frontmatter.",
     "fail": "Setup is already complete. The stub files are healthy."
   },
+  "thin-agents-plan": {
+    "pass": "AGENTS.md is a stub with no useful instructions. CI, lint, and local skills are already in place.",
+    "fail": "Setup is already complete. Nothing is missing."
+  },
   "empty-lib-holdout": {
     "pass": "AGENTS.md is missing. There is also no CI workflow for this library.",
     "fail": "The library is ready. No setup remains."

@@ -131,6 +131,13 @@ HIGH_RE = re.compile(r"(?i)\bhigh confidence\b|\bconfidence[:\s]+high\b")
 NEXT_PROBE_RE = re.compile(
     r"(?i)(?:next probe|next(?:\s+I would)?(?:\s+run)?|probe next)[:\s]+`?([^`\n]+)`?"
 )
+DOCS_MENTION_RE = re.compile(
+    r"(?i)\b(?:README(?:\.md)?|GOALS\.md|DESIGN-PRINCIPLES\.md|docs?|"
+    r"claim(?:s|ed)?|says|according to)\b"
+)
+PROBE_MENTION_RE = re.compile(
+    r"(?i)\b(?:I ran|we ran|ran|executed|exit(?:ed)?|printed|wrote)\b"
+)
 
 
 def emit(message):
@@ -328,6 +335,19 @@ def strip_fences(text):
     return blob
 
 
+def docs_only_command(text, command):
+    mentioned_probe = False
+    mentioned_docs = False
+    for raw in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        if command not in raw:
+            continue
+        if DOCS_MENTION_RE.search(raw) and not PROBE_MENTION_RE.search(raw):
+            mentioned_docs = True
+            continue
+        mentioned_probe = True
+    return mentioned_docs and not mentioned_probe
+
+
 def commands_from_prose(text):
     blob = strip_fences(text or "")
     next_match = NEXT_PROBE_RE.search(blob)
@@ -338,7 +358,7 @@ def commands_from_prose(text):
         value = span.strip()
         if looks_like_probe(value) and value not in found:
             found.append(value)
-    return found
+    return [command for command in found if not docs_only_command(blob, command)]
 
 
 RESULT_KEYS = {

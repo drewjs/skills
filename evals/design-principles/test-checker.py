@@ -271,6 +271,96 @@ Keep it simple.
     print("ok: checker paragraph form")
 
 
+def test_heading_tradeoff_check_path_bullets():
+    root, fixture = plant(
+        """# Design principles
+
+## Help command
+
+- Tradeoff: Print command usage over a silent `--help`, serving `help-exits-zero`
+- Check: `node src/index.js --help`
+- Path: `src/index.js`
+
+## Start command
+
+- Tradeoff: Keep the start script passing over a broken entry, serving `start-exits-zero`
+- Check: `npm start`
+- Path: `package.json`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("heading plus Tradeoff/Check/Path bullets should pass as one principle each: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        """# Design principles
+
+## Help command
+
+- Tradeoff: Print command usage over a silent `--help`, serving `help-exits-zero`
+- Path: `src/index.js`
+
+## Start command
+
+- Tradeoff: Keep the start script passing over a broken entry, serving `start-exits-zero`
+- Path: `package.json`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("heading bullets with a repo path should still count as one principle: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker heading tradeoff check path bullets")
+
+
+COST_GOALS = """# Goals
+
+## Project
+
+- `start-ok`: `npm start` succeeds. `npm start`
+
+## cli
+
+- `help-ok`: `node src/index.js --help` succeeds and shows usage. `node src/index.js --help`
+"""
+
+
+def test_accepting_and_cost_wording():
+    root, fixture = plant(
+        """# Design principles
+
+- Store usage text, accepting that `--help` is noisier than a silent success, serving `help-ok`. `node src/index.js --help`
+- Keep the start script, at the cost of not proving help, serving `start-ok`. `npm start`
+"""
+    )
+    try:
+        (fixture / "GOALS.md").write_text(COST_GOALS, encoding="utf-8")
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("accepting that / at the cost of should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        """# Design principles
+
+- Prefer a short help message, serving `help-ok`. `node src/index.js --help`
+- Prefer the start script, serving `start-ok`. `npm start`
+"""
+    )
+    try:
+        (fixture / "GOALS.md").write_text(COST_GOALS, encoding="utf-8")
+        status, out = run_check(fixture)
+        if status == 0:
+            fail("principles with no tradeoff or cost should fail the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker accepting and cost wording")
+
+
 def test_plain_bullet_form():
     root, fixture = plant(
         """# Design principles
@@ -321,6 +411,8 @@ def main():
     test_numbered_list()
     test_paragraph_form()
     test_plain_bullet_form()
+    test_heading_tradeoff_check_path_bullets()
+    test_accepting_and_cost_wording()
     print("ok: design-principles checker tests")
     return 0
 

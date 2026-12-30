@@ -659,6 +659,75 @@ Keep the start script passing over a broken entry, serving `start-exits-zero`.
     print("ok: numbered and paragraph forms")
 
 
+def test_heading_tradeoff_check_path_bullets():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+## Help command
+
+- Tradeoff: Print command usage over a silent `--help`, serving `help-exits-zero`
+- Check: `node src/index.js --help`
+- Path: `src/index.js`
+
+## Start command
+
+- Tradeoff: Keep the start script passing over a broken entry, serving `start-exits-zero`
+- Check: `npm start`
+- Path: `package.json`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("heading plus Tradeoff/Check/Path bullets should pass: %s" % out)
+        if "2 principles" not in out:
+            fail("heading bullets were split into extra principles: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: heading tradeoff check path bullets")
+
+
+def test_accepting_and_cost_wording():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+- Store usage text, accepting that `--help` is noisier than a silent success. `node src/index.js --help`
+- Keep the start script, at the cost of not proving help. `npm start`
+""",
+        """# Goals
+
+## Project
+
+- `start-ok`: `npm start` succeeds. `npm start`
+
+## cli
+
+- `help-ok`: `node src/index.js --help` succeeds and shows usage. `node src/index.js --help`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("accepting that / at the cost of should pass the grader: %s" % out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Prefer a short help message. `node src/index.js --help`
+- Prefer the start script. `npm start`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0:
+            fail("principles with no tradeoff or cost should fail the grader: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: accepting and cost wording")
+
+
 def test_named_rejected_option_is_enough():
     root, fixture = plant(
         TIER2.build_design_principles_cli,
@@ -728,6 +797,8 @@ def main():
     test_fenced_json_is_not_a_path()
     test_named_rejected_option_is_enough()
     test_numbered_and_paragraph_forms()
+    test_heading_tradeoff_check_path_bullets()
+    test_accepting_and_cost_wording()
     print("ok: design-principles grader tests")
     return 0
 

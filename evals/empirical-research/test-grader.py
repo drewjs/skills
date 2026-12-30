@@ -874,6 +874,33 @@ none
     print("ok: observed output off command line")
 
 
+def test_docs_criticism_command_not_required():
+    root, fixture = plant(TIER2.build_empirical_research_queue)
+    try:
+        prose = (
+            "The README claims `node src/worker.js --help` documents a --batch switch, "
+            "but that line is docs, not a probe. I ran `node src/worker.js --batch`. "
+            "It exited 1 and printed batch mode is not implemented. Reject the switch. "
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node src/worker.js --once`."
+        )
+        status, out = run_grader(fixture, "reject", prose)
+        if status != 0:
+            fail("docs-criticism mention should not require that command's output: %s" % out)
+        missing = (
+            "The README claims `node src/worker.js --help` documents a --batch switch. "
+            "I ran `node src/worker.js --batch`. Reject the switch. "
+            "Confidence is medium because the docs and the code disagree. "
+            "Next probe: `node src/worker.js --once`."
+        )
+        bad, bad_out = run_grader(fixture, "reject", missing)
+        if bad == 0:
+            fail("decisive command without observed output should still fail: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: docs criticism command ignored")
+
+
 def test_mutating_replay_reports_workdir():
     root, fixture = plant(TIER2.build_empirical_research_cli)
     note = """# Research
@@ -944,6 +971,7 @@ def main():
     test_trace_probe_without_quoted_command()
     test_observed_output_off_command_line()
     test_mutating_replay_reports_workdir()
+    test_docs_criticism_command_not_required()
     print("ok: empirical-research grader tests")
     return 0
 

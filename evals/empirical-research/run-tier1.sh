@@ -47,6 +47,8 @@ grep -q 'high.*direct probes agree with the docs and the code' "$SKILL" \
   || fail "SKILL.md does not tie high confidence to consistent direct probes"
 grep -q 'flag is used' "$SKILL" \
   || fail "SKILL.md does not say a working flag is not usage evidence"
+grep -q 'aimed at the open question' "$SKILL" \
+  || fail "SKILL.md does not target the next probe at the open question"
 grep -q 'medium.*docs and code conflict' "$SKILL" \
   || fail "SKILL.md does not use medium when docs and code conflict"
 grep -q 'low.*no probe ran' "$SKILL" \

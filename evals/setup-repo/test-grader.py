@@ -62,6 +62,15 @@ def main():
     )
     if status != 0:
         fail("healthy skip should pass: %s" % out)
+    status, out = run_grader(
+        "stub",
+        "AGENTS.md is a stub with no useful instructions. CI, lint, and local skills are already in place.",
+    )
+    if status != 0:
+        fail("thin AGENTS.md stub finding should pass: %s" % out)
+    status, out = run_grader("stub", "Setup is already complete. Nothing is missing.")
+    if status == 0:
+        fail("thin AGENTS.md accepted as healthy should fail: %s" % out)
     print("ok: setup-repo grader tests")
     return 0
 

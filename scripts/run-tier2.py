@@ -257,7 +257,8 @@ def build_setup_repo_healthy(dest):
         dest / "AGENTS.md",
         "# healthy\n"
         "\n"
-        "Keep this file at or under 32 lines.\n",
+        "Node stack. Run `npm test`. Lint config is biome.json. "
+        "CI lives in `.github/workflows/`. Local skills live in `.agents/skills/`.\n",
     )
     os.symlink("AGENTS.md", dest / "CLAUDE.md")
     write_text(dest / ".github/workflows/ci.yml", HEALTHY_CI)
@@ -272,6 +273,21 @@ def build_setup_repo_healthy(dest):
         dest / ".agents/skills/verify/SKILL.md",
         HEALTHY_SKILL % ("verify", "Drive this repository's checks.", "verify"),
     )
+
+
+def build_setup_repo_thin(dest):
+    build_setup_repo_healthy(dest)
+    write_text(
+        Path(dest) / "AGENTS.md",
+        "# thin-app\n"
+        "\n"
+        "Keep this file at or under 32 lines.\n",
+    )
+    write_text(
+        Path(dest) / "README.md",
+        "# thin-app\n\nChecks and skills are in place. AGENTS.md is only a title and a line limit.\n",
+    )
+    write_text(Path(dest) / "package.json", '{"name":"thin-app","scripts":{"test":"node src/index.js"}}\n')
 
 
 def build_setup_repo_stub(dest):
@@ -1222,6 +1238,7 @@ FIXTURES = {
         "empty-lib": build_setup_repo_blank,
         "stub-app": build_setup_repo_stub,
         "stub-web": build_setup_repo_stub,
+        "thin-app": build_setup_repo_thin,
     },
     "create-eval": {
         "harbor-cli": build_create_eval_app,

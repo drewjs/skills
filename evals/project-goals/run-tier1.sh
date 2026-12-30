@@ -108,6 +108,13 @@ grep -q 'Refuse a vague goal' "$SKILL" || fail "SKILL.md does not refuse vague g
 grep -q 'priority order' "$SKILL" || fail "SKILL.md does not ask for priority order"
 grep -q 'verification bar' "$SKILL" || fail "SKILL.md does not ask for a verification bar"
 grep -q 'not met' "$SKILL" || fail "SKILL.md does not mark unmet goals"
+grep -q 'check is missing' "$SKILL" || fail "SKILL.md does not say when the check is missing"
+grep -q 'must fail while the goal is unmet' "$SKILL" \
+  || fail "SKILL.md does not require a failing check for an unmet goal"
+grep -q 'Cite only commands and features the repo already supports' "$SKILL" \
+  || fail "SKILL.md does not forbid invented commands"
+grep -q 'Take goals from that evidence' "$SKILL" \
+  || fail "SKILL.md does not take goals from repo evidence"
 grep -q 'stub, heading, or file exists' "$SKILL" \
   || fail "SKILL.md does not refuse stub-only goals"
 grep -q 'at or under 32 lines' "$SKILL" && fail "SKILL.md still has a GOALS.md line cap"

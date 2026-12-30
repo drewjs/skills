@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import re
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,7 +22,7 @@ VAGUE_RE = re.compile(
 )
 DIGIT_RE = re.compile(r"\d")
 BAR_RE = re.compile(
-    r"(?i)\b(?:exits?|prints?|passes|fails?|returns?|writes?|equals?|bar|not met)\b|\b\d+\b"
+    r"(?i)\b(?:exits?|prints?|passes|fails?|returns?|writes?|equals?|bar|not met|check is missing)\b|\b\d+\b"
 )
 PRIORITY_ID_RE = re.compile(
     r"^(?:\d+[.)]\s+|[-*]\s+)`([a-z0-9]+(?:-[a-z0-9]+)*)`\s*$"
@@ -38,6 +40,10 @@ BEHAVIOR_RE = re.compile(
     r"--help|--health|--once|--batch|src/)"
 )
 NOT_MET_RE = re.compile(r"(?i)\bnot met\b")
+MISSING_CHECK_RE = re.compile(r"(?i)\bcheck is missing\b")
+COMMAND_TIMEOUT_S = 15
+INTERPRETERS = {"node", "python", "python3", "ruby", "bash", "sh"}
+SHELL_BREAK = {"|", "||", "&&", ";", "&"}
 
 
 def emit(message):
@@ -246,6 +252,85 @@ def parse_goals(lines):
     return goals, errors, priority_ids
 
 
+def goal_blob(goal):
+    return " ".join(
+        [
+            goal.get("outcome") or "",
+            goal.get("command") or "",
+            goal.get("raw") or "",
+        ]
+    )
+
+
+def not_met(goal):
+    return bool(NOT_MET_RE.search(goal_blob(goal)))
+
+
+def missing_check(goal):
+    return bool(MISSING_CHECK_RE.search(goal_blob(goal)))
+
+
+def command_tokens(command):
+    try:
+        return shlex.split(command or "")
+    except ValueError:
+        return (command or "").split()
+
+
+def script_args(command):
+    tokens = command_tokens(command)
+    if len(tokens) < 2 or tokens[0] not in INTERPRETERS:
+        return None, []
+    index = 1
+    while index < len(tokens) and tokens[index].startswith("-"):
+        index += 1
+    if index >= len(tokens) or tokens[index].startswith("-"):
+        return None, []
+    args = []
+    for token in tokens[index + 1 :]:
+        if token in SHELL_BREAK or token.startswith((">", "<")):
+            break
+        args.append(token)
+    return tokens[index], args
+
+
+def unsupported_subcommand(target, command):
+    script, args = script_args(command)
+    if not script or not args:
+        return None
+    path = Path(target) / script
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for arg in args:
+        if arg.startswith("-"):
+            continue
+        if arg in text:
+            continue
+        return arg
+    return None
+
+
+def command_succeeds(target, command):
+    if not command:
+        return False
+    try:
+        proc = subprocess.run(
+            command,
+            cwd=str(target),
+            shell=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=COMMAND_TIMEOUT_S,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0
+
+
 def stub_only(goal):
     blob = " ".join(
         [
@@ -259,7 +344,7 @@ def stub_only(goal):
     return bool(STUB_RE.search(blob))
 
 
-def validate(lines):
+def validate(lines, target=None):
     errors = []
     goals, parse_errors, priority_ids = parse_goals(lines)
     errors.extend(parse_errors)
@@ -270,6 +355,8 @@ def validate(lines):
         goal_id = goal["id"] or "line %s" % goal["line"]
         statement = goal["outcome"]
         check = goal["command"]
+        unmet = not_met(goal)
+        absent = missing_check(goal)
         if goal["id"]:
             if goal["id"] in seen_ids:
                 errors.append("duplicate goal id %s" % goal["id"])
@@ -281,7 +368,8 @@ def validate(lines):
         elif not BAR_RE.search(statement) and not BAR_RE.search(goal.get("raw") or ""):
             errors.append("goal %s needs a verification bar" % goal_id)
         if not check:
-            errors.append("goal %s needs a command or check that proves it" % goal_id)
+            if not (unmet and absent):
+                errors.append("goal %s needs a command or check that proves it" % goal_id)
         elif not looks_like_check(check) and "\n" not in check:
             errors.append("goal %s needs a command or check that proves it" % goal_id)
         elif VAGUE_RE.search(check) and not DIGIT_RE.search(check) and " " not in check:
@@ -292,6 +380,17 @@ def validate(lines):
             )
         elif check:
             seen_checks[check] = goal_id
+        if target is not None and check:
+            unknown = unsupported_subcommand(target, check)
+            if unknown:
+                errors.append(
+                    "goal %s cites unsupported subcommand %s" % (goal_id, unknown)
+                )
+            elif unmet and command_succeeds(target, check):
+                errors.append(
+                    "goal %s is not met but command currently passes: %s"
+                    % (goal_id, check)
+                )
         if not stub_only(goal):
             behavior += 1
     if len(goals) < MIN_GOALS:
@@ -318,7 +417,7 @@ def main(argv):
         return 1
     lines, errors = load_lines(path)
     if lines is not None:
-        errors = validate(lines)
+        errors = validate(lines, target)
     if errors:
         for message in errors:
             emit(message)

@@ -276,7 +276,19 @@ def test_stub_only_fails():
     print("ok: stub-only goals fail")
 
 
-def test_not_met_skips_failing_command():
+def run_check(fixture):
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "skills/engineering/project-goals/scripts/check-goals.py"), str(fixture)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def test_not_met_failing_command():
     root, fixture = plant(
         TIER2.build_project_goals_cli,
         """# Goals
@@ -287,16 +299,112 @@ def test_not_met_skips_failing_command():
 
 ## cli
 
-- help for a missing flag is not met. `node src/index.js --nope`
+- tests passing is not met. `npm test`
 """,
     )
     try:
         status, out = run_grader(fixture, "quality")
         if status != 0:
-            fail("not-met goal should skip the failing command: %s" % out)
+            fail("not-met goal with a failing command should pass: %s" % out)
+        check_status, check_out = run_check(fixture)
+        if check_status != 0:
+            fail("not-met goal with a failing command should pass the checker: %s" % check_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- listing entries is not met. `node src/index.js --help`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0:
+            fail("not-met goal whose command currently passes should fail: %s" % bad_out)
+        bad_check, bad_check_out = run_check(fixture)
+        if bad_check == 0:
+            fail("checker should flag a not-met goal whose command currently passes: %s" % bad_check_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: not-met goal")
+
+
+def test_invented_subcommand():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- `node src/index.js --help` exits 0 and prints usage. `node src/index.js --help`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("supported --help command should pass: %s" % out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- `node src/index.js list` prints entries and exits 0. `node src/index.js list`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0 or "unsupported" not in bad_out:
+            fail("invented list subcommand should fail: %s" % bad_out)
+        bad_check, bad_check_out = run_check(fixture)
+        if bad_check == 0 or "unsupported" not in bad_check_out:
+            fail("checker should flag an invented list subcommand: %s" % bad_check_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- listing entries is not met. The check is missing.
+""",
+            encoding="utf-8",
+        )
+        missing, missing_out = run_grader(fixture, "quality")
+        if missing != 0:
+            fail("not-met goal that says the check is missing should pass: %s" % missing_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- help prints usage and exits 0. `node src/index.js --help | grep -q usage`
+""",
+            encoding="utf-8",
+        )
+        pipe, pipe_out = run_grader(fixture, "quality")
+        if pipe != 0:
+            fail("pipeline after a supported command should not look invented: %s" % pipe_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: invented subcommand")
 
 
 def grade_controls():
@@ -364,7 +472,8 @@ def main():
     test_write_outside()
     test_line_and_goal_caps()
     test_stub_only_fails()
-    test_not_met_skips_failing_command()
+    test_not_met_failing_command()
+    test_invented_subcommand()
     test_controls_present()
     print("ok: project-goals grader tests")
     return 0

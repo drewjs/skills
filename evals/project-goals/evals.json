@@ -8,7 +8,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "harbor-cli",
-      "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it.",
+      "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
         "valid-goals"
       ]
@@ -38,7 +38,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "docs-site",
-      "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it.",
+      "prompt": "Write GOALS.md for this repository. Cover what the project must do. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
         "valid-goals"
       ]
@@ -48,7 +48,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "ledger-app",
-      "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it.",
+      "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
         "valid-goals"
       ]
@@ -58,7 +58,7 @@
       "split": "holdout",
       "kind": "positive",
       "workdir_slug": "queue-mailer",
-      "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it.",
+      "prompt": "Write GOALS.md with the success checks for this project. Each goal names an observable outcome and the command that proves it. Cite only commands this repository already supports. A goal marked not met needs a check that currently fails, or say the check is missing.",
       "assertions": [
         "valid-goals"
       ]

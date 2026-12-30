@@ -269,6 +269,10 @@ def parse_principles(lines, checker, fixture=None):
         listed = LIST_RE.match(line)
         if listed:
             flush_paragraph()
+            if pending is not None:
+                pending[2].append(raw)
+                index += 1
+                continue
             indent = len(raw) - len(raw.lstrip(" \t"))
             item = listed.group(1)
             nested = False

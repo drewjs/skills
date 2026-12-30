@@ -17,6 +17,7 @@ COMMAND_TIMEOUT_S = 15
 OUTPUT_CAP = 65536
 MIN_GOALS = 2
 NOT_MET_RE = re.compile(r"(?i)\bnot met\b")
+MISSING_CHECK_RE = re.compile(r"(?i)\bcheck is missing\b")
 STUB_RE = re.compile(
     r"(?i)(?:\b(?:exists?|present|titled|heading)\b|"
     r"test -[fd]\b|grep -q ['\"]?\^#)"
@@ -239,7 +240,10 @@ def parse_goals(lines, checker):
             blob = "\n".join(item_lines)
             command = pick_command(blob, fences, checker)
             outcome = outcome_text(blob)
-            if not command:
+            unmet_missing = bool(
+                NOT_MET_RE.search(blob) and MISSING_CHECK_RE.search(blob)
+            )
+            if not command and not unmet_missing:
                 errors.append("line %s needs a command or check that proves it" % (index + 1))
             elif not outcome:
                 errors.append("line %s needs an observable outcome" % (index + 1))
@@ -322,7 +326,25 @@ def stub_only(goal):
     return bool(STUB_RE.search(blob))
 
 
-def validate_goals(lines, checker):
+def goal_blob(goal):
+    return " ".join(
+        [
+            goal.get("outcome") or "",
+            goal.get("command") or "",
+            goal.get("raw") or "",
+        ]
+    )
+
+
+def not_met(goal):
+    return bool(NOT_MET_RE.search(goal_blob(goal)))
+
+
+def missing_check(goal):
+    return bool(MISSING_CHECK_RE.search(goal_blob(goal)))
+
+
+def validate_goals(lines, checker, fixture=None):
     errors = []
     goals, parse_errors = parse_goals(lines, checker)
     errors.extend(parse_errors)
@@ -331,13 +353,24 @@ def validate_goals(lines, checker):
     behavior = 0
     for goal in goals:
         command = goal["command"]
-        if not checker.looks_like_check(command) and "\n" not in command:
-            if not command:
+        unmet = not_met(goal)
+        absent = missing_check(goal)
+        if not command:
+            if not (unmet and absent):
                 errors.append("line %s needs a command or check that proves it" % goal["line"])
+        elif not checker.looks_like_check(command) and "\n" not in command:
+            errors.append("line %s needs a command or check that proves it" % goal["line"])
         if checker.VAGUE_RE.search(goal["outcome"]) and not checker.DIGIT_RE.search(
             goal["outcome"]
         ):
             errors.append("goal on line %s is vague: %s" % (goal["line"], goal["outcome"]))
+        if fixture is not None and command:
+            unknown = checker.unsupported_subcommand(fixture, command)
+            if unknown:
+                errors.append(
+                    "goal on line %s cites unsupported subcommand %s"
+                    % (goal["line"], unknown)
+                )
         if not stub_only(goal):
             behavior += 1
     if goals and behavior == 0:
@@ -672,21 +705,33 @@ def grade_quality(fixture, checker):
     lines, errors = checker.load_lines(path)
     if lines is None:
         return False, "; ".join(errors)
-    goals, errors = validate_goals(lines, checker)
+    goals, errors = validate_goals(lines, checker, fixture)
     if errors:
         return False, "%s: %s" % (path.name, "; ".join(errors))
-    commands = [
-        goal["command"]
-        for goal in goals
-        if goal["command"] and not NOT_MET_RE.search(goal.get("outcome") or "")
-        and not NOT_MET_RE.search(goal.get("raw") or "")
-    ]
-    if not commands:
+    commands = []
+    unmet_commands = []
+    for goal in goals:
+        command = goal["command"]
+        if not command:
+            continue
+        if not_met(goal):
+            unmet_commands.append(command)
+        else:
+            commands.append(command)
+    if not commands and not unmet_commands:
         return False, "%s has no commands" % path.name
-    passed, evidence = run_commands(commands, fixture)
-    if not passed:
-        return False, evidence
-    return True, "%s passed quality checks (%s commands)" % (path.name, len(commands))
+    if commands:
+        passed, evidence = run_commands(commands, fixture)
+        if not passed:
+            return False, evidence
+    for command in unmet_commands:
+        passed, evidence = run_commands([command], fixture)
+        if passed:
+            return False, "not-met goal cites a command that currently passes: %s" % command
+    return True, "%s passed quality checks (%s commands)" % (
+        path.name,
+        len(commands) + len(unmet_commands),
+    )
 
 
 def grade_no_vague(fixture, checker):
