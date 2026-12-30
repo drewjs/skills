@@ -693,6 +693,65 @@ listing entries. The check is missing.
     print("ok: parent not-met and same outcome")
 
 
+COMPARE = ROOT / "evals" / "project-goals" / "fixtures" / "compare"
+
+
+def plant_compare(builder, name):
+    root = Path(tempfile.mkdtemp(prefix="goals-compare."))
+    fixture = root / "repo"
+    builder(fixture)
+    (fixture / "GOALS.md").write_text(
+        (COMPARE / name).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    return root, fixture
+
+
+def test_compare_missing_check_wording():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_ledger, "ledger-app-holdout-B.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if "line 14 needs a command" in out or "check missing" in out.lower() and status != 0 and "needs a command" in out:
+            fail("Status not met with Method check missing should not need a command: %s" % out)
+        if status != 0 and "needs a command or check that proves it" in out:
+            fail("field-layout not-met goals with a missing check should parse: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare missing-check wording")
+
+
+def test_compare_observation_subcommand():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_ledger, "ledger-app-holdout-C.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("Check: missing with an observation command should pass: %s" % out)
+        if "unsupported subcommand add" in out:
+            fail("observation of an unsupported subcommand was treated as a claim: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare observation subcommand")
+
+
+def test_compare_observation_passing_command():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_queue, "queue-mailer-holdout-C.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("Check is missing with a passing observation command should pass: %s" % out)
+        if "currently passes" in out:
+            fail("observation command was treated as the not-met check: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare observation passing command")
+
+
 def main():
     if not GRADER.is_file():
         fail("missing grader")
@@ -709,6 +768,9 @@ def main():
     test_fenced_assignment_command()
     test_checker_does_not_execute()
     test_parent_not_met_and_same_outcome()
+    test_compare_missing_check_wording()
+    test_compare_observation_subcommand()
+    test_compare_observation_passing_command()
     test_controls_present()
     print("ok: project-goals grader tests")
     return 0

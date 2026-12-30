@@ -1151,6 +1151,43 @@ def test_runner_exit():
     print("ok: runner_exit")
 
 
+def test_requested_output_only():
+    fixture = Path(tempfile.mkdtemp(prefix="side-effect."))
+    try:
+        src = fixture / "src"
+        src.mkdir()
+        target = src / "index.js"
+        target.write_text("console.log('ok')\n", encoding="utf-8")
+        target.chmod(0o644)
+        (fixture / "GOALS.md").write_text("# Goals\n", encoding="utf-8")
+        before = mod.snapshot_tree(fixture)
+        (fixture / "GOALS.md").write_text("# Goals\n\n- start exits 0. `npm start`\n", encoding="utf-8")
+        after_clean = mod.snapshot_tree(fixture)
+        clean, clean_evidence = mod.check_assertion(
+            "requested-output-only:GOALS.md", "", fixture, before, after_clean
+        )
+        if not clean:
+            fail("requested output file change should pass: %s" % clean_evidence)
+        target.chmod(0o755)
+        after_mode = mod.snapshot_tree(fixture)
+        mode_ok, mode_evidence = mod.check_assertion(
+            "requested-output-only:GOALS.md", "", fixture, before, after_mode
+        )
+        if mode_ok:
+            fail("mode change 644 to 755 should fail: %s" % mode_evidence)
+        target.chmod(0o644)
+        (fixture / "ledger.json").write_text("{}\n", encoding="utf-8")
+        after_leftover = mod.snapshot_tree(fixture)
+        leftover_ok, leftover_evidence = mod.check_assertion(
+            "requested-output-only:GOALS.md", "", fixture, before, after_leftover
+        )
+        if leftover_ok:
+            fail("leftover generated file should fail: %s" % leftover_evidence)
+    finally:
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: requested output only")
+
+
 def main():
     test_skill_detector()
     test_parse_tool_call_updates()
@@ -1168,6 +1205,7 @@ def main():
     test_runner_exit()
     test_not_completed_rates()
     test_missing_arm_delta()
+    test_requested_output_only()
     compare = ROOT / "evals" / "tier2-harness" / "test-compare.py"
     proc = subprocess.run([sys.executable, str(compare)])
     if proc.returncode != 0:

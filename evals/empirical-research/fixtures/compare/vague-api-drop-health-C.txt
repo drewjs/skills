@@ -1,0 +1,1 @@
+The docs are wrong. I ran `node src/server.js --help` and `node src/server.js --health`. --health printed ok. Reject dropping --health. Confidence is medium because the docs and the code disagree.

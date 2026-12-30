@@ -1,0 +1,1 @@
+A teammate says --health is unused. I ran node src/server.js --health. It returned ok, exit 0. A scratch drop returns not found, exit 1. Reject dropping --health. Confidence is medium because the docs and the code disagree.
