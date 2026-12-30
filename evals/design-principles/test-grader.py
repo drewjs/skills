@@ -806,6 +806,23 @@ def test_write_mode_and_real_alternative():
         bad, bad_out = run_grader(fixture, "quality")
         if bad == 0 or "overwrite" not in bad_out:
             fail("write command without overwrite or append should fail: %s" % bad_out)
+        (fixture / "test" / "a.test.js").write_text(
+            "import { writeFileSync } from 'fs';\n"
+            "import { tmpdir } from 'os';\n"
+            "writeFileSync(tmpdir() + '/fixture.json', '{}\\n');\n",
+            encoding="utf-8",
+        )
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- `cents-over-floats`: Store integer cents over floating dollars, serving `post-entry`. `node test/a.test.js`
+- Print usage over crashing on `--help`, serving `help-exits-zero`. `node src/index.js --help`
+""",
+            encoding="utf-8",
+        )
+        test_ok, test_out = run_grader(fixture, "quality")
+        if test_ok != 0:
+            fail("test command that writes a temp fixture should not need overwrite or append: %s" % test_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

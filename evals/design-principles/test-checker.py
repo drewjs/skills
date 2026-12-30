@@ -473,6 +473,40 @@ def test_write_mode_alternative_and_path():
         path_only, path_out = run_check(fixture)
         if path_only == 0 or "path principle" not in path_out:
             fail("path-only principle should fail the checker: %s" % path_out)
+        (fixture / "test" / "a.test.js").write_text(
+            "import { writeFileSync } from 'fs';\n"
+            "import { tmpdir } from 'os';\n"
+            "writeFileSync(tmpdir() + '/fixture.json', '{}\\n');\n",
+            encoding="utf-8",
+        )
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- `cents-over-floats`: Store integer cents over floating dollars, serving `start-exits-zero`. `node test/a.test.js`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+            encoding="utf-8",
+        )
+        test_ok, test_out = run_check(fixture)
+        if test_ok != 0:
+            fail("test command that writes a temp fixture should not need overwrite or append: %s" % test_out)
+        (fixture / "src" / "scratch.js").write_text(
+            "import { writeFileSync } from 'fs';\n"
+            "import { tmpdir } from 'os';\n"
+            "writeFileSync(tmpdir() + '/scratch.json', '{}\\n');\n",
+            encoding="utf-8",
+        )
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Store integer cents over floating dollars, serving `start-exits-zero`. `node src/scratch.js`
+- Keep the start script passing over a broken entry, serving `start-exits-zero`. `npm start`
+""",
+            encoding="utf-8",
+        )
+        temp_ok, temp_out = run_check(fixture)
+        if temp_ok != 0:
+            fail("command that writes only a temp file should not need overwrite or append: %s" % temp_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: checker write mode alternative and path")

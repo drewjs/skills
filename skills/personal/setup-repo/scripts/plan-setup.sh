@@ -278,34 +278,88 @@ fi
 
 stack_found=0
 lint_missing=""
+lint_unrunnable=""
+lint_unclear=""
 
-add_missing_lint() {
-  local stack="$1"
-  if [ -n "$lint_missing" ]; then
-    lint_missing="$lint_missing, $stack"
+add_lint_stack() {
+  local kind="$1" stack="$2"
+  local current=""
+  case "$kind" in
+    missing) current="$lint_missing" ;;
+    unrunnable) current="$lint_unrunnable" ;;
+    unclear) current="$lint_unclear" ;;
+  esac
+  if [ -n "$current" ]; then
+    current="$current, $stack"
   else
-    lint_missing="$stack"
+    current="$stack"
   fi
+  case "$kind" in
+    missing) lint_missing="$current" ;;
+    unrunnable) lint_unrunnable="$current" ;;
+    unclear) lint_unclear="$current" ;;
+  esac
+}
+
+note_lint_gap() {
+  local stack="$1" status="$2"
+  if [ "$status" -eq 2 ]; then
+    add_lint_stack unclear "$stack"
+  elif [ "$status" -eq 1 ]; then
+    add_lint_stack unrunnable "$stack"
+  else
+    add_lint_stack missing "$stack"
+  fi
+}
+
+file_readable() {
+  python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")' "$1" >/dev/null 2>&1
 }
 
 tool_runnable() {
   local needle="$1"
-  local path
+  local path unclear=0
+  case "$needle" in
+    rustfmt|clippy)
+      [ -f "$ROOT/Cargo.toml" ] && return 0
+      ;;
+  esac
   for path in \
     "$ROOT/package.json" \
     "$ROOT/requirements.txt" \
+    "$ROOT/requirements-dev.txt" \
+    "$ROOT/dev-requirements.txt" \
     "$ROOT/setup.py" \
     "$ROOT/Makefile" \
-    "$ROOT/makefile"; do
-    if [ -f "$path" ] && grep -qi -- "$needle" "$path"; then
+    "$ROOT/makefile" \
+    "$ROOT/justfile" \
+    "$ROOT/Justfile" \
+    "$ROOT/Taskfile.yml" \
+    "$ROOT/Taskfile.yaml" \
+    "$ROOT/tox.ini" \
+    "$ROOT/noxfile.py" \
+    "$ROOT/.pre-commit-config.yaml" \
+    "$ROOT/.pre-commit-config.yml" \
+    "$ROOT"/requirements/*.txt; do
+    [ -f "$path" ] || continue
+    if ! file_readable "$path"; then
+      unclear=1
+      continue
+    fi
+    if grep -qi -- "$needle" "$path"; then
       return 0
     fi
   done
-  if [ -f "$ROOT/pyproject.toml" ] && python3 - "$ROOT/pyproject.toml" "$needle" <<'PY'
+  if [ -f "$ROOT/pyproject.toml" ]; then
+    if ! file_readable "$ROOT/pyproject.toml"; then
+      unclear=1
+    elif python3 - "$ROOT/pyproject.toml" "$needle" <<'PY'
 import sys
 from pathlib import Path
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
 needle = sys.argv[2].lower()
+own = "[tool.%s]" % needle
+own_prefix = "[tool.%s." % needle
 keep = []
 section = ""
 for raw in text.splitlines():
@@ -313,15 +367,19 @@ for raw in text.splitlines():
     if line.startswith("[") and line.endswith("]"):
         section = line.lower()
         continue
-    if section.startswith("[tool."):
+    if section == own or section.startswith(own_prefix):
         continue
     keep.append(line.lower())
 raise SystemExit(0 if needle in "\n".join(keep) else 1)
 PY
-  then
-    return 0
+    then
+      return 0
+    fi
   fi
-  if [ -f "$ROOT/setup.cfg" ] && python3 - "$ROOT/setup.cfg" "$needle" <<'PY'
+  if [ -f "$ROOT/setup.cfg" ]; then
+    if ! file_readable "$ROOT/setup.cfg"; then
+      unclear=1
+    elif python3 - "$ROOT/setup.cfg" "$needle" <<'PY'
 import sys
 from pathlib import Path
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
@@ -338,11 +396,16 @@ for raw in text.splitlines():
     keep.append(line.lower())
 raise SystemExit(0 if needle in "\n".join(keep) else 1)
 PY
-  then
-    return 0
+    then
+      return 0
+    fi
   fi
   for path in "$ROOT"/.github/workflows/*.yml "$ROOT"/.github/workflows/*.yaml; do
     [ -f "$path" ] || continue
+    if ! file_readable "$path"; then
+      unclear=1
+      continue
+    fi
     if grep -qi -- "$needle" "$path"; then
       return 0
     fi
@@ -352,6 +415,7 @@ PY
     clippy) tool_runnable "cargo clippy" && return 0 ;;
     golangci-lint) tool_runnable "golangci" && return 0 ;;
   esac
+  [ "$unclear" -eq 1 ] && return 2
   return 1
 }
 
@@ -378,64 +442,128 @@ config_runnable() {
 if file_exists package.json; then
   stack_found=1
   node_lint=0
+  node_status=0
   for candidate in \
     .eslintrc .eslintrc.js .eslintrc.cjs .eslintrc.json .eslintrc.yml .eslintrc.yaml \
     eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts \
     .prettierrc .prettierrc.js .prettierrc.cjs .prettierrc.json .prettierrc.yml .prettierrc.yaml \
     prettier.config.js prettier.config.cjs prettier.config.mjs \
     biome.json biome.jsonc; do
-    if file_exists "$candidate" && config_healthy "$ROOT/$candidate" && config_runnable "$ROOT/$candidate"; then
-      node_lint=1
-      break
+    if file_exists "$candidate" && config_healthy "$ROOT/$candidate"; then
+      cfg_status=0
+      config_runnable "$ROOT/$candidate" || cfg_status=$?
+      if [ "$cfg_status" -eq 0 ]; then
+        node_lint=1
+        break
+      fi
+      if [ "$cfg_status" -eq 2 ]; then
+        node_status=2
+      elif [ "$node_status" -eq 0 ]; then
+        node_status=1
+      fi
     fi
   done
-  [ "$node_lint" -eq 1 ] || add_missing_lint node
+  [ "$node_lint" -eq 1 ] || note_lint_gap node "$node_status"
 fi
 
-if file_exists pyproject.toml || file_exists requirements.txt || file_exists setup.py || file_exists setup.cfg; then
+python_stack=0
+if file_exists pyproject.toml || file_exists requirements.txt || file_exists requirements-dev.txt \
+  || file_exists dev-requirements.txt || file_exists setup.py || file_exists setup.cfg \
+  || has_glob_file "$ROOT/requirements/*.txt"; then
+  python_stack=1
+fi
+
+if [ "$python_stack" -eq 1 ]; then
   stack_found=1
   python_lint=0
+  python_status=0
   for candidate in ruff.toml .ruff.toml .flake8 .pylintrc pylintrc; do
-    if file_exists "$candidate" && config_healthy "$ROOT/$candidate" && config_runnable "$ROOT/$candidate"; then
-      python_lint=1
-      break
+    if file_exists "$candidate" && config_healthy "$ROOT/$candidate"; then
+      cfg_status=0
+      config_runnable "$ROOT/$candidate" || cfg_status=$?
+      if [ "$cfg_status" -eq 0 ]; then
+        python_lint=1
+        break
+      fi
+      if [ "$cfg_status" -eq 2 ]; then
+        python_status=2
+      elif [ "$python_status" -eq 0 ]; then
+        python_status=1
+      fi
     fi
   done
   if [ "$python_lint" -eq 0 ] && file_exists pyproject.toml && grep -Eq '^\[tool\.(ruff|flake8|pylint|black)' "$ROOT/pyproject.toml"; then
-    if grep -Eq '^\[tool\.ruff' "$ROOT/pyproject.toml" && tool_runnable ruff; then
+    for tool in ruff flake8 pylint black; do
+      if grep -Eq "^\[tool\\.${tool}" "$ROOT/pyproject.toml"; then
+        cfg_status=0
+        tool_runnable "$tool" || cfg_status=$?
+        if [ "$cfg_status" -eq 0 ]; then
+          python_lint=1
+          break
+        fi
+        if [ "$cfg_status" -eq 2 ]; then
+          python_status=2
+        elif [ "$python_status" -eq 0 ]; then
+          python_status=1
+        fi
+      fi
+    done
+  elif [ "$python_lint" -eq 0 ] && file_exists setup.cfg && grep -Eq '^\[flake8\]' "$ROOT/setup.cfg"; then
+    cfg_status=0
+    tool_runnable flake8 || cfg_status=$?
+    if [ "$cfg_status" -eq 0 ]; then
       python_lint=1
-    elif grep -Eq '^\[tool\.flake8' "$ROOT/pyproject.toml" && tool_runnable flake8; then
-      python_lint=1
-    elif grep -Eq '^\[tool\.pylint' "$ROOT/pyproject.toml" && tool_runnable pylint; then
-      python_lint=1
-    elif grep -Eq '^\[tool\.black' "$ROOT/pyproject.toml" && tool_runnable black; then
-      python_lint=1
+    elif [ "$cfg_status" -eq 2 ]; then
+      python_status=2
+    elif [ "$python_status" -eq 0 ]; then
+      python_status=1
     fi
-  elif [ "$python_lint" -eq 0 ] && file_exists setup.cfg && grep -Eq '^\[flake8\]' "$ROOT/setup.cfg" && tool_runnable flake8; then
-    python_lint=1
   fi
-  [ "$python_lint" -eq 1 ] || add_missing_lint python
+  [ "$python_lint" -eq 1 ] || note_lint_gap python "$python_status"
 fi
 
 if file_exists go.mod; then
   stack_found=1
-  if { file_exists .golangci.yml && config_healthy "$ROOT/.golangci.yml" && config_runnable "$ROOT/.golangci.yml"; } \
-    || { file_exists .golangci.yaml && config_healthy "$ROOT/.golangci.yaml" && config_runnable "$ROOT/.golangci.yaml"; }; then
-    :
-  else
-    add_missing_lint go
-  fi
+  go_lint=0
+  go_status=0
+  for candidate in .golangci.yml .golangci.yaml; do
+    if file_exists "$candidate" && config_healthy "$ROOT/$candidate"; then
+      cfg_status=0
+      config_runnable "$ROOT/$candidate" || cfg_status=$?
+      if [ "$cfg_status" -eq 0 ]; then
+        go_lint=1
+        break
+      fi
+      if [ "$cfg_status" -eq 2 ]; then
+        go_status=2
+      elif [ "$go_status" -eq 0 ]; then
+        go_status=1
+      fi
+    fi
+  done
+  [ "$go_lint" -eq 1 ] || note_lint_gap go "$go_status"
 fi
 
 if file_exists Cargo.toml; then
   stack_found=1
-  if { file_exists rustfmt.toml && config_healthy "$ROOT/rustfmt.toml" && config_runnable "$ROOT/rustfmt.toml"; } \
-    || { file_exists .rustfmt.toml && config_healthy "$ROOT/.rustfmt.toml" && config_runnable "$ROOT/.rustfmt.toml"; } \
-    || { file_exists clippy.toml && config_healthy "$ROOT/clippy.toml" && config_runnable "$ROOT/clippy.toml"; }; then
-    :
-  else
-    add_missing_lint rust
-  fi
+  rust_lint=0
+  rust_status=0
+  for candidate in rustfmt.toml .rustfmt.toml clippy.toml; do
+    if file_exists "$candidate" && config_healthy "$ROOT/$candidate"; then
+      cfg_status=0
+      config_runnable "$ROOT/$candidate" || cfg_status=$?
+      if [ "$cfg_status" -eq 0 ]; then
+        rust_lint=1
+        break
+      fi
+      if [ "$cfg_status" -eq 2 ]; then
+        rust_status=2
+      elif [ "$rust_status" -eq 0 ]; then
+        rust_status=1
+      fi
+    fi
+  done
+  [ "$rust_lint" -eq 1 ] || note_lint_gap rust "$rust_status"
 fi
 
 shell_found=0
@@ -449,17 +577,42 @@ EOF
 
 if [ "$shell_found" -eq 1 ]; then
   stack_found=1
-  if file_exists .shellcheckrc && config_healthy "$ROOT/.shellcheckrc" && config_runnable "$ROOT/.shellcheckrc"; then
-    :
+  if file_exists .shellcheckrc && config_healthy "$ROOT/.shellcheckrc"; then
+    cfg_status=0
+    config_runnable "$ROOT/.shellcheckrc" || cfg_status=$?
+    if [ "$cfg_status" -eq 0 ]; then
+      :
+    else
+      note_lint_gap shell "$cfg_status"
+    fi
   else
-    add_missing_lint shell
+    note_lint_gap shell 0
+  fi
+fi
+
+lint_todo=""
+if [ -n "$lint_missing" ]; then
+  lint_todo="missing lint or format config for $lint_missing"
+fi
+if [ -n "$lint_unrunnable" ]; then
+  if [ -n "$lint_todo" ]; then
+    lint_todo="$lint_todo; unrunnable lint or format config for $lint_unrunnable"
+  else
+    lint_todo="unrunnable lint or format config for $lint_unrunnable"
+  fi
+fi
+if [ -n "$lint_unclear" ]; then
+  if [ -n "$lint_todo" ]; then
+    lint_todo="$lint_todo; lint or format config could not be confirmed for $lint_unclear"
+  else
+    lint_todo="lint or format config could not be confirmed for $lint_unclear"
   fi
 fi
 
 if [ "$stack_found" -eq 0 ]; then
   emit SKIP lint "no language stack detected"
-elif [ -n "$lint_missing" ]; then
-  emit TODO lint "missing or unrunnable lint or format config for $lint_missing"
+elif [ -n "$lint_todo" ]; then
+  emit TODO lint "$lint_todo"
 else
   emit SKIP lint "lint or format config found for the detected stack"
 fi

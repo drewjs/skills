@@ -46,6 +46,16 @@ WRITE_CALL_RE = re.compile(
     r"open\([^)]*['\"]w"
 )
 WRITE_MODE_RE = re.compile(r"(?i)\b(?:overwrit(?:e|es|ing|ten)|append(?:s|ed|ing)?)\b")
+TEST_FILE_RE = re.compile(
+    r"(?i)(?:^|/)(?:tests?|__tests__)(?:/|$)|"
+    r"(?:^|/)test_[^/]+$|"
+    r"_test\.[A-Za-z0-9]+$|"
+    r"\.(?:test|spec)\.[A-Za-z0-9]+$"
+)
+TEMP_WRITE_RE = re.compile(
+    r"(?i)(?:\btmpdir\b|\bmkdtemp\b|tempfile|NamedTemporaryFile|"
+    r"TemporaryDirectory|os\.tmpdir|/tmp/)"
+)
 HELP_RE = re.compile(r"(?i)(?:--help|\bhelp\b|\busage\b)")
 NO_ARG_RE = re.compile(
     r"(?i)(?:no[- ]argument|no[- ]args?|without (?:an? )?(?:argument|flag)s?|"
@@ -247,6 +257,22 @@ def cited_script(target, command):
     return None
 
 
+def cited_is_test(path):
+    return bool(TEST_FILE_RE.search(path.as_posix()))
+
+
+def writes_are_temp_only(text):
+    writes = list(WRITE_CALL_RE.finditer(text or ""))
+    if not writes:
+        return True
+    for match in writes:
+        start = max(0, match.start() - 80)
+        end = min(len(text), match.end() + 80)
+        if not TEMP_WRITE_RE.search(text[start:end]):
+            return False
+    return True
+
+
 def command_writes(target, command):
     blob = command or ""
     if re.search(r"(?:^|\s)--help(?:\s|$)", blob):
@@ -254,11 +280,15 @@ def command_writes(target, command):
     path = cited_script(target, blob)
     if path is None:
         return False
+    if cited_is_test(path):
+        return False
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return bool(WRITE_CALL_RE.search(text))
+    if not WRITE_CALL_RE.search(text):
+        return False
+    return not writes_are_temp_only(text)
 
 
 def fake_help_alternative(text):

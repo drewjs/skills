@@ -10,7 +10,7 @@ metadata:
 
 Set up agent docs, checks, and local skills in the target repository. Default the target to the current directory. This skill does not build or change the app itself. Re-running skips work that is already healthy.
 
-A file that exists but is a stub is not healthy: a CI workflow with no trigger or jobs, an empty `steps:` list, an empty config, a lint config whose linter is not runnable, a skill with no frontmatter or body, a one-line local skill body with no steps or command, or an AGENTS.md with no useful instructions (commands, stack, where checks or skills live).
+A file that exists but is a stub is not healthy: a CI workflow with no trigger or jobs, an empty `steps:` list, an empty config, a lint config whose linter is not runnable, or whose runnable status could not be confirmed, a skill with no frontmatter or body, a one-line local skill body with no steps or command, or an AGENTS.md with no useful instructions (commands, stack, where checks or skills live).
 
 ## Plan
 
