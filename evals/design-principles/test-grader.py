@@ -593,6 +593,72 @@ def test_fenced_json_is_not_a_path():
     print("ok: fenced json ignored")
 
 
+def test_numbered_and_paragraph_forms():
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+1. **Usage over silence.** Pick printed usage over a silent exit, serving `help-exits-zero`. Check: `node src/index.js --help`
+2. **Start runs.** Always keep start exiting 0, serving `start-exits-zero`. Check: `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("numbered principles should pass the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+1. Write clean code
+2. Keep it simple
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("numbered platitudes should fail the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+Pick printed usage over a silent exit, serving `help-exits-zero`. Check: `node src/index.js --help`
+
+Always keep start exiting 0, serving `start-exits-zero`. Check: `npm start`
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("paragraph principles should pass the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_design_principles_cli,
+        """# Design principles
+
+Print command usage over a silent `--help`, serving `help-exits-zero`.
+
+Keep the start script passing over a broken entry, serving `start-exits-zero`.
+""",
+        GOALS,
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("paragraphs without a check should fail the grader: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: numbered and paragraph forms")
+
+
 def test_named_rejected_option_is_enough():
     root, fixture = plant(
         TIER2.build_design_principles_cli,
@@ -661,6 +727,7 @@ def main():
     test_chosen_buys_labels()
     test_fenced_json_is_not_a_path()
     test_named_rejected_option_is_enough()
+    test_numbered_and_paragraph_forms()
     print("ok: design-principles grader tests")
     return 0
 

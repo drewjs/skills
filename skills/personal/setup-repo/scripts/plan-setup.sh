@@ -45,10 +45,20 @@ nonempty_text() {
 config_healthy() {
   local path="$1"
   nonempty_text "$path" || return 1
-  local stripped
+  local stripped base
   stripped="$(tr -d '[:space:]' < "$path")"
+  base="$(basename "$path")"
+  case "$base" in
+    .prettierrc|.prettierrc.json|.prettierrc.yml|.prettierrc.yaml)
+      case "$stripped" in
+        ""|"null") return 1 ;;
+      esac
+      return 0
+      ;;
+  esac
   case "$stripped" in
     ""|"{}"|"[]"|"null") return 1 ;;
+    "exportdefault[];"|"exportdefault[]"|"module.exports=[];"|"module.exports=[]") return 1 ;;
   esac
   return 0
 }
@@ -79,37 +89,76 @@ PY
 workflow_healthy() {
   local path="$1"
   nonempty_text "$path" || return 1
-  grep -Eq '^[[:space:]]*on:' "$path" || return 1
-  grep -Eq '^[[:space:]]*jobs:' "$path" || return 1
   python3 - "$path" <<'PY'
+import re
 import sys
 from pathlib import Path
 
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
-lines = text.splitlines()
+lines = [raw for raw in text.splitlines() if raw.strip() and not raw.lstrip().startswith("#")]
+ON_RE = re.compile(r"""^(['"]?)on\1\s*:""")
+JOBS_RE = re.compile(r"""^(['"]?)jobs\1\s*:""")
+KEY_RE = re.compile(r"""^(['"]?)([A-Za-z0-9_-]+)\1\s*:(.*)$""")
+
+has_on = any(ON_RE.match(raw.strip()) and (len(raw) - len(raw.lstrip(" ")) == 0) for raw in lines)
+found_job = False
 in_jobs = False
 jobs_indent = 0
-found_job = False
+job_indent = None
+job_keys = {}
+collecting_steps = False
+
+def finish_job():
+    global found_job, job_indent, job_keys, collecting_steps
+    if job_indent is None:
+        return
+    uses = (job_keys.get("uses") or "").strip()
+    steps = job_keys.get("steps")
+    if uses and uses not in {"{}", "null", "[]"}:
+        found_job = True
+    elif steps is True:
+        found_job = True
+    job_indent = None
+    job_keys = {}
+    collecting_steps = False
+
 for raw in lines:
-    if not raw.strip() or raw.lstrip().startswith("#"):
-        continue
     indent = len(raw) - len(raw.lstrip(" "))
     stripped = raw.strip()
-    if stripped.startswith("jobs:"):
+    if JOBS_RE.match(stripped):
+        finish_job()
         in_jobs = True
         jobs_indent = indent
-        rest = stripped[5:].strip()
-        if rest and rest not in {"{}", "null"}:
-            found_job = True
         continue
-    if in_jobs:
-        if indent <= jobs_indent and stripped.endswith(":"):
-            break
-        if indent > jobs_indent and stripped.endswith(":"):
-            found_job = True
-            break
-print("ok" if found_job else "missing")
-raise SystemExit(0 if found_job else 1)
+    if not in_jobs:
+        continue
+    if indent <= jobs_indent:
+        finish_job()
+        in_jobs = False
+        continue
+    key = KEY_RE.match(stripped)
+    if job_indent is None or indent <= job_indent:
+        finish_job()
+        if key:
+            job_indent = indent
+        continue
+    if collecting_steps and indent > job_indent:
+        job_keys["steps"] = True
+        continue
+    if key and indent > job_indent:
+        name = key.group(2)
+        rest = key.group(3).strip()
+        if name == "uses":
+            job_keys["uses"] = rest
+            collecting_steps = False
+        elif name == "steps":
+            collecting_steps = True
+            job_keys["steps"] = bool(rest) and rest not in {"{}", "null", "[]"}
+        else:
+            collecting_steps = False
+
+finish_job()
+raise SystemExit(0 if has_on and found_job else 1)
 PY
 }
 

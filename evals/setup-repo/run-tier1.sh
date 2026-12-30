@@ -265,6 +265,82 @@ $stub_out"
 printf '%s\n' "$stub_out" | grep -q '^SKIP ci:' && fail "stub fixture treated CI as healthy
 $stub_out"
 
+QUOTED_ON="$WORKDIR/quoted-on"
+cp -a "$HEALTHY" "$QUOTED_ON"
+cat > "$QUOTED_ON/.github/workflows/ci.yml" <<'EOF'
+name: ci
+"on":
+  push:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm test
+EOF
+set +e
+quoted_out="$("$PLAN" "$QUOTED_ON" 2>"$WORKDIR/quoted.err")"
+quoted_status=$?
+set -e
+[ "$quoted_status" -eq 0 ] || fail "quoted-on fixture expected exit 0, got $quoted_status
+$quoted_out"
+printf '%s\n' "$quoted_out" | grep -q '^SKIP ci:' \
+  || fail "quoted-on workflow should be healthy
+$quoted_out"
+
+EMPTY_JOB="$WORKDIR/empty-job"
+cp -a "$HEALTHY" "$EMPTY_JOB"
+cat > "$EMPTY_JOB/.github/workflows/ci.yml" <<'EOF'
+name: ci
+on:
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+EOF
+set +e
+empty_job_out="$("$PLAN" "$EMPTY_JOB" 2>"$WORKDIR/empty-job.err")"
+empty_job_status=$?
+set -e
+[ "$empty_job_status" -eq 0 ] || fail "empty-job fixture expected exit 0, got $empty_job_status
+$empty_job_out"
+printf '%s\n' "$empty_job_out" | grep -q '^TODO ci:' \
+  || fail "job with no steps or uses should be a stub
+$empty_job_out"
+printf '%s\n' "$empty_job_out" | grep -q '^SKIP ci:' && fail "empty job treated CI as healthy
+$empty_job_out"
+
+PRETTIER="$WORKDIR/prettier"
+cp -a "$HEALTHY" "$PRETTIER"
+rm -f "$PRETTIER/biome.json"
+printf '%s\n' '{}' > "$PRETTIER/.prettierrc"
+set +e
+prettier_out="$("$PLAN" "$PRETTIER" 2>"$WORKDIR/prettier.err")"
+prettier_status=$?
+set -e
+[ "$prettier_status" -eq 0 ] || fail "prettier fixture expected exit 0, got $prettier_status
+$prettier_out"
+printf '%s\n' "$prettier_out" | grep -q '^SKIP lint:' \
+  || fail ".prettierrc {} should be healthy
+$prettier_out"
+
+EMPTY_ESLINT="$WORKDIR/empty-eslint"
+cp -a "$HEALTHY" "$EMPTY_ESLINT"
+rm -f "$EMPTY_ESLINT/biome.json"
+printf '%s\n' 'export default [];' > "$EMPTY_ESLINT/eslint.config.js"
+set +e
+eslint_out="$("$PLAN" "$EMPTY_ESLINT" 2>"$WORKDIR/empty-eslint.err")"
+eslint_status=$?
+set -e
+[ "$eslint_status" -eq 0 ] || fail "empty-eslint fixture expected exit 0, got $eslint_status
+$eslint_out"
+printf '%s\n' "$eslint_out" | grep -q '^TODO lint:' \
+  || fail "empty eslint config should be a stub
+$eslint_out"
+printf '%s\n' "$eslint_out" | grep -q '^SKIP lint:' && fail "empty eslint treated lint as healthy
+$eslint_out"
+
 grep -q '^disable-model-invocation: true$' "$SKILL" \
   || fail "SKILL.md missing disable-model-invocation: true"
 grep -q '^  internal: true$' "$SKILL" \

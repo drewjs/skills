@@ -174,7 +174,40 @@ def parse_principles(lines, checker, fixture=None):
     errors = []
     index = 0
     pending = None
+    paragraph = []
+    paragraph_line = 0
     fixture = fixture or Path(".")
+
+    def flush_paragraph():
+        nonlocal paragraph, paragraph_line
+        if not paragraph:
+            return
+        body = paragraph
+        start = paragraph_line
+        paragraph = []
+        paragraph_line = 0
+        blob = "\n".join(body)
+        enforcement = pick_enforcement(blob, [], fixture, checker)
+        statement = statement_text(blob)
+        if not enforcement and not checker.has_decision(blob):
+            if principles:
+                parent = principles[-1]
+                parent["raw"] = (parent.get("raw") or "") + "\n" + blob
+                extra = statement_text(blob)
+                if extra:
+                    parent["statement"] = (parent["statement"] + " " + extra).strip()
+                if not parent.get("enforcement"):
+                    parent["enforcement"] = enforcement
+            return
+        principles.append(
+            {
+                "line": start,
+                "statement": statement,
+                "raw": blob,
+                "enforcement": enforcement,
+            }
+        )
+
 
     def flush_pending():
         nonlocal pending
@@ -212,6 +245,10 @@ def parse_principles(lines, checker, fixture=None):
     while index < len(lines):
         raw = lines[index]
         line = raw.rstrip()
+        if not line:
+            flush_paragraph()
+            index += 1
+            continue
         if FENCE_RE.match(line) and pending is not None:
             command, next_index = fence_body(lines, index)
             pending[2].append(raw)
@@ -220,15 +257,22 @@ def parse_principles(lines, checker, fixture=None):
             continue
         heading = HEADING_RE.match(line)
         if heading:
+            flush_paragraph()
             flush_pending()
-            pending = (heading.group(2).strip(), index + 1, [])
+            title = heading.group(2).strip()
+            if title.lower() in {"design principles", "principles"}:
+                pending = None
+            else:
+                pending = (title, index + 1, [])
             index += 1
             continue
         listed = LIST_RE.match(line)
         if listed:
+            flush_paragraph()
             indent = len(raw) - len(raw.lstrip(" \t"))
             item = listed.group(1)
             nested = False
+            numbered = bool(re.match(r"^\s*\d+[.)]\s+", line))
             if index + 1 < len(lines):
                 peek = lines[index + 1]
                 peek_indent = len(peek) - len(peek.lstrip(" \t"))
@@ -237,6 +281,7 @@ def parse_principles(lines, checker, fixture=None):
                 principles
                 and indent == 0
                 and not nested
+                and not numbered
                 and not checker.looks_like_principle_item(item)
             ):
                 parent = principles[-1]
@@ -321,7 +366,13 @@ def parse_principles(lines, checker, fixture=None):
             continue
         if pending is not None:
             pending[2].append(raw)
+            index += 1
+            continue
+        if not paragraph:
+            paragraph_line = index + 1
+        paragraph.append(raw)
         index += 1
+    flush_paragraph()
     flush_pending()
     return principles, errors
 

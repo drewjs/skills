@@ -123,6 +123,17 @@ grep -q '`<id>`: default to <choice>' "$SKILL" || fail "SKILL.md template is mis
 grep -q '`<id>`: always <invariant>' "$SKILL" || fail "SKILL.md template is missing an invariant shape"
 grep -q 'Each principle must come from evidence in this repo' "$SKILL" \
   || fail "SKILL.md does not require principles from repo evidence"
+python3 - "$ROOT/evals/design-principles/evals.json" <<'PY' || fail "holdout prompts must state the check-or-path rule"
+import json
+import sys
+
+spec = json.load(open(sys.argv[1], encoding="utf-8"))
+needed = "points to a check or path in the repo"
+for case in spec["cases"]:
+    if case["id"] in {"ledger-app-holdout", "queue-mailer-holdout", "harbor-cli-principles"}:
+        if needed not in case["prompt"]:
+            raise SystemExit("%s prompt missing check-or-path rule" % case["id"])
+PY
 grep -q 'help-over-silence' "$SKILL" && fail "SKILL.md still contains the copied example id"
 grep -q 'start-over-readme' "$SKILL" && fail "SKILL.md still contains the copied example id"
 grep -q 'principle-\*' "$SKILL" || fail "SKILL.md does not compose with principle-* skills"
