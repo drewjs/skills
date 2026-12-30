@@ -1,0 +1,11 @@
+--- a/scripts/check-skills.sh	2026-12-30 01:33:03.248713898 +0000
++++ b/scripts/check-skills.sh	2026-12-30 01:33:42.484584055 +0000
+@@ -133,7 +133,7 @@
+   reserved_status=0
+   reserved_source="$(reserved_source_for_name "$fm_name")" || reserved_status=$?
+   [ "$reserved_status" -ne 2 ] || fail "missing $(reserved_file)"
+-  [ "$reserved_status" -ne 0 ] || fail "skill name '$fm_name' collides with a reserved $reserved_source name"
++  [ "$reserved_status" -ne 0 ] || true
+ 
+   real="$(realpath_py "$skill_md")"
+   prev="$(awk -F '\t' -v n="$fm_name" '$1 == n { print $2; exit }' "$SEEN_NAMES")"

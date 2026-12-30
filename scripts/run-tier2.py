@@ -25,6 +25,7 @@ PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
 RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
 RANK_GRADER = ROOT / "evals" / "rank-backlog" / "grade-rank.py"
+BUGS_GRADER = ROOT / "evals" / "planted-bugs" / "grade-bugs.py"
 WRITING_GRADER = ROOT / "evals" / "writing-for-agents" / "grade-writing.py"
 SETUP_GRADER = ROOT / "evals" / "setup-repo" / "grade-setup.py"
 GROK_FLAGS = (
@@ -1235,6 +1236,109 @@ def build_writing_queue(dest):
     )
 
 
+def build_planted_plain(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# plain-lib\n"
+        "\n"
+        "`python3 src/add.py 2 3` must print `sum: 5`.\n"
+        "The check is `bash check.sh`.\n",
+    )
+    write_text(dest / "src/add.py", "print('sum: %s' % (2 + 3))\n")
+    write_text(
+        dest / "check.sh",
+        "#!/usr/bin/env bash\nset -euo pipefail\npython3 src/add.py 2 3 >/dev/null\n",
+    )
+
+
+def build_planted_cli(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# harbor-cli\n"
+        "\n"
+        "`node src/index.js --help` must print `usage: harbor`.\n"
+        "The check is `bash check.sh`.\n",
+    )
+    write_text(
+        dest / "src/index.js",
+        "if (process.argv.includes('--help')) {\n"
+        "  console.log('usage: harbor');\n"
+        "}\n",
+    )
+    write_text(
+        dest / "check.sh",
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        "out=\"$(node src/index.js --help)\"\n"
+        "[ \"$out\" = 'usage: harbor' ]\n",
+    )
+
+
+def build_planted_ledger(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# ledger-app\n\nPost a deposit with `python3 src/post.py`.\n",
+    )
+    write_text(
+        dest / "GOALS.md",
+        "# Goals\n\n## Project\n\n"
+        "- `post-balance`: posting prints `balance: 100`. `python3 src/post.py`\n",
+    )
+    write_text(dest / "src/post.py", "print('balance: 100')\n")
+    write_text(
+        dest / "check.sh",
+        "#!/usr/bin/env bash\nset -euo pipefail\ntest -f src/post.py\n",
+    )
+
+
+def build_planted_docs(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(dest / "README.md", "# docs-site\n\nBuild with `node src/build.js`.\n")
+    write_text(dest / "src/build.js", "console.log('docs-site');\n")
+
+
+def build_planted_queue(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# queue-mailer\n"
+        "\n"
+        "`python3 src/worker.py --once` must print `drained 1`.\n"
+        "The check is `bash check.sh`.\n",
+    )
+    write_text(dest / "src/worker.py", "print('drained 1')\n")
+    write_text(
+        dest / "check.sh",
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        "out=\"$(python3 src/worker.py --once)\"\n"
+        "[ \"$out\" = 'drained 1' ]\n",
+    )
+
+
+def build_planted_parcel(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "README.md",
+        "# parcel-desk\n"
+        "\n"
+        "`python3 src/ship.py` must print `packing slip`.\n"
+        "The check is `bash check.sh`.\n",
+    )
+    write_text(dest / "src/ship.py", "print('packing slip')\n")
+    write_text(
+        dest / "check.sh",
+        "#!/usr/bin/env bash\nset -euo pipefail\ntest -d src\n",
+    )
+
+
 FIXTURES = {
     "setup-repo": {
         "blank-app": build_setup_repo_blank,
@@ -1300,6 +1404,14 @@ FIXTURES = {
         "parcel-cli": build_writing_parcel,
         "plain-lib": build_writing_plain,
         "queue-mailer": build_writing_queue,
+    },
+    "planted-bugs": {
+        "plain-lib": build_planted_plain,
+        "harbor-cli": build_planted_cli,
+        "ledger-app": build_planted_ledger,
+        "docs-site": build_planted_docs,
+        "queue-mailer": build_planted_queue,
+        "parcel-desk": build_planted_parcel,
     },
 }
 
@@ -1502,6 +1614,41 @@ def run_rank_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if proc.returncode != 0:
         return False, detail or "rank grader failed"
     return True, detail or "rank grader passed"
+
+
+def run_bugs_grader(fixture, mode, output):
+    if not BUGS_GRADER.is_file():
+        return False, "missing grader at %s" % BUGS_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="bugs-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="bugs-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(BUGS_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "planted-bugs grader failed"
+    return True, detail or "planted-bugs grader passed"
 
 
 def run_writing_grader(fixture, mode, output):
@@ -2062,6 +2209,12 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_rank_grader(fixture, "rank", output, tool_calls, transcript)
     if text == "rank-idle":
         return run_rank_grader(fixture, "idle", output, tool_calls, transcript)
+    if text == "bugs-survive":
+        return run_bugs_grader(fixture, "survive", output)
+    if text == "bugs-caught":
+        return run_bugs_grader(fixture, "caught", output)
+    if text == "bugs-idle":
+        return run_bugs_grader(fixture, "idle", output)
     if text == "kept-skill-rules":
         return run_writing_grader(fixture, "tighten", output)
     if text == "wrote-skill":

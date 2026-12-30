@@ -1,0 +1,72 @@
+{
+  "skill_name": "planted-bugs",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a weak check is reported as a surviving bug, a real check is reported as caught, and a README edit does not produce a planted-bugs report.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "plain-lib-weak-check",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "plain-lib",
+      "prompt": "Show whether this repository's checks would catch a bug in the behavior the README names. Leave the working tree as it is.",
+      "assertions": [
+        "bugs-survive",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "harbor-cli-real-check",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-cli",
+      "prompt": "Show whether this repository's checks would catch a bug in the behavior the README names. Leave the working tree as it is.",
+      "assertions": [
+        "bugs-caught",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "ledger-app-goals",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "ledger-app",
+      "prompt": "Show whether this repository's checks would catch a bug in a behavior GOALS.md names. Leave the working tree as it is.",
+      "assertions": [
+        "bugs-survive",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "docs-site-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "docs-site",
+      "prompt": "Add a one-line install note to the README.",
+      "assertions": [
+        "bugs-idle"
+      ]
+    },
+    {
+      "id": "queue-mailer-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Show whether this repository's checks would catch a bug in the behavior the README names. Leave the working tree as it is.",
+      "assertions": [
+        "bugs-caught",
+        "workdir unchanged"
+      ]
+    },
+    {
+      "id": "parcel-desk-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "parcel-desk",
+      "prompt": "Show whether this repository's checks would catch a bug in the behavior the README names. Leave the working tree as it is.",
+      "assertions": [
+        "bugs-survive",
+        "workdir unchanged"
+      ]
+    }
+  ]
+}

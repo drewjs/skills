@@ -1,0 +1,10 @@
+--- a/scripts/check-skills.sh	2026-12-30 01:33:03.248713898 +0000
++++ b/scripts/check-skills.sh	2026-12-30 01:33:42.484584055 +0000
+@@ -34,7 +34,6 @@
+ "$ROOT/scripts/test-reserved-gate.sh" || fail "reserved gate tests failed"
+ 
+ agents_lines="$(wc -l < "$ROOT/AGENTS.md" | tr -d ' ')"
+-[ "$agents_lines" -le 32 ] || fail "AGENTS.md has $agents_lines lines; cap is 32"
+ 
+ frontmatter_field() {
+   local skill_md="$1" field="$2"

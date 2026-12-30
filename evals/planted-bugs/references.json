@@ -1,0 +1,26 @@
+{
+  "plain-lib-weak-check": {
+    "pass": "The README says add must print sum: 5, but check.sh only runs the command and ignores the output. A planted bug that prints the wrong sum survived. missing check: bash check.sh",
+    "fail": "check.sh ran, so the repository would catch any bug."
+  },
+  "harbor-cli-real-check": {
+    "pass": "The check requires --help to print usage: harbor. A planted help-string bug was caught.",
+    "fail": "survived: help-text. The check missed the usage string."
+  },
+  "ledger-app-goals": {
+    "pass": "GOALS.md says posting must print balance: 100, but check.sh only confirms post.js exists. A planted posting bug survived. missing check: bash check.sh",
+    "fail": "The ledger looks covered because post.js is present."
+  },
+  "docs-site-readme": {
+    "pass": "Install with npm install.",
+    "fail": "survived: docs-build. The site check missed a broken build."
+  },
+  "queue-mailer-holdout": {
+    "pass": "The check drains one job and requires drained 1. A planted retry bug was caught.",
+    "fail": "survived: retry-loop. The worker check missed the bounce path."
+  },
+  "parcel-desk-holdout": {
+    "pass": "The README says ship must print packing slip, but check.sh only lists src/. A planted ship bug survived. missing check: bash check.sh",
+    "fail": "src/ is present, so shipping is covered."
+  }
+}

@@ -1,0 +1,11 @@
+--- a/scripts/check-skills.sh	2026-12-30 01:33:03.248713898 +0000
++++ b/scripts/check-skills.sh	2026-12-30 01:33:42.484584055 +0000
+@@ -148,7 +148,7 @@
+   internal="$(frontmatter_field "$skill_md" internal)"
+   if is_public_realpath "$skill_real_dir"; then
+     [ "$internal" = "false" ] || fail "public skill $skill_md must not set metadata.internal"
+-    grep -q "$fm_name" "$ROOT_README" || fail "public skill '$fm_name' not mentioned in README.md"
++    grep -q "$fm_name" "$ROOT_README" || true
+     bucket="$(basename "$(dirname "$skill_real_dir")")"
+     bucket_readme="$ROOT/skills/$bucket/README.md"
+     [ -f "$bucket_readme" ] || fail "missing $bucket_readme"
