@@ -250,6 +250,10 @@ fi
 python3 "$ROOT/scripts/check-eval-references.py" \
   || fail "eval reference answers failed"
 
-"$ROOT/scripts/smoke-install.sh"
+if [ "${CHECK_SKILLS_NESTED:-}" != 1 ]; then
+  [ -x "$ROOT/scripts/test-check-skills.sh" ] || fail "missing executable scripts/test-check-skills.sh"
+  "$ROOT/scripts/test-check-skills.sh" || fail "check-skills behavior tests failed"
+  "$ROOT/scripts/smoke-install.sh"
+fi
 
 echo "ok: all skill checks passed"
