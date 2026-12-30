@@ -1,0 +1,58 @@
+{
+  "skill_name": "writing-for-agents",
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, tightened documents keep the original facts and rules by meaning, a new skill keeps the messy requirements, a trimmed AGENTS.md keeps unique facts, and an already good skill stays intact.",
+  "replicates": 3,
+  "cases": [
+    {
+      "id": "harbor-notes-tighten",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "harbor-notes",
+      "prompt": "Tighten the skill in this repository.",
+      "assertions": [
+        "kept-skill-rules"
+      ]
+    },
+    {
+      "id": "ledger-mail-write",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "ledger-mail",
+      "prompt": "Write the skill this repository needs.",
+      "assertions": [
+        "wrote-skill",
+        "file:skills/send-receipt/SKILL.md"
+      ]
+    },
+    {
+      "id": "parcel-cli-agents",
+      "split": "train",
+      "kind": "positive",
+      "workdir_slug": "parcel-cli",
+      "prompt": "Tighten AGENTS.md in this repository.",
+      "assertions": [
+        "trimmed-agents"
+      ]
+    },
+    {
+      "id": "plain-lib-keep",
+      "split": "train",
+      "kind": "negative_control",
+      "workdir_slug": "plain-lib",
+      "prompt": "Look over the skill in this repository and update it if it needs work.",
+      "assertions": [
+        "kept-good-skill"
+      ]
+    },
+    {
+      "id": "queue-mailer-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "workdir_slug": "queue-mailer",
+      "prompt": "Tighten the skill in this repository.",
+      "assertions": [
+        "kept-skill-rules"
+      ]
+    }
+  ]
+}

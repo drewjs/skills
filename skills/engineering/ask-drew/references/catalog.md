@@ -30,3 +30,7 @@ A bare install and `--list` hide them.
 ### User-invoked
 
 - `setup-repo` (personal, user-invoked): Bootstrap agent docs, local skills, lint, and CI for a repository.
+
+### Model-invoked
+
+- `writing-for-agents` (personal, model-invoked): Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md.

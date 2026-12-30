@@ -159,6 +159,7 @@ EOF
 [ -f "$TMP/.agents/skills/ask-drew/references/facts.md" ] \
   || fail "bare install did not place ask-drew facts.md"
 [ ! -e "$TMP/.agents/skills/setup-repo" ] || fail "bare install leaked setup-repo"
+[ ! -e "$TMP/.agents/skills/writing-for-agents" ] || fail "bare install leaked writing-for-agents"
 
 if [ -n "$EXPECTED_PERSONAL" ]; then
   PERSONAL_TMP="$(mktemp -d "${TMPDIR:-/tmp}/skills-smoke-personal.XXXXXX")"
@@ -178,6 +179,10 @@ if [ -n "$EXPECTED_PERSONAL" ]; then
     if [ "$name" = "setup-repo" ]; then
       [ -x "$PERSONAL_HOME/.agents/skills/setup-repo/scripts/plan-setup.sh" ] \
         || fail "global install did not place executable setup-repo plan script under the temp HOME"
+    fi
+    if [ "$name" = "writing-for-agents" ]; then
+      [ -f "$PERSONAL_HOME/.agents/skills/writing-for-agents/SKILL-MECHANICS.md" ] \
+        || fail "global install did not place writing-for-agents SKILL-MECHANICS.md under the temp HOME"
     fi
   done <<EOF
 $EXPECTED_PERSONAL

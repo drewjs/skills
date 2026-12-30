@@ -10,5 +10,5 @@
 - Public skills live in `skills/engineering/` and `skills/misc/`. Bare `npx skills add drewjs/skills` installs only those.
 - Personal skills live in `skills/personal/` with `metadata.internal: true`. The generated `README.md` index lists them. Bare `--list` hides them. Install with `--skill <name> -g`.
 - Experimental drafts live in `skills/experimental/` with `metadata.internal: true`. Test them locally with `scripts/link-skills.sh`.
-- Vendored copies match `sources.json`, including `dest/SOURCE.json` and `dest/LICENSE`.
+- Vendored copies match `sources.json`, including `dest/SOURCE.json` and `dest/LICENSE`. Each pin has a Credits link to its original.
 - Tier 2 evals stay on demand. Specs live in `evals/<skill>/evals.json`. Run `scripts/run-evals.sh --tier 2 --skill <name>` or `--all` when a Grok Build headless runner is configured.

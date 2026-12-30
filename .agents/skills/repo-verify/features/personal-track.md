@@ -1,11 +1,11 @@
 # Personal track
 
-The personal track keeps `skills/personal/setup-repo` in the tree and hides that skill from a bare `npx skills add`.
+The personal track keeps `skills/personal/setup-repo` and `skills/personal/writing-for-agents` in the tree and hides those skills from a bare `npx skills add`.
 
 ## Sub-features
 
 - `personal-dir` requires `skills/personal/` to exist.
-- `personal-skill` requires `skills/personal/setup-repo/SKILL.md`.
+- `personal-skill` requires `skills/personal/setup-repo/SKILL.md` and `skills/personal/writing-for-agents/SKILL.md`.
 - `personal-hidden` keeps personal skill names off public `--list`.
 
 ## How to get to it (user POV)
@@ -21,7 +21,7 @@ Preconditions:
 - Launch printed `ready`.
 - Doctor exited 0.
 
-- **Confirm the track directory.** Run `.agents/skills/repo-verify/helpers/drive.sh personal-track`. The helper requires `skills/personal/` and `skills/personal/setup-repo/SKILL.md`, then runs public `--list`. Public `--list` names `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, and `ask-drew` and does not name a personal skill.
+- **Confirm the track directory.** Run `.agents/skills/repo-verify/helpers/drive.sh personal-track`. The helper requires `skills/personal/`, `skills/personal/setup-repo/SKILL.md`, and `skills/personal/writing-for-agents/SKILL.md`, then runs public `--list`. Public `--list` names `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, and `ask-drew` and does not name a personal skill.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/personal-track.txt`. The transcript shows the directory listing and the public list.
 
 ## Gotchas

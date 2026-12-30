@@ -17,6 +17,8 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/skills/engineering/empirical-research/SKILL.md" ] || fail "missing skills/engineering/empirical-research/SKILL.md"
 [ -f "$ROOT/skills/engineering/rank-backlog/SKILL.md" ] || fail "missing skills/engineering/rank-backlog/SKILL.md"
 [ -f "$ROOT/skills/engineering/ask-drew/SKILL.md" ] || fail "missing skills/engineering/ask-drew/SKILL.md"
+[ -f "$ROOT/skills/personal/writing-for-agents/SKILL.md" ] || fail "missing skills/personal/writing-for-agents/SKILL.md"
+[ -f "$ROOT/skills/personal/writing-for-agents/SKILL-MECHANICS.md" ] || fail "missing skills/personal/writing-for-agents/SKILL-MECHANICS.md"
 [ -f "$ROOT/skills/engineering/ask-drew/references/catalog.md" ] || fail "missing skills/engineering/ask-drew/references/catalog.md"
 [ -f "$ROOT/skills/engineering/ask-drew/references/facts.md" ] || fail "missing skills/engineering/ask-drew/references/facts.md"
 [ -f "$ROOT/.agents/skills/pr/SKILL.md" ] || fail "missing .agents/skills/pr/SKILL.md"
@@ -26,6 +28,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/.agents/skills/empirical-research/SKILL.md" ] || fail "missing .agents/skills/empirical-research/SKILL.md"
 [ -f "$ROOT/.agents/skills/rank-backlog/SKILL.md" ] || fail "missing .agents/skills/rank-backlog/SKILL.md"
 [ -f "$ROOT/.agents/skills/ask-drew/SKILL.md" ] || fail "missing .agents/skills/ask-drew/SKILL.md"
+[ -f "$ROOT/.agents/skills/writing-for-agents/SKILL.md" ] || fail "missing .agents/skills/writing-for-agents/SKILL.md"
 [ -d "$ROOT/skills/personal" ] || fail "missing skills/personal"
 [ -f "$ROOT/PRINCIPLES.md" ] || fail "missing PRINCIPLES.md"
 [ -f "$ROOT/reserved.txt" ] || fail "missing reserved.txt"
@@ -40,6 +43,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -x "$ROOT/evals/empirical-research/run-tier1.sh" ] || fail "missing executable evals/empirical-research/run-tier1.sh"
 [ -x "$ROOT/evals/rank-backlog/run-tier1.sh" ] || fail "missing executable evals/rank-backlog/run-tier1.sh"
 [ -x "$ROOT/evals/ask-drew/run-tier1.sh" ] || fail "missing executable evals/ask-drew/run-tier1.sh"
+[ -x "$ROOT/evals/writing-for-agents/run-tier1.sh" ] || fail "missing executable evals/writing-for-agents/run-tier1.sh"
 [ -x "$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh" ] || fail "missing executable skills/personal/setup-repo/scripts/plan-setup.sh"
 [ -x "$ROOT/evals/setup-repo/run-tier1.sh" ] || fail "missing executable evals/setup-repo/run-tier1.sh"
 [ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
@@ -51,6 +55,7 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -f "$ROOT/evals/empirical-research/evals.json" ] || fail "missing evals/empirical-research/evals.json"
 [ -f "$ROOT/evals/rank-backlog/evals.json" ] || fail "missing evals/rank-backlog/evals.json"
 [ -f "$ROOT/evals/ask-drew/evals.json" ] || fail "missing evals/ask-drew/evals.json"
+[ -f "$ROOT/evals/writing-for-agents/evals.json" ] || fail "missing evals/writing-for-agents/evals.json"
 
 realpath_py() {
   python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"
@@ -77,6 +82,9 @@ local_rank="$(realpath_py "$ROOT/.agents/skills/rank-backlog/SKILL.md")"
 public_ask="$(realpath_py "$ROOT/skills/engineering/ask-drew/SKILL.md")"
 local_ask="$(realpath_py "$ROOT/.agents/skills/ask-drew/SKILL.md")"
 [ "$public_ask" = "$local_ask" ] || fail ".agents/skills/ask-drew/SKILL.md does not resolve to the public ask-drew skill"
+personal_writing="$(realpath_py "$ROOT/skills/personal/writing-for-agents/SKILL.md")"
+local_writing="$(realpath_py "$ROOT/.agents/skills/writing-for-agents/SKILL.md")"
+[ "$personal_writing" = "$local_writing" ] || fail ".agents/skills/writing-for-agents/SKILL.md does not resolve to the personal writing-for-agents skill"
 
 for script in scripts/check-skills.sh scripts/sync-skills.sh scripts/smoke-install.sh scripts/run-evals.sh; do
   [ -x "$ROOT/$script" ] || fail "missing executable $script"

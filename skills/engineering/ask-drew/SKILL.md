@@ -14,7 +14,7 @@ The workflow in `references/workflow.md` is optional. Never treat it as required
 2. Answer from the matching file under `references/`. Read a target `SKILL.md` only when that listing already showed it and the question needs more detail.
 3. If the question is how something works, answer from those files. This skill is self-contained. Do not search the web or the wider filesystem for skill files.
 4. If the question is what to run, name the skill or ordered flow first. Prefer an installed skill. Give the install command for any recommended skill that is missing.
-5. Public install: `npx skills add drewjs/skills --skill <name>`. The personal skill is only `setup-repo`: `npx skills add drewjs/skills --skill setup-repo -g`. `-g` on a public skill is only a global install.
+5. Public install: `npx skills add drewjs/skills --skill <name>`. Personal skills install with `npx skills add drewjs/skills --skill <name> -g`. `-g` on a public skill is only a global install.
 6. If nothing in this repo fits, say that plainly and stop. Do not invent a skill, list the catalog, or offer a distant alternative.
 7. Do not start the recommended work unless the user asks you to run it.
 

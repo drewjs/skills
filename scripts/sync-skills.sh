@@ -11,10 +11,18 @@ fail() {
 
 command -v jq >/dev/null 2>&1 || fail "jq is required but not found on PATH"
 command -v git >/dev/null 2>&1 || fail "git is required but not found on PATH"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
 
 SOURCES="$ROOT/sources.json"
 [ -f "$SOURCES" ] || fail "missing $SOURCES"
 jq empty "$SOURCES" 2>/dev/null || fail "$SOURCES is not valid JSON"
+
+CHECK=0
+if [ "${1:-}" = "--check" ]; then
+  CHECK=1
+elif [ -n "${1:-}" ]; then
+  fail "usage: scripts/sync-skills.sh [--check]"
+fi
 
 ensure_clone() {
   local repo="$1" commit="$2" clone_dir="$3"
@@ -42,6 +50,57 @@ ensure_clone() {
   git -C "$clone_dir" checkout --quiet --detach "$commit"
 }
 
+mark_internal() {
+  python3 - "$1" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text()
+if not text.startswith("---"):
+    raise SystemExit("missing frontmatter in %s" % path)
+parts = text.split("---", 2)
+if len(parts) < 3:
+    raise SystemExit("missing frontmatter in %s" % path)
+fm = parts[1]
+if "internal:" in fm:
+    raise SystemExit(0)
+if not fm.endswith("\n"):
+    fm += "\n"
+fm += "metadata:\n  internal: true\n"
+path.write_text("---" + fm + "---" + parts[2])
+PY
+}
+
+stage_entry() {
+  local src="$1" license_src="$2" dest_dir="$3"
+  local repo="$4" path="$5" commit="$6" license="$7"
+  local exclude_json="$8" internal="$9"
+  local rel
+
+  mkdir -p "$dest_dir"
+  cp -a "$src/." "$dest_dir/"
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    case "$rel" in
+      /*|*..*) fail "exclude path for sync must stay inside the skill: $rel" ;;
+    esac
+    rm -rf "${dest_dir:?}/$rel"
+  done < <(jq -r '.[]?' <<<"$exclude_json")
+  cp "$license_src" "$dest_dir/LICENSE"
+  jq -n \
+    --arg repo "$repo" \
+    --arg path "$path" \
+    --arg commit "$commit" \
+    --arg license "$license" \
+    '{repo: $repo, path: $path, commit: $commit, license: $license}' \
+    > "$dest_dir/SOURCE.json"
+  if [ "$internal" = "true" ]; then
+    mark_internal "$dest_dir/SKILL.md"
+  fi
+}
+
+drift=0
 while IFS= read -r entry; do
   [ -n "$entry" ] || continue
   name="$(jq -r '.name' <<<"$entry")"
@@ -50,6 +109,8 @@ while IFS= read -r entry; do
   commit="$(jq -r '.commit' <<<"$entry")"
   license="$(jq -r '.license' <<<"$entry")"
   dest="$(jq -r '.dest' <<<"$entry")"
+  exclude_json="$(jq -c '.exclude // []' <<<"$entry")"
+  internal="$(jq -r '.internal // false' <<<"$entry")"
 
   [ -n "$name" ] && [ "$name" != "null" ] || fail "sources.json entry missing name"
   [ -n "$repo" ] && [ "$repo" != "null" ] || fail "sources.json entry '$name' missing repo"
@@ -59,9 +120,15 @@ while IFS= read -r entry; do
   [ -n "$dest" ] && [ "$dest" != "null" ] || fail "sources.json entry '$name' missing dest"
 
   case "$dest" in
-    skills/engineering/*|skills/misc/*) ;;
-    *) fail "dest for '$name' must be under skills/engineering or skills/misc: $dest" ;;
+    skills/engineering/*|skills/misc/*|skills/personal/*) ;;
+    *) fail "dest for '$name' must be under skills/engineering, skills/misc, or skills/personal: $dest" ;;
   esac
+  if [ "$internal" = "true" ]; then
+    case "$dest" in
+      skills/personal/*) ;;
+      *) fail "internal dest for '$name' must be under skills/personal: $dest" ;;
+    esac
+  fi
 
   clone_dir="$ROOT/.scratch/sources/${repo//\//-}"
   ensure_clone "$repo" "$commit" "$clone_dir"
@@ -73,19 +140,26 @@ while IFS= read -r entry; do
 
   mkdir -p "$ROOT/.scratch"
   tmp="$(mktemp -d "$ROOT/.scratch/sync.XXXXXX")"
-  cp -a "$src/." "$tmp/"
-  cp "$clone_dir/LICENSE" "$tmp/LICENSE"
-  jq -n \
-    --arg repo "$repo" \
-    --arg path "$path" \
-    --arg commit "$commit" \
-    --arg license "$license" \
-    '{repo: $repo, path: $path, commit: $commit, license: $license}' \
-    > "$tmp/SOURCE.json"
+  stage_entry "$src" "$clone_dir/LICENSE" "$tmp" "$repo" "$path" "$commit" "$license" "$exclude_json" "$internal"
 
   dest_dir="$ROOT/$dest"
+  if [ "$CHECK" -eq 1 ]; then
+    if [ ! -d "$dest_dir" ] || ! diff -rq "$tmp" "$dest_dir" >/dev/null; then
+      echo "error: $dest drifted from sources.json pin for '$name'" >&2
+      diff -rq "$tmp" "$dest_dir" >&2 || true
+      drift=1
+    fi
+    rm -rf "$tmp"
+    continue
+  fi
+
   rm -rf "$dest_dir"
   mkdir -p "$(dirname "$dest_dir")"
   mv "$tmp" "$dest_dir"
   echo "synced: $name -> $dest"
 done < <(jq -c '.skills[]' "$SOURCES")
+
+if [ "$CHECK" -eq 1 ]; then
+  [ "$drift" -eq 0 ] || exit 1
+  echo "ok: vendored skills match sources.json"
+fi

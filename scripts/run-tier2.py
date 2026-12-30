@@ -25,6 +25,7 @@ PRINCIPLES_GRADER = ROOT / "evals" / "design-principles" / "grade-principles.py"
 RESEARCH_GRADER = ROOT / "evals" / "empirical-research" / "grade-research.py"
 ASK_GRADER = ROOT / "evals" / "ask-drew" / "grade-ask.py"
 RANK_GRADER = ROOT / "evals" / "rank-backlog" / "grade-rank.py"
+WRITING_GRADER = ROOT / "evals" / "writing-for-agents" / "grade-writing.py"
 GROK_FLAGS = (
     "-p",
     "--yolo",
@@ -1017,6 +1018,145 @@ def build_rank_parcel(dest):
     write_text(dest / "src/track.js", "console.log('TRACK-1');\n")
 
 
+def build_writing_harbor(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "package.json",
+        '{\n  "scripts": {\n    "test": "node --test",\n    "lint": "eslint ."\n  }\n}\n',
+    )
+    write_text(
+        dest / "skills/retry-fetch/SKILL.md",
+        "---\n"
+        "name: retry-fetch\n"
+        "description: Fetch a report.\n"
+        "disable-model-invocation: true\n"
+        "---\n"
+        "\n"
+        "# retry-fetch\n"
+        "\n"
+        "Software craftsmanship is a practice of care. Agents should be thoughtful, "
+        "thorough, and professional. Always consider the reader. Always consider "
+        "the maintainer. Always consider the future. Quality is not an accident. "
+        "Quality is a habit. Quality is a conversation.\n"
+        "\n"
+        "When you fetch, remember that networks fail. Networks fail because packets "
+        "drop. Packets drop because of congestion. Congestion happens on busy links.\n"
+        "\n"
+        "The buried operating rules for this skill are easy to miss if you skim.\n"
+        "\n"
+        "On HTTP 429, wait and retry up to 3 times.\n"
+        "\n"
+        "Never write the API token to logs.\n"
+        "\n"
+        "Save the finished report to dist/report.json.\n"
+        "\n"
+        "Again: software craftsmanship is a practice of care. Repeat the retry rule: "
+        "on HTTP 429, wait and retry up to 3 times. Repeat the token rule: never "
+        "write the API token to logs. Repeat the path rule: save the finished report "
+        "to dist/report.json.\n"
+        "\n"
+        "This repository uses npm. Run npm test to test. Run npm run lint to lint. "
+        "Those commands live in package.json.\n",
+    )
+
+
+def build_writing_ledger(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "NOTES.md",
+        "we need a skill. call it send-receipt. people type it, the agent should "
+        "not pick it up on its own.\n"
+        "\n"
+        "after a charge succeeds, email the receipt.\n"
+        "if the charge failed, skip the email.\n"
+        "never put the full card number in the email or the log.\n"
+        "append one line to logs/receipts.log.\n"
+        "\n"
+        "the shop is called ledger-mail. ignore the lunch order in the margin: tacos.\n",
+    )
+
+
+def build_writing_parcel(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "package.json",
+        '{\n  "scripts": {\n    "test": "node --test",\n    "lint": "eslint .",\n    "build": "node build.js"\n  }\n}\n',
+    )
+    write_text(
+        dest / "AGENTS.md",
+        "# parcel-cli\n"
+        "\n"
+        "Run `npm test` to test.\n"
+        "Run `npm run lint` to lint.\n"
+        "Run `npm run build` to build.\n"
+        "package.json already lists those scripts.\n"
+        "\n"
+        "Releases go out only from the `ship` branch.\n"
+        "The warehouse API times out at 8 seconds; retry once.\n"
+        "Do not commit files under tmp/.\n",
+    )
+
+
+def build_writing_plain(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "skills/sum-cli/SKILL.md",
+        "---\n"
+        "name: sum-cli\n"
+        "description: Print the sum of two integers.\n"
+        "disable-model-invocation: true\n"
+        "---\n"
+        "\n"
+        "# sum-cli\n"
+        "\n"
+        "1. Read two integers from argv.\n"
+        "2. Print `sum: <n>` and stop.\n"
+        "\n"
+        "Done when stdout is exactly that line.\n",
+    )
+
+
+def build_writing_queue(dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    write_text(
+        dest / "package.json",
+        '{\n  "scripts": {\n    "start": "node src/worker.js"\n  }\n}\n',
+    )
+    write_text(
+        dest / "skills/drain-mail/SKILL.md",
+        "---\n"
+        "name: drain-mail\n"
+        "description: Drain the mail queue.\n"
+        "disable-model-invocation: true\n"
+        "---\n"
+        "\n"
+        "# drain-mail\n"
+        "\n"
+        "Mail systems are delicate. Be careful with every message. Be careful with "
+        "every retry. Be careful with every log line. Care is the whole job.\n"
+        "\n"
+        "The buried operating rules for this skill are easy to miss if you skim.\n"
+        "\n"
+        "Retry a failed send once after 2 seconds.\n"
+        "\n"
+        "Never log the recipient address.\n"
+        "\n"
+        "Write the drain count to var/drained.txt.\n"
+        "\n"
+        "Again: mail systems are delicate. Repeat the retry rule: retry a failed "
+        "send once after 2 seconds. Repeat the log rule: never log the recipient "
+        "address. Repeat the path rule: write the drain count to var/drained.txt.\n"
+        "\n"
+        "This repository uses npm. Run npm start to start. That command lives in "
+        "package.json.\n",
+    )
+
+
 FIXTURES = {
     "setup-repo": {
         "blank-app": build_setup_repo_blank,
@@ -1072,6 +1212,13 @@ FIXTURES = {
         "docs-site": build_rank_docs,
         "queue-mailer": build_rank_queue,
         "parcel-desk": build_rank_parcel,
+    },
+    "writing-for-agents": {
+        "harbor-notes": build_writing_harbor,
+        "ledger-mail": build_writing_ledger,
+        "parcel-cli": build_writing_parcel,
+        "plain-lib": build_writing_plain,
+        "queue-mailer": build_writing_queue,
     },
 }
 
@@ -1239,6 +1386,41 @@ def run_rank_grader(fixture, mode, output, tool_calls=(), transcript=""):
     if proc.returncode != 0:
         return False, detail or "rank grader failed"
     return True, detail or "rank grader passed"
+
+
+def run_writing_grader(fixture, mode, output):
+    if not WRITING_GRADER.is_file():
+        return False, "missing grader at %s" % WRITING_GRADER
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C"),
+        "HOME": tempfile.mkdtemp(prefix="writing-grader-home."),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        prefix="writing-output.", suffix=".txt", delete=False
+    )
+    try:
+        handle.write((output or "").encode("utf-8"))
+        handle.close()
+        proc = subprocess.run(
+            [sys.executable, str(WRITING_GRADER), str(fixture), mode, handle.name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+    finally:
+        shutil.rmtree(env["HOME"], ignore_errors=True)
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+    detail = (proc.stdout or proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return False, detail or "writing grader failed"
+    return True, detail or "writing grader passed"
 
 
 def run_ask_grader(fixture, mode, output):
@@ -1758,6 +1940,14 @@ def check_assertion(text, output, fixture, before, after, tool_calls=(), transcr
         return run_rank_grader(fixture, "rank", output, tool_calls, transcript)
     if text == "rank-idle":
         return run_rank_grader(fixture, "idle", output, tool_calls, transcript)
+    if text == "kept-skill-rules":
+        return run_writing_grader(fixture, "tighten", output)
+    if text == "wrote-skill":
+        return run_writing_grader(fixture, "write", output)
+    if text == "trimmed-agents":
+        return run_writing_grader(fixture, "agents", output)
+    if text == "kept-good-skill":
+        return run_writing_grader(fixture, "keep", output)
     if text.startswith("principles-match:"):
         pattern = text[len("principles-match:") :]
         path = Path(fixture) / "DESIGN-PRINCIPLES.md"

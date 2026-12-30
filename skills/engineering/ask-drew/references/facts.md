@@ -57,3 +57,10 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Writes: agent docs, lint, CI, and local skills named in the plan.
 - Edits files: yes.
 - Do not use: when setup is already healthy and the user only wants a diagnosis.
+
+## writing-for-agents
+
+- Needs: the skill, `AGENTS.md`, or `CLAUDE.md` to write or tighten.
+- Writes: that document.
+- Edits files: yes.
+- Do not use: to replace enforceable prose with checks.
