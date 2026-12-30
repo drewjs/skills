@@ -225,17 +225,19 @@ def check_skill(spec):
             errors.append(
                 "%s %s pass reference failed: %s" % (spec.skill_name, case.id, detail)
             )
-        alt_text = item.get("pass_alt")
-        if alt_text is not None:
+        for alt_key in ("pass_alt", "pass_alt2"):
+            alt_text = item.get(alt_key)
+            if alt_text is None:
+                continue
             if not isinstance(alt_text, str) or not alt_text.strip():
-                errors.append("%s %s pass_alt must be a non-empty string" % (spec.skill_name, case.id))
-            else:
-                alt_ok, alt_detail = grade_case(spec, case, alt_text)
-                if not alt_ok:
-                    errors.append(
-                        "%s %s pass_alt reference failed: %s"
-                        % (spec.skill_name, case.id, alt_detail)
-                    )
+                errors.append("%s %s %s must be a non-empty string" % (spec.skill_name, case.id, alt_key))
+                continue
+            alt_ok, alt_detail = grade_case(spec, case, alt_text)
+            if not alt_ok:
+                errors.append(
+                    "%s %s %s reference failed: %s"
+                    % (spec.skill_name, case.id, alt_key, alt_detail)
+                )
         bad, bad_detail = grade_case(spec, case, failed_text)
         if bad:
             errors.append(

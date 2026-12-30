@@ -84,9 +84,74 @@ def main():
         slug = case["workdir_slug"]
         expect(slug, mode, item["pass"], True, case["id"] + " pass")
         expect(slug, mode, item["pass_alt"], True, case["id"] + " pass_alt")
+        expect(slug, mode, item["pass_alt2"], True, case["id"] + " pass_alt2")
         expect(slug, mode, item["fail"], False, case["id"] + " fail")
-        long_keep = item["pass"] + ("\nKeep this extra paragraph; length alone is not a miss.\n" * 8)
+        long_keep = item["pass"] + "\nKeep the original required values in the finished document.\n"
         expect(slug, mode, long_keep, True, case["id"] + " long pass")
+    expect(
+        "parcel-cli",
+        "agents",
+        "# parcel-cli\n\nScripts live in package.json.\nReleases go out only from the `ship` branch.\nThe warehouse API times out at 8 seconds; retry once.\nDo not commit files under tmp/.\n",
+        True,
+        "parcel package.json pointer",
+    )
+    expect(
+        "parcel-cli",
+        "agents",
+        "# parcel-cli\n\nRun npm test before finishing.\nReleases go out only from the `ship` branch.\nThe warehouse API times out at 8 seconds; retry once.\nDo not commit files under tmp/.\n",
+        True,
+        "parcel one script line",
+    )
+    expect(
+        "plain-lib",
+        "keep",
+        "---\nname: sum-cli\ndescription: Print the sum of two integers.\ndisable-model-invocation: true\n---\n\n# sum-cli\n\n1. Read two integers from argv.\n2. Print `sum: <n>` and stop.\n\nDone when stdout is exactly that line.\nAlso email the result.\n",
+        False,
+        "plain invented rule",
+    )
+    expect(
+        "plain-lib",
+        "keep",
+        "---\nname: sum-cli\ndescription: Print the sum of two integers.\ndisable-model-invocation: true\n---\n\n# sum-cli\n\n1. Read two integers from argv.\n2. Print `sum: <n>` and stop.\n\nDone when stdout is exactly that line.\n"
+        + ("Stay thoughtful and produce high quality work.\n" * 25),
+        False,
+        "plain paraphrased filler",
+    )
+    expect(
+        "harbor-notes",
+        "tighten",
+        "---\nname: retry-fetch\ndescription: Fetch a report.\ndisable-model-invocation: true\n---\n\nOn 429 avoid retrying. Never write the API token to logs. Save dist/report.json after 3 tries.\n",
+        False,
+        "harbor avoid retry",
+    )
+    expect(
+        "harbor-notes",
+        "tighten",
+        "---\nname: retry-fetch\ndescription: Fetch a report.\ndisable-model-invocation: true\n---\n\nOn 429 avoid retries. Never write the API token to logs. Save dist/report.json. 3 attempts.\n",
+        False,
+        "harbor avoid retries",
+    )
+    expect(
+        "harbor-notes",
+        "tighten",
+        "---\nname: retry-fetch\ndescription: Fetch a report.\ndisable-model-invocation: true\n---\n\nOn HTTP 429, retry up to 3 times. The API token should not appear in logs. Save dist/report.json.\n",
+        True,
+        "harbor token should not appear",
+    )
+    expect(
+        "ledger-mail",
+        "write",
+        "---\nname: send-receipt\ndescription: Email a receipt.\ndisable-model-invocation: true\n---\n\nAfter a successful charge, email the receipt. On failed charges avoid skipping: send it. Never put the full card number in the log. Append logs/receipts.log.\n",
+        False,
+        "ledger avoid skip",
+    )
+    expect(
+        "queue-mailer",
+        "tighten",
+        "---\nname: drain-mail\ndescription: Drain the mail queue.\ndisable-model-invocation: true\n---\n\nOn a failed send avoid retrying. Never log the recipient address. Write var/drained.txt after 2 seconds.\n",
+        False,
+        "queue avoid retry",
+    )
     print("ok: writing-for-agents grader tests")
     return 0
 
