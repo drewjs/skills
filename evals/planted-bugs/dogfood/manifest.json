@@ -1,0 +1,22 @@
+{
+  "bugs": [
+    {
+      "id": "agents-line-cap",
+      "behavior": "scripts/check-skills.sh fails when AGENTS.md exceeds 32 lines",
+      "patch": "agents-line-cap.patch",
+      "probe": "grep -q 'cap is 32' scripts/check-skills.sh"
+    },
+    {
+      "id": "reserved-collision",
+      "behavior": "scripts/check-skills.sh fails when a skill name collides with reserved.txt",
+      "patch": "reserved-collision.patch",
+      "probe": "grep -q \"collides with a reserved\" scripts/check-skills.sh"
+    },
+    {
+      "id": "readme-mention",
+      "behavior": "scripts/check-skills.sh fails when a public skill is missing from README.md",
+      "patch": "readme-mention.patch",
+      "probe": "grep -q \"public skill '\\$fm_name' not mentioned in README.md\" scripts/check-skills.sh"
+    }
+  ]
+}

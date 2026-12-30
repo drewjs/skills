@@ -32,6 +32,8 @@ Guidance: prove the work with a repo-local verification skill that drives the re
 
 `rank-backlog` is optional when the user wants the open work ordered. It ranks only items the repo already has, uses a goals file when one exists, and does not start the work.
 
+`planted-bugs` is optional when the user wants to know whether the named check would catch a bug. It plants patches in a disposable copy and leaves the working tree untouched.
+
 A review after proof is optional. When pstack is installed, send reviewers to `interrogate`. Without pstack, this repo has no review skill. Suggest a fresh agent that did not write the change.
 
 ## Measuring a skill

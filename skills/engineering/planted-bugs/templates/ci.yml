@@ -1,0 +1,26 @@
+# Opt-in. Copy to .github/workflows/planted-bugs.yml only when asked.
+name: planted-bugs
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  planted-bugs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run planted bugs
+        env:
+          PLANTED_BUGS_CHECK: ${{ vars.PLANTED_BUGS_CHECK }}
+        run: |
+          test -n "$PLANTED_BUGS_CHECK"
+          python3 .agents/skills/planted-bugs/scripts/run-planted-bugs.py \
+            --repo . \
+            --check "$PLANTED_BUGS_CHECK" \
+            --bugs .planted-bugs

@@ -37,6 +37,13 @@ Use these notes when a follow-up asks what a skill needs, what it writes or retu
 - Edits files: no.
 - Do not use: to start the work, edit files, close issues, invent items, or invent impact numbers.
 
+## planted-bugs
+
+- Needs: the target repository, a named check command, and behaviors from `GOALS.md`, tests, or the README.
+- Returns: caught or surviving planted bugs. Survivors name the behavior and the missing check.
+- Edits files: no. Patches stay outside the repository. The runner uses a disposable copy.
+- Do not use: to fix the bug, deploy, publish, or migrate.
+
 ## project-goals
 
 - Needs: the target repository.

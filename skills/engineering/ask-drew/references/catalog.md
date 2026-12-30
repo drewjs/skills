@@ -14,6 +14,7 @@ A bare install takes every public skill. Install one public skill with `npx skil
 - `create-eval` (public, user-invoked): Build a blinded skill eval with a preregistered promote bar, a control arm, a holdout split, and a negative-control task.
 - `design-principles` (public, user-invoked): Write or update DESIGN-PRINCIPLES.md of project-specific tradeoffs, defaults, and hard invariants with enforceable checks.
 - `empirical-research` (public, user-invoked): Investigate a new ask or idea against this repository's evidence and return one checked recommendation.
+- `planted-bugs` (public, user-invoked): Show whether this repo's checks would catch a bug by planting patches in a disposable copy.
 - `project-goals` (public, user-invoked): Write or update GOALS.md of measurable project and subsystem goals in priority order.
 - `rank-backlog` (public, user-invoked): Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.
 
