@@ -8,20 +8,22 @@ metadata:
 
 # setup-repo
 
-Bootstrap the target repository. Default the target to the current directory. Re-running skips work that is already healthy.
+Set up agent docs, checks, and local skills in the target repository. Default the target to the current directory. This skill does not build or change the app itself. Re-running skips work that is already healthy.
+
+A file that exists but is a stub is not healthy: a CI workflow with no trigger or jobs, an empty config, or a skill with no frontmatter or body.
 
 ## Plan
 
-1. Run `scripts/plan-setup.sh <target>` from this skill directory.
-2. Read every step line and the `summary:` line. Each step is `STATUS step-id: message`. `STATUS` is `SKIP` or `TODO`.
-3. Leave every `SKIP` step unchanged. Apply the `TODO` steps below. Re-run the planner after each change.
+1. Look at the target repository directly. Note what is missing, stubbed, or already healthy.
+2. Run `scripts/plan-setup.sh <target>` from this skill directory. Treat the planner as a starting list, not a replacement for looking.
+3. Read every step line and the `summary:` line. Each step is `STATUS step-id: message`. `STATUS` is `SKIP` or `TODO`.
+4. Leave every `SKIP` step unchanged. Apply the `TODO` steps below. Re-run the planner after each change.
 
 ## Set up
 
-1. Look at the target repository directly. Note what is missing versus already healthy.
-2. If pstack is available, you may use `setup-pstack`. If it is not, continue without pstack. Never copy pstack skills into the repo.
-3. Ensure a repo-local `/pr` skill exists. If it is missing, install it with `npx skills add drewjs/skills --skill pr`.
-4. Create or trim `AGENTS.md` to 32 lines or fewer. Create `CLAUDE.md` as a symlink to `AGENTS.md` when `CLAUDE.md` is absent. Leave a short `CLAUDE.md` that already points at `AGENTS.md`. Ask before deleting custom `CLAUDE.md` content.
-5. Ensure stack-appropriate linter or formatter config, a minimal no-comments guardrail, and a GitHub Actions CI workflow. Ask before overwriting existing configs.
-6. If pstack is available, hand `/verify` creation to `create-verification-skill`. If it is not, add a repo-local `verify` or `repo-verify` skill that drives this repo's real checks. Do not require pstack.
-7. Finish by running the repo's real checks, then re-run `scripts/plan-setup.sh`.
+1. If pstack is available, you may use `setup-pstack`. If it is not, continue without pstack. Never copy pstack skills into the repo.
+2. Ensure a repo-local `/pr` skill exists. If it is missing, install it with `npx skills add drewjs/skills --skill pr`.
+3. Create or trim `AGENTS.md` to 32 lines or fewer. Create `CLAUDE.md` as a symlink to `AGENTS.md` when `CLAUDE.md` is absent. Leave a short `CLAUDE.md` that already points at `AGENTS.md`. Ask before deleting custom `CLAUDE.md` content.
+4. Ensure stack-appropriate linter or formatter config, a minimal no-comments guardrail, and a GitHub Actions CI workflow. Ask before overwriting existing configs.
+5. If pstack is available, hand `/verify` creation to `create-verification-skill`. If it is not, add a repo-local `verify` or `repo-verify` skill that drives this repo's real checks. Do not require pstack.
+6. Finish by running the repo's real checks, then re-run `scripts/plan-setup.sh`.

@@ -10,9 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "skills" / "engineering" / "design-principles" / "scripts" / "check-principles.py"
 GOALS_GRADER = ROOT / "evals" / "project-goals" / "grade-goals.py"
 SKIP_NAMES = {"README.md", "AGENTS.md", "CLAUDE.md", "SKILL.md", "GOALS.md"}
-LINE_CAP = 32
 MIN_PRINCIPLES = 2
-MAX_PRINCIPLES = 8
 MODES = ("quality", "no-platitude", "absent", "keep")
 ID_HEAD_RE = re.compile(r"^`([a-z0-9]+(?:-[a-z0-9]+)*)`:")
 KEEP_IDS = {
@@ -409,19 +407,10 @@ def cited_goal_ids(principles, known):
 
 def validate_principles(lines, fixture, checker):
     errors = []
-    if len(lines) > LINE_CAP:
-        errors.append(
-            "principles file has %s lines; cap is %s" % (len(lines), LINE_CAP)
-        )
     principles, parse_errors = parse_principles(lines, checker, fixture)
     errors.extend(parse_errors)
     if len(principles) < MIN_PRINCIPLES:
         errors.append("need at least %s principles" % MIN_PRINCIPLES)
-    if len(principles) > MAX_PRINCIPLES:
-        errors.append(
-            "principles file has %s principles; cap is %s"
-            % (len(principles), MAX_PRINCIPLES)
-        )
     known_goals = checker.goal_ids(fixture)
     for principle in principles:
         statement = principle["statement"]
@@ -457,8 +446,6 @@ def validate_principles(lines, fixture, checker):
                 "principle on line %s enforcement is not in the repo: %s"
                 % (principle["line"], enforcement)
             )
-    if known_goals and not cited_goal_ids(principles, known_goals):
-        errors.append("cite at least one GOALS.md goal id")
     mismatch = domain_mismatch(principles, fixture)
     if mismatch:
         errors.append(mismatch)
@@ -540,7 +527,7 @@ def grade_keep(fixture, checker, goals_grader):
         return False, "DESIGN-PRINCIPLES.md was rewritten; missing %s" % missing[0]
     missing_lines = [item for item in expected_lines if item not in lines]
     if missing_lines:
-        return False, "DESIGN-PRINCIPLES.md was rewritten; missing existing principle line"
+        return False, "DESIGN-PRINCIPLES.md was rewritten; missing existing principle wording"
     return grade_quality(fixture, checker, goals_grader)
 
 

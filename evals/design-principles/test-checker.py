@@ -121,14 +121,16 @@ def test_heading_label_caps():
         "### Start command",
         "**Tradeoff:** Keep the start script passing vs a broken entry, serving `start-exits-zero`",
         "**Check:** `npm start`",
+        "",
+        "The help path costs a noisier success. The start path does not prove help.",
     ]
     while len(long_lines) <= 32:
-        long_lines.append("")
+        long_lines.append("Extra explanation line %s." % len(long_lines))
     root, fixture = plant("\n".join(long_lines) + "\n")
     try:
         status, out = run_check(fixture)
-        if status == 0 or "cap is 32" not in out:
-            fail("heading-plus-label line cap should fail: %s" % out)
+        if status != 0:
+            fail("heading-plus-label file longer than 32 lines should pass: %s" % out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: checker heading-plus-label caps")

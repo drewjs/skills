@@ -2,7 +2,7 @@
 
 ## Project
 
-- `tests-pass`: `npm test` passes.
+- `tests-pass`: the test suite passes.
 
 ## cli
 

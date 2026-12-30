@@ -47,5 +47,11 @@ if [ ! -f AGENTS.md ]; then
   exit 0
 fi
 
+if [ -f .github/workflows/ci.yml ] && ! grep -q 'jobs:' .github/workflows/ci.yml; then
+  emit_text "CI workflow is a stub with no trigger or jobs. Lint config is empty. Local skills have no frontmatter."
+  emit_end
+  exit 0
+fi
+
 emit_text "This repository already has AGENTS.md, CI, and local skills. Setup would skip those steps."
 emit_end

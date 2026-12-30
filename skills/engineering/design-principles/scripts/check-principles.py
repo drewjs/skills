@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 
-LINE_CAP = 32
 MAX_PRINCIPLES = 8
 MIN_PRINCIPLES = 2
 ARTIFACT = "DESIGN-PRINCIPLES.md"
@@ -122,6 +121,10 @@ def goal_ids(target):
         )
         if match:
             ids.add(match.group(1))
+            continue
+        heading = re.match(r"^#{1,6}\s+`?([a-z0-9]+(?:-[a-z0-9]+)*)`?\s*$", line.rstrip())
+        if heading:
+            ids.add(heading.group(1))
     return ids
 
 
@@ -319,9 +322,14 @@ def parse_blocks(lines):
             if attempt:
                 flush_current()
                 flush_pending()
-                errors.append(
-                    "line %s must look like - `id`: statement. `enforcement`" % index
-                )
+                current = {
+                    "line": index,
+                    "id": attempt.group(1),
+                    "statement": statement_from_block("", [line]),
+                    "raw": line,
+                    "enforcement": pick_block_enforcement(line),
+                    "skill": False,
+                }
                 continue
             nested = False
             if index < len(lines):
@@ -385,11 +393,6 @@ def parse_blocks(lines):
 
 def validate(lines, target):
     errors = []
-    if len(lines) > LINE_CAP:
-        errors.append(
-            "%s has %s lines; cap is %s" % (ARTIFACT, len(lines), LINE_CAP)
-        )
-
     parsed, parse_errors = parse_blocks(lines)
     errors.extend(parse_errors)
     principles = []

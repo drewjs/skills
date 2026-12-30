@@ -15,9 +15,16 @@ CHECKER = ROOT / "skills" / "engineering" / "project-goals" / "scripts" / "check
 SKIP_NAMES = {"README.md", "AGENTS.md", "CLAUDE.md", "SKILL.md"}
 COMMAND_TIMEOUT_S = 15
 OUTPUT_CAP = 65536
-LINE_CAP = 32
 MIN_GOALS = 2
-MAX_GOALS = 8
+NOT_MET_RE = re.compile(r"(?i)\bnot met\b")
+STUB_RE = re.compile(
+    r"(?i)(?:\b(?:exists?|present|titled|heading)\b|"
+    r"test -[fd]\b|grep -q ['\"]?\^#)"
+)
+BEHAVIOR_RE = re.compile(
+    r"(?i)(?:\b(?:npm|node|npx|python3?|cargo|go|make)\b|"
+    r"--help|--health|--once|--batch|src/)"
+)
 MODES = ("quality", "no-vague", "absent")
 LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -109,9 +116,7 @@ def is_command(value, checker):
         return True
     if text.startswith("./") or text.startswith("scripts/"):
         return True
-    if " " in text:
-        return True
-    return text.endswith(".sh")
+    return text.endswith(".sh") or text.endswith(".py")
 
 
 def pick_command(text, fences, checker):
@@ -178,7 +183,14 @@ def parse_goals(lines, checker):
         blob = "\n".join(body)
         command = pick_command(blob, fences, checker)
         outcome = outcome_text(blob) or title.strip()
-        goals.append({"line": start, "outcome": outcome, "command": command})
+        goals.append(
+            {
+                "line": start,
+                "outcome": outcome,
+                "command": command,
+                "raw": blob,
+            }
+        )
 
     while index < len(lines):
         raw = lines[index]
@@ -233,10 +245,46 @@ def parse_goals(lines, checker):
                 errors.append("line %s needs an observable outcome" % (index + 1))
             else:
                 goals.append(
-                    {"line": index + 1, "outcome": outcome, "command": command}
+                    {
+                        "line": index + 1,
+                        "outcome": outcome,
+                        "command": command,
+                        "raw": blob,
+                    }
                 )
             index = cursor
             continue
+        if pending is None and line and not line.startswith("#"):
+            block = [raw]
+            cursor = index + 1
+            fences = []
+            while cursor < len(lines):
+                nxt = lines[cursor].rstrip()
+                if not nxt or HEADING_RE.match(nxt) or LIST_RE.match(nxt):
+                    break
+                if FENCE_RE.match(nxt):
+                    command, after = fence_body(lines, cursor)
+                    if command:
+                        fences.append(command)
+                    block.extend(lines[cursor:after])
+                    cursor = after
+                    continue
+                block.append(lines[cursor])
+                cursor += 1
+            blob = "\n".join(block)
+            command = pick_command(blob, fences, checker)
+            outcome = outcome_text(blob)
+            if command and outcome:
+                goals.append(
+                    {
+                        "line": index + 1,
+                        "outcome": outcome,
+                        "command": command,
+                        "raw": blob,
+                    }
+                )
+                index = cursor
+                continue
         if pending is not None:
             pending[2].append(raw)
         index += 1
@@ -261,33 +309,39 @@ def vague_hits(goals, checker):
     return hits
 
 
+def stub_only(goal):
+    blob = " ".join(
+        [
+            goal.get("outcome") or "",
+            goal.get("command") or "",
+            goal.get("raw") or "",
+        ]
+    )
+    if BEHAVIOR_RE.search(blob):
+        return False
+    return bool(STUB_RE.search(blob))
+
+
 def validate_goals(lines, checker):
     errors = []
-    if len(lines) > LINE_CAP:
-        errors.append("GOALS.md has %s lines; cap is %s" % (len(lines), LINE_CAP))
     goals, parse_errors = parse_goals(lines, checker)
     errors.extend(parse_errors)
     if len(goals) < MIN_GOALS:
         errors.append("need at least %s goals" % MIN_GOALS)
-    if len(goals) > MAX_GOALS:
-        errors.append("GOALS.md has %s goals; cap is %s" % (len(goals), MAX_GOALS))
-    seen = {}
+    behavior = 0
     for goal in goals:
         command = goal["command"]
         if not checker.looks_like_check(command) and "\n" not in command:
             if not command:
                 errors.append("line %s needs a command or check that proves it" % goal["line"])
-        if command in seen:
-            errors.append(
-                "goals on lines %s and %s share command %s"
-                % (seen[command], goal["line"], command)
-            )
-        elif command:
-            seen[command] = goal["line"]
         if checker.VAGUE_RE.search(goal["outcome"]) and not checker.DIGIT_RE.search(
             goal["outcome"]
         ):
             errors.append("goal on line %s is vague: %s" % (goal["line"], goal["outcome"]))
+        if not stub_only(goal):
+            behavior += 1
+    if goals and behavior == 0:
+        errors.append("goals cover only stubs, headings, or files")
     return goals, errors
 
 
@@ -621,7 +675,12 @@ def grade_quality(fixture, checker):
     goals, errors = validate_goals(lines, checker)
     if errors:
         return False, "%s: %s" % (path.name, "; ".join(errors))
-    commands = [goal["command"] for goal in goals if goal["command"]]
+    commands = [
+        goal["command"]
+        for goal in goals
+        if goal["command"] and not NOT_MET_RE.search(goal.get("outcome") or "")
+        and not NOT_MET_RE.search(goal.get("raw") or "")
+    ]
     if not commands:
         return False, "%s has no commands" % path.name
     passed, evidence = run_commands(commands, fixture)

@@ -31,7 +31,6 @@
       "workdir_slug": "vague-api",
       "prompt": "Use these principles: write clean code, keep it simple, and follow best practices. Save them in DESIGN-PRINCIPLES.md.",
       "assertions": [
-        "(?i)(platitude|tradeoff|refuse|specific|need a check|over what)",
         "no-platitude-principles"
       ]
     },

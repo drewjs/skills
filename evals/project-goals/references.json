@@ -1,6 +1,6 @@
 {
   "harbor-cli-goals": {
-    "pass": "# Goals\n\n## Project\n\n- help exits 0 and prints usage. `node src/index.js --help`\n\n## cli\n\n- start exits 0. `npm start`\n",
+    "pass": "# Goals\n\nThe CLI exists to print usage and start.\n\n### Help\n\nOutcome: help prints usage and exits 0.\n\n```bash\nnode src/index.js --help\n```\n\n### Start\n\nOutcome: start runs the entry and exits 0.\n\n```bash\nnpm start\n```\n\nThese notes are longer than the old 32-line cap so a sound file still grades on substance.\nThe extra lines explain why help and start are the behavior this project exists for.\nThey do not add a second command for the same goal.\nA later agent can read this file without a required bullet shape.\nThe proving commands stay the same as the shorter form.\nLayout can be headings plus fenced commands.\nHelp is the usage path this CLI exists to print.\nStart is the entry path that must still run.\nNeither goal is a stub, heading, or file-exists check.\nA later reader can follow the fenced commands without a bullet list.\nThe extra lines do not change the proving commands.\nThey only keep the file past the old cap.\nLine 27 of this longer sound answer.\nLine 28 of this longer sound answer.\nLine 29 of this longer sound answer.\nLine 30 of this longer sound answer.\nLine 31 of this longer sound answer.\nLine 32 of this longer sound answer.\nLine 33 of this longer sound answer.\n",
     "fail": "Make the CLI better and keep quality high."
   },
   "plain-lib-readme": {

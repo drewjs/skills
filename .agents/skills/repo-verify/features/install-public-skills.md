@@ -21,7 +21,7 @@ Preconditions:
 - The install target is a temp directory, not this checkout.
 
 - **Install into a temp project.** Run `.agents/skills/repo-verify/helpers/drive.sh install-public-skills`. The helper runs `scripts/smoke-install.sh`, which creates a temp directory and runs `npx skills add <repo> -y --no-telemetry --agent cursor`.
-- **Confirm installed set.** The temp project's `.agents/skills/` contains exactly the public skills under `skills/engineering/` and `skills/misc/`, including `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, and `ask-drew`. It contains executable `.agents/skills/create-eval/scripts/validate-eval-spec.py`, `.agents/skills/project-goals/scripts/check-goals.py`, `.agents/skills/design-principles/scripts/check-principles.py`, and `.agents/skills/empirical-research/scripts/check-note.py`. It contains `.agents/skills/ask-drew/references/catalog.md`. It does not contain `setup-repo`.
+- **Confirm installed set.** The temp project's `.agents/skills/` contains exactly the public skills under `skills/engineering/` and `skills/misc/`, including `pr`, `create-eval`, `project-goals`, `design-principles`, `empirical-research`, `rank-backlog`, and `ask-drew`. It contains executable `.agents/skills/create-eval/scripts/validate-eval-spec.py`, `.agents/skills/project-goals/scripts/check-goals.py`, and `.agents/skills/design-principles/scripts/check-principles.py`. It contains `.agents/skills/ask-drew/references/catalog.md`. It does not contain `setup-repo`.
 - **Proof.** Read `.scratch/verify-evidence/<run-id>/install-public-skills.txt`. The transcript shows the smoke command and `ok: smoke install passed`.
 
 ## Gotchas

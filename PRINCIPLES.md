@@ -1,6 +1,7 @@
 # Principles
 
 - Keep agent instructions short. `scripts/check-skills.sh` fails when `AGENTS.md` exceeds 32 lines.
+- Skills stay lean by default; a longer one is fine when it measures better.
 - Skip comment slop. Scripts and skills keep a comment only when the constraint is not already in the code.
 - Prove the real artifact. `/repo-verify` drives `npx skills` and the repo helpers before a PR.
 - Encode a repeated rule as a check. `scripts/check-skills.sh` owns layout, README, provenance, and track rules.

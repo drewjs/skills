@@ -4,13 +4,14 @@ import sys
 from pathlib import Path
 
 
-LINE_CAP = 32
-MAX_GOALS = 8
 MIN_GOALS = 2
 GOAL_RE = re.compile(
     r"^- `([a-z0-9]+(?:-[a-z0-9]+)*)`: (.+)\. `([^`]+)`$"
 )
-HEADING_RE = re.compile(r"^## (.+)$")
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+LIST_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$")
+FENCE_RE = re.compile(r"^```")
+SPAN_RE = re.compile(r"`([^`]+)`")
 VAGUE_RE = re.compile(
     r"\b(?:better|best|good|great|nice|quality|fast|faster|improve(?:d|s|ment)?|"
     r"robust|scalable|clean|modern|seamless|delightful|excellent|performant|"
@@ -19,15 +20,24 @@ VAGUE_RE = re.compile(
 )
 DIGIT_RE = re.compile(r"\d")
 BAR_RE = re.compile(
-    r"(?i)\b(?:exits?|prints?|passes|fails?|returns?|writes?|equals?|bar)\b|\b\d+\b"
+    r"(?i)\b(?:exits?|prints?|passes|fails?|returns?|writes?|equals?|bar|not met)\b|\b\d+\b"
 )
 PRIORITY_ID_RE = re.compile(
     r"^(?:\d+[.)]\s+|[-*]\s+)`([a-z0-9]+(?:-[a-z0-9]+)*)`\s*$"
 )
 CHECK_RE = re.compile(
     r"^(?:\./|scripts/|npx |npm |pnpm |yarn |python3? |node |make(?: |$)|"
-    r"cargo |go |bash |sh |bun |deno |ruby |uv )"
+    r"cargo |go |bash |sh |bun |deno |ruby |uv |test |grep )"
 )
+STUB_RE = re.compile(
+    r"(?i)(?:\b(?:exists?|present|titled|heading)\b|"
+    r"test -[fd]\b|grep -q ['\"]?\^#)"
+)
+BEHAVIOR_RE = re.compile(
+    r"(?i)(?:\b(?:npm|node|npx|python3?|cargo|go|make)\b|"
+    r"--help|--health|--once|--batch|src/)"
+)
+NOT_MET_RE = re.compile(r"(?i)\bnot met\b")
 
 
 def emit(message):
@@ -40,7 +50,12 @@ def looks_like_check(check):
         return False
     if CHECK_RE.search(value):
         return True
-    return " " in value or "/" in value or value.endswith(".sh") or value.endswith(".py")
+    return (
+        value.startswith("./")
+        or value.startswith("scripts/")
+        or value.endswith(".sh")
+        or value.endswith(".py")
+    )
 
 
 def parse_args(argv):
@@ -62,71 +77,212 @@ def load_lines(path):
     return text.splitlines(), []
 
 
-def validate(lines):
-    errors = []
-    if len(lines) > LINE_CAP:
-        errors.append("GOALS.md has %s lines; cap is %s" % (len(lines), LINE_CAP))
+def fence_body(lines, start):
+    body = []
+    index = start + 1
+    while index < len(lines):
+        if FENCE_RE.match(lines[index].rstrip()):
+            return "\n".join(body).strip(), index + 1
+        body.append(lines[index])
+        index += 1
+    return "\n".join(body).strip(), index
 
-    section = None
-    seen_project = False
-    seen_priority = False
-    subsystems = []
+
+def pick_command(text):
+    spans = [span.strip() for span in SPAN_RE.findall(text or "") if span.strip()]
+    checks = [span for span in spans if looks_like_check(span)]
+    if checks:
+        return checks[-1]
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if looks_like_check(line) and not line.startswith("#"):
+            return line
+    return ""
+
+
+def outcome_text(text):
+    cleaned = SPAN_RE.sub(" ", text or "")
+    cleaned = re.sub(r"[*_`#]+", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip(" :-")
+
+
+def parse_goals(lines):
     goals = []
-    seen_ids = set()
-    seen_checks = {}
+    errors = []
+    index = 0
+    pending = None
     priority_ids = []
+    in_priority = False
 
-    for index, raw in enumerate(lines, start=1):
+    def flush_pending():
+        nonlocal pending
+        if pending is None:
+            return
+        title, start, body = pending
+        pending = None
+        if title.strip().lower() in {"goals", "priority"}:
+            return
+        if not any((line or "").strip() for line in body):
+            return
+        blob = "\n".join(body)
+        command = pick_command(blob)
+        if not command:
+            for raw in body:
+                if FENCE_RE.match(raw.rstrip()):
+                    continue
+            fences = []
+            cursor = 0
+            while cursor < len(body):
+                if FENCE_RE.match(body[cursor].rstrip()):
+                    command_body, cursor = fence_body(body, cursor)
+                    if command_body:
+                        fences.append(command_body)
+                    continue
+                cursor += 1
+            if fences:
+                command = fences[-1].splitlines()[0].strip()
+        outcome = outcome_text(blob) or title.strip()
+        if not command and not outcome:
+            return
+        if any(LIST_RE.match(line.rstrip()) for line in body) and not command:
+            return
+        goals.append(
+            {
+                "line": start,
+                "id": "",
+                "outcome": outcome,
+                "command": command,
+                "raw": blob,
+            }
+        )
+
+    while index < len(lines):
+        raw = lines[index]
         line = raw.rstrip()
-        if not line or line.startswith("# Goals"):
-            continue
         heading = HEADING_RE.match(line)
         if heading:
-            title = heading.group(1).strip()
-            if not title:
-                errors.append("line %s has an empty heading" % index)
-                section = None
+            flush_pending()
+            title = heading.group(2).strip()
+            in_priority = title.lower() == "priority"
+            if in_priority or title.lower() == "goals":
+                pending = None
+                index += 1
                 continue
-            if title == "Project":
-                seen_project = True
-                section = "Project"
-            elif title == "Priority":
-                seen_priority = True
-                section = "Priority"
-            else:
-                subsystems.append(title)
-                section = title
+            pending = (title, index + 1, [])
+            index += 1
             continue
-        if section == "Priority":
+        if in_priority:
             match = PRIORITY_ID_RE.match(line)
-            if not match:
-                errors.append("line %s must list a goal id in priority order" % index)
-                continue
-            priority_ids.append(match.group(1))
+            if match:
+                priority_ids.append(match.group(1))
+            index += 1
             continue
-        if not line.startswith("- "):
-            errors.append("line %s is not a goal bullet" % index)
-            continue
-        if section is None:
-            errors.append("line %s is a goal outside a section" % index)
-            continue
-        match = GOAL_RE.match(line)
-        if not match:
-            errors.append(
-                "line %s must look like - `id`: statement. `command`" % index
+        listed = LIST_RE.match(line)
+        if listed:
+            flush_pending()
+            item_lines = [listed.group(1)]
+            cursor = index + 1
+            fences = []
+            while cursor < len(lines):
+                nxt = lines[cursor].rstrip()
+                if HEADING_RE.match(nxt) or LIST_RE.match(nxt):
+                    break
+                if FENCE_RE.match(nxt):
+                    command_body, after = fence_body(lines, cursor)
+                    if command_body:
+                        fences.append(command_body)
+                    item_lines.extend(lines[cursor:after])
+                    cursor = after
+                    continue
+                if nxt:
+                    item_lines.append(nxt)
+                cursor += 1
+            blob = "\n".join(item_lines)
+            command = pick_command(blob)
+            if not command and fences:
+                command = fences[-1].splitlines()[0].strip()
+            skill = GOAL_RE.match(line)
+            goal_id = skill.group(1) if skill else ""
+            outcome = outcome_text(blob)
+            goals.append(
+                {
+                    "line": index + 1,
+                    "id": goal_id,
+                    "outcome": outcome,
+                    "command": command,
+                    "raw": blob,
+                }
             )
+            index = cursor
             continue
-        goal_id, statement, check = match.group(1), match.group(2).strip(), match.group(3).strip()
-        if goal_id in seen_ids:
-            errors.append("duplicate goal id %s" % goal_id)
-        seen_ids.add(goal_id)
+        if pending is None and line and not line.startswith("#"):
+            block = [raw]
+            cursor = index + 1
+            while cursor < len(lines):
+                nxt = lines[cursor].rstrip()
+                if not nxt or HEADING_RE.match(nxt) or LIST_RE.match(nxt):
+                    break
+                block.append(lines[cursor])
+                cursor += 1
+            blob = "\n".join(block)
+            command = pick_command(blob)
+            outcome = outcome_text(blob)
+            if command and outcome:
+                goals.append(
+                    {
+                        "line": index + 1,
+                        "id": "",
+                        "outcome": outcome,
+                        "command": command,
+                        "raw": blob,
+                    }
+                )
+                index = cursor
+                continue
+        if pending is not None:
+            pending[2].append(raw)
+        index += 1
+    flush_pending()
+    return goals, errors, priority_ids
+
+
+def stub_only(goal):
+    blob = " ".join(
+        [
+            goal.get("outcome") or "",
+            goal.get("command") or "",
+            goal.get("raw") or "",
+        ]
+    )
+    if BEHAVIOR_RE.search(blob):
+        return False
+    return bool(STUB_RE.search(blob))
+
+
+def validate(lines):
+    errors = []
+    goals, parse_errors, priority_ids = parse_goals(lines)
+    errors.extend(parse_errors)
+    seen_ids = set()
+    seen_checks = {}
+    behavior = 0
+    for goal in goals:
+        goal_id = goal["id"] or "line %s" % goal["line"]
+        statement = goal["outcome"]
+        check = goal["command"]
+        if goal["id"]:
+            if goal["id"] in seen_ids:
+                errors.append("duplicate goal id %s" % goal["id"])
+            seen_ids.add(goal["id"])
         if not statement:
             errors.append("goal %s has an empty statement" % goal_id)
         elif VAGUE_RE.search(statement) and not DIGIT_RE.search(statement):
             errors.append("goal %s is vague: %s" % (goal_id, statement))
-        elif not BAR_RE.search(statement):
+        elif not BAR_RE.search(statement) and not BAR_RE.search(goal.get("raw") or ""):
             errors.append("goal %s needs a verification bar" % goal_id)
-        if not looks_like_check(check):
+        if not check:
+            errors.append("goal %s needs a command or check that proves it" % goal_id)
+        elif not looks_like_check(check) and "\n" not in check:
             errors.append("goal %s needs a command or check that proves it" % goal_id)
         elif VAGUE_RE.search(check) and not DIGIT_RE.search(check) and " " not in check:
             errors.append("goal %s check is vague: %s" % (goal_id, check))
@@ -134,30 +290,19 @@ def validate(lines):
             errors.append(
                 "goals %s and %s share command %s" % (seen_checks[check], goal_id, check)
             )
-        else:
+        elif check:
             seen_checks[check] = goal_id
-        goals.append((section, goal_id))
-
-    if not seen_project:
-        errors.append("missing ## Project section")
-    if not subsystems:
-        errors.append("missing a subsystem section")
+        if not stub_only(goal):
+            behavior += 1
     if len(goals) < MIN_GOALS:
         errors.append("need at least %s goals" % MIN_GOALS)
-    if len(goals) > MAX_GOALS:
-        errors.append("GOALS.md has %s goals; cap is %s" % (len(goals), MAX_GOALS))
-    project_goals = [goal_id for section, goal_id in goals if section == "Project"]
-    if seen_project and not project_goals:
-        errors.append("## Project has no goals")
-    for title in subsystems:
-        if not any(section == title for section, _goal_id in goals):
-            errors.append("subsystem %s has no goals" % title)
-    if seen_priority:
-        goal_ids = [goal_id for _section, goal_id in goals]
-        if not priority_ids:
-            errors.append("## Priority has no goal ids")
-        elif sorted(priority_ids) != sorted(goal_ids) or len(priority_ids) != len(
-            set(priority_ids)
+    if goals and behavior == 0:
+        errors.append("goals cover only stubs, headings, or files")
+    if priority_ids:
+        goal_ids = [goal["id"] for goal in goals if goal["id"]]
+        if goal_ids and (
+            sorted(priority_ids) != sorted(goal_ids)
+            or len(priority_ids) != len(set(priority_ids))
         ):
             errors.append("## Priority must list each goal id once")
     return errors
