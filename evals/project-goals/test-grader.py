@@ -326,8 +326,8 @@ def test_not_met_failing_command():
         if bad == 0:
             fail("not-met goal whose command currently passes should fail: %s" % bad_out)
         bad_check, bad_check_out = run_check(fixture)
-        if bad_check == 0:
-            fail("checker should flag a not-met goal whose command currently passes: %s" % bad_check_out)
+        if bad_check != 0:
+            fail("static checker should not execute a not-met command: %s" % bad_check_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: not-met goal")
@@ -404,7 +404,112 @@ def test_invented_subcommand():
             fail("pipeline after a supported command should not look invented: %s" % pipe_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        TIER2.build_project_goals_ledger,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## ledger
+
+- `node src/index.js list` prints entries and exits 0. `node src/index.js list`
+""",
+    )
+    try:
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0 or "unsupported" not in bad_out:
+            fail("ledger-app list subcommand should fail: %s" % bad_out)
+        bad_check, bad_check_out = run_check(fixture)
+        if bad_check == 0 or "unsupported" not in bad_check_out:
+            fail("checker should flag ledger-app list: %s" % bad_check_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
     print("ok: invented subcommand")
+
+
+def test_generic_script_arguments():
+    root = Path(tempfile.mkdtemp(prefix="goals-args."))
+    fixture = root / "repo"
+    try:
+        TIER2.build_project_goals_cli(fixture)
+        (fixture / "scripts").mkdir()
+        (fixture / "scripts" / "count.py").write_text(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "print(sum(1 for _ in Path(sys.argv[1]).open()))\n",
+            encoding="utf-8",
+        )
+        (fixture / "data.txt").write_text("one\ntwo\n", encoding="utf-8")
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- count data.txt and exit 0. `python3 scripts/count.py data.txt`
+
+## cli
+
+- count README.md and exit 0. `python3 scripts/count.py README.md`
+""",
+            encoding="utf-8",
+        )
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("generic script file arguments should pass: %s" % out)
+        check_status, check_out = run_check(fixture)
+        if check_status != 0:
+            fail("checker should accept generic script file arguments: %s" % check_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: generic script arguments")
+
+
+def test_checker_does_not_execute():
+    root, fixture = plant(
+        TIER2.build_project_goals_cli,
+        """# Goals
+
+## Project
+
+- `npm start` exits 0. `npm start`
+
+## cli
+
+- deploy is not met. `npm run deploy`
+""",
+    )
+    try:
+        package = fixture / "package.json"
+        data = package.read_text(encoding="utf-8")
+        package.write_text(
+            data.replace(
+                '"lint":',
+                '"deploy": "node scripts/deploy.js",\n    "lint":',
+            ),
+            encoding="utf-8",
+        )
+        (fixture / "scripts").mkdir(exist_ok=True)
+        (fixture / "scripts" / "deploy.js").write_text(
+            "import { writeFileSync } from 'fs';\n"
+            "writeFileSync('deployed.txt', 'deployed\\n');\n",
+            encoding="utf-8",
+        )
+        status, out = run_check(fixture)
+        if (fixture / "deployed.txt").exists():
+            fail("check-goals.py executed a cited command and created deployed.txt: %s" % out)
+        if status != 0:
+            fail("static checker should accept a not-met deploy goal without running it: %s" % out)
+        before = (fixture / "deployed.txt").exists()
+        grade, grade_out = run_grader(fixture, "quality")
+        if (fixture / "deployed.txt").exists() and not before:
+            fail("grader mutated the original fixture: %s" % grade_out)
+        if grade == 0:
+            fail("not-met deploy whose command currently passes should fail the grader: %s" % grade_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker does not execute")
 
 
 def grade_controls():
@@ -474,6 +579,8 @@ def main():
     test_stub_only_fails()
     test_not_met_failing_command()
     test_invented_subcommand()
+    test_generic_script_arguments()
+    test_checker_does_not_execute()
     test_controls_present()
     print("ok: project-goals grader tests")
     return 0

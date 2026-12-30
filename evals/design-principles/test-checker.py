@@ -347,6 +347,20 @@ def test_accepting_and_cost_wording():
     root, fixture = plant(
         """# Design principles
 
+- Print usage on `--help`. This choice gives up a silent success, serving `help-ok`. `node src/index.js --help`
+- Keep the start script. This choice gives up dropping start, serving `start-ok`. `npm start`
+"""
+    )
+    try:
+        (fixture / "GOALS.md").write_text(COST_GOALS, encoding="utf-8")
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("natural gives-up wording should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    root, fixture = plant(
+        """# Design principles
+
 - Prefer a short help message, serving `help-ok`. `node src/index.js --help`
 - Prefer the start script, serving `start-ok`. `npm start`
 """

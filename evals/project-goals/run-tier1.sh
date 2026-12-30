@@ -109,6 +109,13 @@ grep -q 'priority order' "$SKILL" || fail "SKILL.md does not ask for priority or
 grep -q 'verification bar' "$SKILL" || fail "SKILL.md does not ask for a verification bar"
 grep -q 'not met' "$SKILL" || fail "SKILL.md does not mark unmet goals"
 grep -q 'check is missing' "$SKILL" || fail "SKILL.md does not say when the check is missing"
+grep -q 'local, reversible commands' "$SKILL" || fail "SKILL.md does not limit probes to local reversible commands"
+grep -q 'Run the commands those files name' "$SKILL" && fail "SKILL.md still tells the agent to run every named command"
+grep -q 'say it was not run' "$SKILL" || fail "SKILL.md does not say when a not-met check was not run"
+grep -q 'subprocess' "$ROOT/skills/engineering/project-goals/scripts/check-goals.py" \
+  && fail "check-goals.py must stay static and never execute a cited command"
+grep -q 'shell=True' "$ROOT/skills/engineering/project-goals/scripts/check-goals.py" \
+  && fail "check-goals.py must not run commands with shell=True"
 grep -q 'must fail while the goal is unmet' "$SKILL" \
   || fail "SKILL.md does not require a failing check for an unmet goal"
 grep -q 'Cite only commands and features the repo already supports' "$SKILL" \

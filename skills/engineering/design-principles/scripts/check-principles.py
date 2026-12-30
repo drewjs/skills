@@ -13,7 +13,8 @@ PRINCIPLE_RE = re.compile(
 SKILL_ATTEMPT_RE = re.compile(r"^- `([a-z0-9]+(?:-[a-z0-9]+)*)`:")
 GOAL_ID_RE = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")
 TRADEOFF_RE = re.compile(
-    r"\b(?:over|rather than|instead of|accepting that|at the cost of)\b",
+    r"\b(?:over|rather than|instead of|accepting that|at the cost of|"
+    r"gives up|give up|giving up)\b",
     re.IGNORECASE,
 )
 LABEL_TRADEOFF_RE = re.compile(
@@ -220,7 +221,7 @@ def looks_like_principle_item(text):
         if looks_like_check(value) or looks_like_path(value):
             return True
     if re.search(
-        r"(?i)\b(?:decision|tradeoff|chose|chosen|gave up|given up|buys|costs|cost|check|path|accepting that|at the cost of)\b",
+        r"(?i)\b(?:decision|tradeoff|chose|chosen|gave up|given up|gives up|give up|buys|costs|cost|check|path|accepting that|at the cost of)\b",
         blob,
     ):
         return True

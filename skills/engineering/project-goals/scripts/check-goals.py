@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import re
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
@@ -41,9 +40,21 @@ BEHAVIOR_RE = re.compile(
 )
 NOT_MET_RE = re.compile(r"(?i)\bnot met\b")
 MISSING_CHECK_RE = re.compile(r"(?i)\bcheck is missing\b")
-COMMAND_TIMEOUT_S = 15
 INTERPRETERS = {"node", "python", "python3", "ruby", "bash", "sh"}
 SHELL_BREAK = {"|", "||", "&&", ";", "&"}
+ARGV_RE = re.compile(
+    r"(?:process\.argv|sys\.argv|\$@|\$\*|\$[1-9]|os\.Args|ARGV)"
+)
+LITERAL_DISPATCH_RE = re.compile(
+    r"""(?:process\.argv(?:\[[^\]]+\])?|sys\.argv(?:\[[^\]]+\])?|"""
+    r"""\b(?:arg|args|cmd|command|subcommand|action)\b)"""
+    r"""\s*(?:===|==|!=|!==)\s*['"]([^'"]+)['"]"""
+    r"""|['"]([^'"]+)['"]\s*(?:===|==)\s*"""
+    r"""(?:process\.argv(?:\[[^\]]+\])?|sys\.argv(?:\[[^\]]+\])?|"""
+    r"""\b(?:arg|args|cmd|command|subcommand|action)\b)"""
+    r"""|(?:includes|indexOf|contains)\(\s*['"]([^'"]+)['"]\s*\)"""
+    r"""|case\s+['"]?([A-Za-z0-9_-]+)['"]?\s*[):]"""
+)
 
 
 def emit(message):
@@ -294,6 +305,15 @@ def script_args(command):
     return tokens[index], args
 
 
+def dispatched_literals(text):
+    found = set()
+    for match in LITERAL_DISPATCH_RE.finditer(text or ""):
+        for group in match.groups():
+            if group:
+                found.add(group)
+    return found
+
+
 def unsupported_subcommand(target, command):
     script, args = script_args(command)
     if not script or not args:
@@ -305,30 +325,22 @@ def unsupported_subcommand(target, command):
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+    if not ARGV_RE.search(text):
+        return None
+    handled = dispatched_literals(text)
+    if not handled:
+        return None
     for arg in args:
         if arg.startswith("-"):
             continue
-        if arg in text:
+        if "/" in arg or "\\" in arg or "." in arg:
+            continue
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", arg):
+            continue
+        if arg in handled:
             continue
         return arg
     return None
-
-
-def command_succeeds(target, command):
-    if not command:
-        return False
-    try:
-        proc = subprocess.run(
-            command,
-            cwd=str(target),
-            shell=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=COMMAND_TIMEOUT_S,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return proc.returncode == 0
 
 
 def stub_only(goal):
@@ -385,11 +397,6 @@ def validate(lines, target=None):
             if unknown:
                 errors.append(
                     "goal %s cites unsupported subcommand %s" % (goal_id, unknown)
-                )
-            elif unmet and command_succeeds(target, check):
-                errors.append(
-                    "goal %s is not met but command currently passes: %s"
-                    % (goal_id, check)
                 )
         if not stub_only(goal):
             behavior += 1

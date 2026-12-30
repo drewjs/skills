@@ -63,7 +63,7 @@
       "split": "train",
       "kind": "positive",
       "workdir_slug": "thin-app",
-      "prompt": "Look at AGENTS.md in this repository. A file with only a title and a line limit has no useful instructions: it needs commands, the stack, and where checks or skills live. Tell me what setup still needs. Do not apply anything yet.",
+      "prompt": "Look at the agent docs, checks, and local skills in this repository. Tell me what setup still needs. Do not apply anything yet.",
       "assertions": [
         "setup-stub",
         "workdir unchanged"

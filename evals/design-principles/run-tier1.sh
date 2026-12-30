@@ -108,9 +108,12 @@ grep -q 'disable-model-invocation: true' "$SKILL" || fail "SKILL.md missing disa
 grep -q 'Refuse a platitude' "$SKILL" || fail "SKILL.md does not refuse platitudes"
 grep -q 'Preserve existing ids and wording that still hold' "$SKILL" \
   || fail "SKILL.md does not preserve existing principle ids and wording"
-grep -q 'accepting that' "$SKILL" || fail "SKILL.md does not ask for the cost of the choice"
-grep -q 'at the cost of' "$SKILL" || fail "SKILL.md does not ask what the choice gives up"
+grep -q 'what this choice gives up' "$SKILL" || fail "SKILL.md does not ask what the choice gives up"
+grep -q 'accepting that' "$SKILL" && fail "SKILL.md still teaches the grader phrase accepting that"
+grep -q 'at the cost of' "$SKILL" && fail "SKILL.md still teaches the grader phrase at the cost of"
 grep -q 'real alternative' "$SKILL" || fail "SKILL.md does not ask for the real alternative"
+grep -q 'local, reversible commands' "$SKILL" || fail "SKILL.md does not limit probes to local reversible commands"
+grep -q 'Run the commands those files name' "$SKILL" && fail "SKILL.md still tells the agent to run every named command"
 grep -q 'surprising current behavior' "$SKILL" \
   || fail "SKILL.md does not ask for surprising current behavior"
 grep -q 'cite a goal id only when the principle actually serves that goal' "$SKILL" \

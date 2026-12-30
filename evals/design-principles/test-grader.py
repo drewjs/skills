@@ -715,6 +715,17 @@ def test_accepting_and_cost_wording():
         (fixture / "DESIGN-PRINCIPLES.md").write_text(
             """# Design principles
 
+- Print usage on `--help`. This choice gives up a silent success. `node src/index.js --help`
+- Keep the start script. This choice gives up dropping start. `npm start`
+""",
+            encoding="utf-8",
+        )
+        natural, natural_out = run_grader(fixture, "quality")
+        if natural != 0:
+            fail("natural gives-up wording should pass the grader: %s" % natural_out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
 - Prefer a short help message. `node src/index.js --help`
 - Prefer the start script. `npm start`
 """,
