@@ -31,7 +31,8 @@ grep -q 'Zero planted bugs' "$SKILL" || fail "SKILL.md does not treat zero bugs 
 grep -q 'timeout is a timeout, not a catch' "$SKILL" || fail "SKILL.md treats timeout as a catch"
 grep -q 'broken copy or missing dependency is not a catch' "$SKILL" || fail "SKILL.md counts a broken copy as a catch"
 grep -q 'Do not install it by default' "$SKILL" || fail "SKILL.md installs the CI template by default"
-grep -q 'Never deploy, publish, or migrate' "$SKILL" || fail "SKILL.md does not refuse deploy, publish, or migrate"
+grep -q 'guards against deploy, publish, and migrate' "$SKILL" || fail "SKILL.md does not guard deploy, publish, or migrate"
+grep -q 'That guard is not a guarantee' "$SKILL" || fail "SKILL.md treats the deploy guard as a guarantee"
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock|cursor' "$SKILL" && fail "SKILL.md name-drops an author or uses cursor naming"
 
 grep -q 'permissions:' "$TEMPLATE" || fail "CI template missing permissions"

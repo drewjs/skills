@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+import hashlib
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -7,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,6 +29,12 @@ def write(path, text, mode=0o644):
     path.chmod(mode)
 
 
+def git_env():
+    env = os.environ.copy()
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    return env
+
+
 def git(repo, *args):
     proc = subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -33,29 +43,69 @@ def git(repo, *args):
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=git_env(),
     )
     if proc.returncode != 0:
         fail("git %s failed: %s" % (" ".join(args), proc.stderr))
     return proc.stdout
 
 
+def file_digest(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        digest.update(handle.read())
+    return digest.hexdigest()
+
+
+def leftover_pids(pattern):
+    proc = subprocess.run(
+        ["pgrep", "-f", pattern],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    pids = []
+    for line in proc.stdout.splitlines():
+        pid = line.strip()
+        if not pid or pid == str(os.getpid()):
+            continue
+        try:
+            cmd = Path("/proc/%s/cmdline" % pid).read_bytes().replace(b"\x00", b" ").decode("utf-8", "replace")
+        except OSError:
+            continue
+        if "pgrep" in cmd:
+            continue
+        if cmd.startswith("sleep "):
+            pids.append(pid)
+    return pids
+
+
+def load_runner():
+    spec = importlib.util.spec_from_file_location("planted_bugs_runner", RUNNER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def snapshot(repo):
     files = {}
     for path in sorted(Path(repo).rglob("*")):
-        if not path.is_file() or path.is_symlink():
+        if path.is_symlink() or not path.is_file():
             continue
         rel = path.relative_to(repo).as_posix()
         if rel == ".git" or rel.startswith(".git/"):
             continue
         files[rel] = path.read_bytes()
+    index = Path(repo) / ".git" / "index"
     return {
         "files": files,
         "status": git(repo, "status", "--porcelain=v1", "-uall"),
-        "diff": git(repo, "diff"),
-        "cached": git(repo, "diff", "--cached"),
+        "diff": git(repo, "diff-files", "-p"),
+        "cached": git(repo, "diff-index", "--cached", "-p", "HEAD"),
         "stash": git(repo, "stash", "list"),
-        "branches": git(repo, "branch", "-a"),
+        "branches": git(repo, "for-each-ref", "--format=%(refname) %(objectname)"),
         "head": git(repo, "rev-parse", "HEAD"),
+        "index": file_digest(index) if index.is_file() else "",
     }
 
 
@@ -296,7 +346,7 @@ def main():
                 "--repo",
                 str(repo),
                 "--check",
-                "bash slow.sh",
+                "sleep 33.7; true",
                 "--bugs",
                 str(caught_dir),
                 "--timeout",
@@ -306,10 +356,378 @@ def main():
             stderr=subprocess.PIPE,
             text=True,
         )
-        time.sleep(0.4)
+        deadline = time.time() + 5
+        while time.time() < deadline and not leftover_pids("[s]leep 33.7"):
+            time.sleep(0.05)
+        if not leftover_pids("[s]leep 33.7"):
+            proc.kill()
+            fail("interrupt check never started sleep 33.7")
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=5)
+        leftover = leftover_pids("[s]leep 33.7")
+        if leftover:
+            fail("interrupt left the check child running: %s" % leftover)
+        if proc.returncode == 0:
+            fail("interrupt exited 0")
         expect_unchanged(interrupt_before, snapshot(repo), "interrupt")
+
+        hang_work = work / "hang-case"
+        hang_work.mkdir()
+        hang_repo = make_repo(hang_work)
+        hang_dir = write_bugs(
+            hang_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        hang_before = snapshot(hang_repo)
+        started = time.time()
+        code, out, err = run_runner(
+            hang_repo,
+            hang_dir,
+            "python3 -c \"import subprocess,time; subprocess.Popen(['sleep','41.1']); time.sleep(30)\"",
+            timeout=1,
+        )
+        elapsed = time.time() - started
+        if elapsed > 8:
+            fail("timed-out check hung for %.1fs" % elapsed)
+        leftover = leftover_pids("[s]leep 41.1")
+        if leftover:
+            fail("timeout left a grandchild running: %s" % leftover)
+        if code != 3:
+            fail("timeout with grandchild was not a timeout: %s %s %s" % (code, out, err))
+        expect_unchanged(hang_before, snapshot(hang_repo), "timeout grandchild")
+
+        link_work = work / "link-case"
+        link_work.mkdir()
+        link_repo = make_repo(link_work)
+        target = link_repo / "add.py"
+        os.symlink(str(target.resolve()), link_repo / "link")
+        git(link_repo, "add", "link")
+        git(link_repo, "commit", "-m", "add absolute link")
+        link_dir = write_bugs(
+            link_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        link_before = snapshot(link_repo)
+        before_text = target.read_text(encoding="utf-8")
+        code, out, err = run_runner(link_repo, link_dir, "echo x >> link; bash check.sh")
+        if target.read_text(encoding="utf-8") != before_text:
+            fail("check wrote through an absolute symlink into the source repo")
+        expect_unchanged(link_before, snapshot(link_repo), "symlink rewrite")
+
+        outside = work / "outside-writable.txt"
+        outside.write_text("keep\n", encoding="utf-8")
+        escape_work = work / "escape-case"
+        escape_work.mkdir()
+        escape_repo = make_repo(escape_work)
+        os.symlink(str(outside.resolve()), escape_repo / "escape")
+        git(escape_repo, "add", "escape")
+        git(escape_repo, "commit", "-m", "escape link")
+        escape_dir = write_bugs(
+            escape_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        code, out, err = run_runner(escape_repo, escape_dir, "bash check.sh")
+        if code == 0 or "symlink" not in err.lower():
+            fail("writable external symlink was not refused: %s %s %s" % (code, out, err))
+        if outside.read_text(encoding="utf-8") != "keep\n":
+            fail("external symlink target was modified")
+
+        nm_work = work / "node-venv-case"
+        nm_work.mkdir()
+        nm_repo = make_repo(nm_work)
+        (nm_repo / "node_modules").mkdir()
+        os.symlink("../add.py", nm_repo / "node_modules" / "adder")
+        readonly = nm_work / "readonly-tool"
+        readonly.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        readonly.chmod(0o555)
+        (nm_repo / ".venv" / "bin").mkdir(parents=True)
+        os.symlink(str(readonly.resolve()), nm_repo / ".venv" / "bin" / "python")
+        git(nm_repo, "add", "node_modules", ".venv")
+        git(nm_repo, "commit", "-m", "node and venv links")
+        nm_dir = write_bugs(
+            nm_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        code, out, err = run_runner(
+            nm_repo,
+            nm_dir,
+            "test -f node_modules/adder && test -e .venv/bin/python && bash check.sh",
+        )
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("node_modules or virtualenv links were not handled: %s %s %s" % (code, out, err))
+
+        mtime_work = work / "mtime-case"
+        mtime_work.mkdir()
+        mtime_repo = make_repo(mtime_work)
+        mtime_dir = write_bugs(
+            mtime_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        add_py = mtime_repo / "add.py"
+        stat = add_py.stat()
+        os.utime(add_py, (stat.st_atime, stat.st_mtime + 5))
+        index_before = file_digest(mtime_repo / ".git" / "index")
+        refs_before = git(mtime_repo, "for-each-ref", "--format=%(refname) %(objectname)")
+        code, out, err = run_runner(mtime_repo, mtime_dir, "bash check.sh")
+        if code != 0:
+            fail("mtime snapshot run failed: %s %s %s" % (code, out, err))
+        if file_digest(mtime_repo / ".git" / "index") != index_before:
+            fail("snapshot rewrote .git/index")
+        if git(mtime_repo, "for-each-ref", "--format=%(refname) %(objectname)") != refs_before:
+            fail("branch SHAs changed")
+        runner_mod = load_runner()
+        recorded = runner_mod.snapshot_repo(mtime_repo)
+        if "branches" not in recorded or not any(
+            len(part) == 40 and all(ch in "0123456789abcdef" for ch in part)
+            for part in recorded["branches"].replace("\n", " ").split()
+        ):
+            fail("snapshot recorded branch names without SHAs: %s" % recorded.get("branches"))
+
+        git_work = work / "git-check-case"
+        git_work.mkdir()
+        git_repo = make_repo(git_work)
+        git_dir = write_bugs(
+            git_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        source_head = git(git_repo, "rev-parse", "HEAD").strip()
+        code, out, err = run_runner(
+            git_repo,
+            git_dir,
+            "git ls-files >/dev/null && git diff >/dev/null && git rev-parse --is-inside-work-tree >/dev/null && git -c user.email=copy@example.com -c user.name=Copy commit --allow-empty -m copy-commit && bash check.sh",
+        )
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("git check failed in the copy: %s %s %s" % (code, out, err))
+        if git(git_repo, "rev-parse", "HEAD").strip() != source_head:
+            fail("a commit in the copy reached the source")
+        if "copy-commit" in git(git_repo, "log", "--oneline"):
+            fail("a commit in the copy reached the source log")
+
+        worktree_root = work / "worktree-case"
+        worktree_root.mkdir()
+        main_repo = make_repo(worktree_root)
+        linked = worktree_root / "linked"
+        git(main_repo, "worktree", "add", str(linked), "keep-branch")
+        if not (linked / ".git").is_file():
+            fail("worktree .git is not a pointer file")
+        pointer = (linked / ".git").read_text(encoding="utf-8")
+        wt_dir = write_bugs(
+            worktree_root / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        wt_before = snapshot(main_repo)
+        code, out, err = run_runner(
+            linked,
+            wt_dir,
+            "test -d .git && git rev-parse --is-inside-work-tree >/dev/null && bash check.sh",
+        )
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("worktree copy did not get its own repo: %s %s %s" % (code, out, err))
+        if (linked / ".git").read_text(encoding="utf-8") != pointer:
+            fail("worktree .git pointer changed")
+        expect_unchanged(wt_before, snapshot(main_repo), "worktree source")
+
+        text_work = work / "text-case"
+        text_work.mkdir()
+        text_repo = make_repo(text_work)
+        write(
+            text_repo / "http-check.sh",
+            "#!/usr/bin/env bash\necho 'expected 200, got 404 Not Found'\nexit 1\n",
+            0o755,
+        )
+        git(text_repo, "add", "http-check.sh")
+        git(text_repo, "commit", "-m", "http check")
+        text_dir = write_bugs(
+            text_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        code, out, err = run_runner(text_repo, text_dir, "bash http-check.sh")
+        if "never ran" in err:
+            fail("404 Not Found was treated as check never ran: %s %s" % (out, err))
+        if code == 0 or "baseline check failed" not in err:
+            fail("failing 404 check was not a baseline failure: %s %s %s" % (code, out, err))
+
+        write(
+            text_repo / "import-pass.sh",
+            "#!/usr/bin/env bash\necho 'test_importerror passed'\npython3 add.py 2 3 | grep -qx 5\n",
+            0o755,
+        )
+        git(text_repo, "add", "import-pass.sh")
+        git(text_repo, "commit", "-m", "import pass")
+        code, out, err = run_runner(text_repo, text_dir, "bash import-pass.sh")
+        if "broken copy" in err:
+            fail("test_importerror passed was treated as a broken copy: %s %s" % (out, err))
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("passing importerror text was not a catch: %s %s %s" % (code, out, err))
+
+        write(
+            text_repo / "http-catch.sh",
+            "#!/usr/bin/env bash\nout=\"$(python3 add.py 2 3)\"\nif [ \"$out\" != 5 ]; then\n  echo 'expected 200, got 404 Not Found'\n  exit 1\nfi\n",
+            0o755,
+        )
+        git(text_repo, "add", "http-catch.sh")
+        git(text_repo, "commit", "-m", "http catch")
+        code, out, err = run_runner(text_repo, text_dir, "bash http-catch.sh")
+        if "never ran" in err:
+            fail("404 Not Found catch was treated as check never ran: %s %s" % (out, err))
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("404 Not Found failure was not a catch: %s %s %s" % (code, out, err))
+
+        probe_work = work / "probe-write-case"
+        probe_work.mkdir()
+        probe_repo = make_repo(probe_work)
+        write(
+            probe_repo / "check.sh",
+            "#!/usr/bin/env bash\nset -euo pipefail\ntest ! -f probe-wrote\nout=\"$(python3 add.py 2 3)\"\n[ \"$out\" = 5 ]\n",
+            0o755,
+        )
+        git(probe_repo, "add", "check.sh")
+        git(probe_repo, "commit", "-m", "check rejects probe file")
+        probe_dir = write_bugs(
+            probe_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "echo wrote > probe-wrote; python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        code, out, err = run_runner(probe_repo, probe_dir, "bash check.sh")
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("probe write leaked into the check copy: %s %s %s" % (code, out, err))
+
+        code, out, err = run_runner(repo, caught_dir, "npm run db:migrate")
+        if code == 0 or "guard" not in err or "migrate" not in err:
+            fail("npm run db:migrate was not refused: %s %s" % (code, err))
+        code, out, err = run_runner(repo, caught_dir, "make deploy-prod")
+        if code == 0 or "guard" not in err or "deploy" not in err:
+            fail("make deploy-prod was not refused: %s %s" % (code, err))
+        probe_forbid = write_bugs(
+            work / "probe-forbid",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "npm run db:migrate",
+                }
+            ],
+        )
+        code, out, err = run_runner(repo, probe_forbid, "bash check.sh")
+        if code == 0 or "guard" not in err or "migrate" not in err:
+            fail("forbidden probe was not refused: %s %s" % (code, err))
+        write(repo / "test/deploy-plan.test.js", "ok\n")
+        code, out, err = run_runner(
+            repo, caught_dir, "test -f test/deploy-plan.test.js && bash check.sh"
+        )
+        if "deploy" in err and code == 2 and ("must not" in err or "guard" in err):
+            fail("test/deploy-plan.test.js was rejected as a deploy command: %s" % err)
+        if code != 0 or "caught: wrong-sum" not in out:
+            fail("deploy-plan test path check failed: %s %s %s" % (code, out, err))
+
+        cleanup_work = work / "cleanup-exit-case"
+        cleanup_work.mkdir()
+        cleanup_repo = make_repo(cleanup_work)
+        cleanup_dir = write_bugs(
+            cleanup_work / "bugs-src",
+            [
+                {
+                    "id": "wrong-sum",
+                    "behavior": "add.py prints the sum of its two arguments",
+                    "patch": ADD_PATCH,
+                    "probe": "python3 add.py 2 3 | grep -qx 5",
+                }
+            ],
+        )
+        runner_mod = load_runner()
+        orig_snap = runner_mod.snapshot_repo
+        calls = {"n": 0}
+
+        def snap_then_mutate(path):
+            state = orig_snap(path)
+            calls["n"] += 1
+            if calls["n"] == 2:
+                (Path(path) / "README.md").write_text("changed during cleanup\n", encoding="utf-8")
+            return state
+
+        runner_mod.snapshot_repo = snap_then_mutate
+        err_buf = io.StringIO()
+        out_buf = io.StringIO()
+        with redirect_stderr(err_buf), redirect_stdout(out_buf):
+            code = runner_mod.main(
+                [
+                    "--repo",
+                    str(cleanup_repo),
+                    "--check",
+                    "bash check.sh",
+                    "--bugs",
+                    str(cleanup_dir),
+                    "--timeout",
+                    "10",
+                ]
+            )
+        if "changed" not in err_buf.getvalue():
+            fail("source change during cleanup omitted the message: %s" % err_buf.getvalue())
+        if code == 0:
+            fail("source change during cleanup exited 0")
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print("ok: planted-bugs runner tests")

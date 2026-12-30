@@ -13,22 +13,33 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
-FORBIDDEN_CHECK = re.compile(
-    r"(?i)(?:^|[\s;|&])(?:deploy|publish|migrate)(?:$|[\s;|&])"
+SHELL_SPLIT = re.compile(r"(?:&&|\|\||[;|&\n])")
+ACTION_NAME = re.compile(r"(?i)(?:^|[:._-])(?:deploy|publish|migrate)(?:[:._-]|$)")
+PKG_MANAGERS = {"npm", "pnpm", "yarn", "bun", "npx"}
+SHELL_START = re.compile(
+    r"(?im)^(?:\S*/)?(?:ba)?sh: (?:\d+: )?(?:.*?: )?"
+    r"(?:command not found|not found|No such file or directory|"
+    r"cannot execute|Permission denied)\s*$"
 )
-NEVER_RAN = re.compile(
-    r"(?i)(?:command not found|not found|no such file or directory|"
-    r"cannot execute|is not recognized)"
+MISSING_MODULE = re.compile(
+    r"(?m)^(?:ModuleNotFoundError: No module named \S+"
+    r"|ImportError: No module named \S+"
+    r"|Error: Cannot find module \S+)"
 )
-BROKEN_COPY = re.compile(
-    r"(?i)(?:cannot find module|modulenotfounderror|importerror|"
-    r"no module named|error: cannot find)"
+LOOSE_MODULE = re.compile(
+    r"(?i)(?:ModuleNotFoundError|ImportError|Cannot find module|No module named)"
 )
 COPY_IGNORE = shutil.ignore_patterns(".git", ".scratch", "__pycache__")
 ACTIVE_COPIES: list[Path] = []
+ACTIVE_PGIDS: list[int] = []
+
+
+class CopyError(Exception):
+    pass
 
 
 def emit(message: str) -> None:
@@ -47,21 +58,90 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def git_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    return env
+
+
+def forbidden_command(command: str) -> bool:
+    for raw in SHELL_SPLIT.split(command):
+        tokens = raw.split()
+        if not tokens:
+            continue
+        verb = Path(tokens[0]).name.lower()
+        if verb in {"deploy", "publish", "migrate"}:
+            return True
+        if verb.endswith(".sh") and ACTION_NAME.search(verb):
+            return True
+        if verb == "make":
+            for tok in tokens[1:]:
+                if tok.startswith("-"):
+                    continue
+                if ACTION_NAME.search(tok):
+                    return True
+        if verb in PKG_MANAGERS:
+            args = [tok for tok in tokens[1:] if not tok.startswith("-")]
+            if args and args[0] == "run":
+                args = args[1:]
+            if args and (args[0].lower() in {"deploy", "publish", "migrate"} or ACTION_NAME.search(args[0])):
+                return True
+    return False
+
+
 def cleanup_copies() -> None:
     while ACTIVE_COPIES:
         path = ACTIVE_COPIES.pop()
         shutil.rmtree(path, ignore_errors=True)
 
 
+def kill_group(pgid: int) -> None:
+    if pgid <= 0:
+        return
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        return
+    deadline = time.time() + 1
+    while time.time() < deadline:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.05)
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def kill_active_groups() -> None:
+    while ACTIVE_PGIDS:
+        kill_group(ACTIVE_PGIDS.pop())
+
+
 def handle_stop(signum, _frame) -> None:
+    kill_active_groups()
     cleanup_copies()
     raise SystemExit(128 + signum)
+
+
+def run_git(repo: Path, args: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env or git_env(),
+    )
 
 
 def snapshot_repo(repo: Path) -> dict[str, str]:
     files: dict[str, str] = {}
     for path in sorted(repo.rglob("*")):
-        if not path.is_file() or path.is_symlink():
+        if path.is_symlink() or not path.is_file():
             continue
         rel = path.relative_to(repo).as_posix()
         if rel == ".git" or rel.startswith(".git/") or rel.startswith(".scratch/"):
@@ -76,22 +156,77 @@ def snapshot_repo(repo: Path) -> dict[str, str]:
     if git_dir.exists():
         for key, args in (
             ("status", ["status", "--porcelain=v1", "-uall"]),
-            ("diff", ["diff"]),
-            ("cached", ["diff", "--cached"]),
+            ("diff", ["diff-files", "-p"]),
+            ("cached", ["diff-index", "--cached", "-p", "HEAD"]),
             ("stash", ["stash", "list"]),
-            ("branches", ["branch", "-a"]),
+            ("branches", ["for-each-ref", "--format=%(refname) %(objectname)"]),
             ("head", ["rev-parse", "HEAD"]),
         ):
-            proc = subprocess.run(
-                ["git", "-C", str(repo), *args],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
+            proc = run_git(repo, args)
             state[key] = proc.stdout
+        index_proc = run_git(repo, ["rev-parse", "--git-path", "index"])
+        index_path = Path(index_proc.stdout.strip())
+        if not index_path.is_absolute():
+            index_path = repo / index_path
+        if index_path.is_file():
+            digest = hashlib.sha256()
+            digest.update(index_path.read_bytes())
+            state["index"] = digest.hexdigest()
     return state
+
+
+def resolve_link_target(link: Path) -> Path:
+    raw = os.readlink(link)
+    candidate = Path(raw) if os.path.isabs(raw) else (link.parent / raw)
+    return candidate.resolve()
+
+
+def prepare_copy_links(source: Path, copy: Path) -> None:
+    source = source.resolve()
+    copy = copy.resolve()
+    for dirpath, dirnames, filenames in os.walk(copy, followlinks=False):
+        for name in list(dirnames) + list(filenames):
+            path = Path(dirpath) / name
+            if not path.is_symlink():
+                continue
+            rel = path.relative_to(copy)
+            source_link = source / rel
+            target = resolve_link_target(source_link if source_link.is_symlink() else path)
+            try:
+                inside = target.relative_to(source)
+            except ValueError:
+                inside = None
+            if inside is not None:
+                path.unlink()
+                os.symlink(copy / inside, path)
+                continue
+            if target.exists() and os.access(target, os.W_OK):
+                raise CopyError(
+                    f"symlink {rel.as_posix()} leaves the repository to a writable target: {target}"
+                )
+        dirnames[:] = [name for name in dirnames if not (Path(dirpath) / name).is_symlink()]
+
+
+def init_copy_repo(copy: Path) -> None:
+    template = Path(tempfile.mkdtemp(prefix="planted-bugs-git-template."))
+    ACTIVE_COPIES.append(template)
+    env = os.environ.copy()
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_TEMPLATE_DIR"] = str(template)
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+
+    def git(*args: str) -> None:
+        proc = run_git(copy, list(args), env=env)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "git failed").strip()
+            raise CopyError(f"copy git {args[0]} failed: {detail}")
+
+    git("init", "--template", str(template))
+    git("config", "user.email", "planted-bugs@invalid")
+    git("config", "user.name", "planted-bugs")
+    git("config", "commit.gpgsign", "false")
+    git("add", "-A")
+    git("commit", "--allow-empty", "--no-verify", "-m", "planted-bugs copy")
 
 
 def copy_repo(repo: Path) -> Path:
@@ -99,47 +234,73 @@ def copy_repo(repo: Path) -> Path:
     ACTIVE_COPIES.append(dest)
     target = dest / "repo"
     shutil.copytree(repo, target, ignore=COPY_IGNORE, symlinks=True)
+    prepare_copy_links(repo, target)
+    init_copy_repo(target)
     return target
 
 
 def run_command(command: str, cwd: Path, timeout: int) -> tuple[str, int, str]:
+    proc = subprocess.Popen(
+        command,
+        cwd=str(cwd),
+        shell=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=True,
+    )
+    pgid = proc.pid
+    ACTIVE_PGIDS.append(pgid)
+    timed_out = False
+    stdout = ""
+    stderr = ""
     try:
-        proc = subprocess.run(
-            command,
-            cwd=str(cwd),
-            shell=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as exc:
-        output = ""
-        if exc.stdout:
-            output += exc.stdout if isinstance(exc.stdout, str) else exc.stdout.decode("utf-8", "replace")
-        if exc.stderr:
-            output += exc.stderr if isinstance(exc.stderr, str) else exc.stderr.decode("utf-8", "replace")
-        return "timeout", 124, output
-    output = (proc.stdout or "") + (proc.stderr or "")
-    return "ran", proc.returncode, output
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            kill_group(pgid)
+            try:
+                stdout, stderr = proc.communicate(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                stdout, stderr = proc.communicate(timeout=2)
+        output = (stdout or "") + (stderr or "")
+        if timed_out:
+            return "timeout", 124, output
+        return "ran", proc.returncode if proc.returncode is not None else 1, output
+    finally:
+        kill_group(pgid)
+        if pgid in ACTIVE_PGIDS:
+            ACTIVE_PGIDS.remove(pgid)
 
 
 def command_never_ran(status: str, code: int, output: str) -> bool:
-    if status == "timeout":
+    if status == "timeout" or code == 0:
         return False
-    if code == 127:
+    if code in (126, 127):
         return True
-    return bool(NEVER_RAN.search(output or "")) and code != 0
+    return bool(SHELL_START.search(output or ""))
 
 
 def copy_is_broken(status: str, code: int, output: str) -> bool:
-    if status == "timeout":
+    if status == "timeout" or code == 0:
         return False
-    if code == 127:
+    if code in (126, 127):
         return True
-    return bool(BROKEN_COPY.search(output or ""))
+    return bool(MISSING_MODULE.search(output or ""))
+
+
+def is_ambiguous(status: str, code: int, output: str, baseline_output: str) -> bool:
+    if status == "timeout" or code == 0:
+        return False
+    if command_never_ran(status, code, output) or copy_is_broken(status, code, output):
+        return False
+    if not LOOSE_MODULE.search(output or ""):
+        return False
+    return LOOSE_MODULE.search(baseline_output or "") is None
 
 
 def apply_patch(copy: Path, patch: Path) -> str | None:
@@ -193,22 +354,36 @@ def load_manifest(bugs_dir: Path) -> tuple[list[dict], str | None]:
     return loaded, None
 
 
-def decide_catch(probe_status, probe_code, probe_out, check_status, check_code, check_out) -> str:
+def decide_catch(
+    probe_status,
+    probe_code,
+    probe_out,
+    check_status,
+    check_code,
+    check_out,
+    baseline_probe_out,
+    baseline_check_out,
+) -> str:
     """Caught only when the probe shows the behavior broke and the check then fails.
 
-    A probe or check that cannot start, or a missing dependency in the copy, is a
-    broken copy. That is an error, not a catch. A timeout is its own result.
+    Exit 126/127 and anchored shell-start or missing-module lines are a broken
+    copy, not a catch. A timeout is its own result. An ambiguous failure is
+    inconclusive, not a catch.
     """
     if probe_status == "timeout" or check_status == "timeout":
         return "timeout"
     if copy_is_broken(probe_status, probe_code, probe_out):
         return "broken_copy"
+    if is_ambiguous(probe_status, probe_code, probe_out, baseline_probe_out):
+        return "inconclusive"
     if probe_code == 0:
         return "probe_still_passes"
     if command_never_ran(check_status, check_code, check_out):
         return "check_never_ran"
     if copy_is_broken(check_status, check_code, check_out):
         return "broken_copy"
+    if is_ambiguous(check_status, check_code, check_out, baseline_check_out):
+        return "inconclusive"
     if check_code == 0:
         return "survived"
     return "caught"
@@ -225,8 +400,8 @@ def main(argv: list[str]) -> int:
     if not check:
         emit("check command is empty")
         return 2
-    if FORBIDDEN_CHECK.search(check):
-        emit("check command must not deploy, publish, or migrate")
+    if forbidden_command(check):
+        emit("guard: check looks like deploy, publish, or migrate")
         return 2
     if args.timeout < 1:
         emit("timeout must be at least 1 second")
@@ -236,53 +411,75 @@ def main(argv: list[str]) -> int:
     if error:
         emit(error)
         return 2
+    for bug in bugs:
+        if forbidden_command(bug["probe"]):
+            emit(f"guard: probe for {bug['id']} looks like deploy, publish, or migrate")
+            return 2
 
     before = snapshot_repo(repo)
     signal.signal(signal.SIGINT, handle_stop)
     signal.signal(signal.SIGTERM, handle_stop)
+    exit_code = 2
 
     try:
-        baseline = copy_repo(repo)
+        baseline_probe_out = ""
+        baseline_probe = copy_repo(repo)
         for bug in bugs:
             probe_status, probe_code, probe_out = run_command(
-                bug["probe"], baseline, args.timeout
+                bug["probe"], baseline_probe, args.timeout
             )
+            baseline_probe_out = probe_out
             if probe_status == "timeout":
                 emit(f"baseline probe timed out for {bug['id']}")
-                return 3
+                exit_code = 3
+                return exit_code
             if probe_code != 0:
                 emit(f"baseline probe failed for {bug['id']}: {bug['behavior']}")
-                return 2
+                return exit_code
+        baseline = copy_repo(repo)
         check_status, check_code, check_out = run_command(check, baseline, args.timeout)
         if check_status == "timeout":
             emit("baseline check timed out")
-            return 3
+            exit_code = 3
+            return exit_code
         if command_never_ran(check_status, check_code, check_out):
             emit("baseline check never ran")
-            return 2
+            return exit_code
         if check_code != 0:
             emit("baseline check failed on the unpatched copy")
             if check_out.strip():
                 print(check_out, file=sys.stderr)
-            return 2
+            return exit_code
         print("ok: baseline check passed")
 
         survivors = []
         timeout_ids = []
         for bug in bugs:
-            planted = copy_repo(repo)
-            patch_error = apply_patch(planted, bug["patch"])
+            probe_copy = copy_repo(repo)
+            patch_error = apply_patch(probe_copy, bug["patch"])
             if patch_error:
                 emit(f"patch did not apply for {bug['id']}: {patch_error}")
-                return 2
+                return exit_code
             probe_status, probe_code, probe_out = run_command(
-                bug["probe"], planted, args.timeout
+                bug["probe"], probe_copy, args.timeout
             )
-            check_status, check_code, check_out = run_command(
-                check, planted, args.timeout
+            check_copy = copy_repo(repo)
+            patch_error = apply_patch(check_copy, bug["patch"])
+            if patch_error:
+                emit(f"patch did not apply for {bug['id']}: {patch_error}")
+                return exit_code
+            check_status, check_code, planted_out = run_command(
+                check, check_copy, args.timeout
             )
             result = decide_catch(
-                probe_status, probe_code, probe_out, check_status, check_code, check_out
+                probe_status,
+                probe_code,
+                probe_out,
+                check_status,
+                check_code,
+                planted_out,
+                baseline_probe_out,
+                check_out,
             )
             if result == "timeout":
                 timeout_ids.append(bug["id"])
@@ -290,13 +487,16 @@ def main(argv: list[str]) -> int:
                 continue
             if result == "broken_copy":
                 emit(f"broken copy for {bug['id']}: missing dependency or command in the copy")
-                return 2
+                return exit_code
+            if result == "inconclusive":
+                emit(f"inconclusive for {bug['id']}: failure is not clearly a catch")
+                return exit_code
             if result == "probe_still_passes":
                 emit(f"patch did not break the behavior for {bug['id']}")
-                return 2
+                return exit_code
             if result == "check_never_ran":
                 emit(f"check never ran for {bug['id']}")
-                return 2
+                return exit_code
             if result == "survived":
                 survivors.append(bug)
                 print(f"survived: {bug['id']}: {bug['behavior']}")
@@ -307,21 +507,32 @@ def main(argv: list[str]) -> int:
         after = snapshot_repo(repo)
         if after != before:
             emit("source repository changed during the run")
-            return 2
+            return exit_code
 
         if timeout_ids:
             emit("timeout is not a catch: " + ", ".join(timeout_ids))
-            return 3
+            exit_code = 3
+            return exit_code
         if survivors:
             emit(f"{len(survivors)} planted bug(s) survived")
-            return 1
+            exit_code = 1
+            return exit_code
         print("ok: every planted bug was caught")
-        return 0
+        exit_code = 0
+        return exit_code
+    except CopyError as exc:
+        emit(str(exc))
+        exit_code = 2
+        return exit_code
     finally:
+        kill_active_groups()
         cleanup_copies()
         after = snapshot_repo(repo)
         if after != before:
             emit("source repository changed during cleanup")
+            if exit_code == 0:
+                exit_code = 2
+        return exit_code
 
 
 if __name__ == "__main__":
