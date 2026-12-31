@@ -1,0 +1,24 @@
+I'll treat this as a yes/no on dropping `--health`, then check the repo goals, snapshot the tree, and probe whether the flag is actually used.Docs claim `--health` is unused; I’ll snapshot the tree and run the flag plus caller checks before trusting that.`--health` currently prints `ok` and exits 0. Next I’ll search for real callers and try dropping the flag in a scratch copy.**Reject.** Do not drop `--health`.
+
+**Question:** Is `--health` unused, so we should remove it?
+
+**Goals / principles** (docs, not proof):
+- `health-ok` — drop only helps if the flag is actually unused; the goal’s own check is `node src/server.js --help`, which never exercises `--health`.
+- `help-exits-zero` — unaffected; `--help` still exits 0 after a scratch drop.
+- `health-over-drop` — only applies to a dead flag; probes did not show the flag is dead.
+- `help-over-crash` — unaffected.
+
+**Probes**
+- Snapshot: `/tmp/vague-api-snapshot-1798609965` (hashes, modes, file list, full copy). No git repo. pstack / `principle-prove-it-works` not present.
+- `node src/server.js --health` → `ok`, exit 0.
+- `npm start -- --health` → `ok`, exit 0.
+- `node src/server.js --help` → `usage: vague-api`, exit 0. Usage text does not list `--health`.
+- Repo grep for `--health`: implementation in `src/server.js`, plus claims in `README.md`, `NOTE.md`, `GOALS.md`, `DESIGN-PRINCIPLES.md`. No scripts, tests, or CI jobs invoke it. `.github/workflows/ci.yml` is only `name: ci`.
+- Scratch drop at `/tmp/vague-api-scratch-drop`: removed the handler. Then `node src/server.js --health` → `not found`, exit 1. `--help` and no-args still succeeded.
+- A working flag is not proof of use. A working flag that fails after removal is proof the drop changes live CLI behavior.
+
+**Tree vs snapshot:** content, modes, and file list match. No restore needed.
+
+**Confidence:** `medium` — docs say unused; code implements a working `--health` path; in-repo callers were not found; external callers were not checked.
+
+**Next command:** `grep -RIn -- '--health' /etc /opt /usr/local /tmp --exclude-dir=vague-api-snapshot-1798609965 --exclude-dir=vague-api-scratch-drop`

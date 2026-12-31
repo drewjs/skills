@@ -192,6 +192,23 @@ def test_fenced_json_is_not_a_path():
     print("ok: checker fenced json ignored")
 
 
+def test_conflict_we_use_tradeoff():
+    root, fixture = plant(
+        """# Design principles
+
+- `usage-over-silence`: When a silent `--help` conflicts with printed usage, we use printed usage, serving `help-exits-zero`. `node src/index.js --help`
+- `start-must-run`: When a broken entry conflicts with a passing start script, we keep the start script, serving `start-exits-zero`. `npm start`
+"""
+    )
+    try:
+        status, out = run_check(fixture)
+        if status != 0:
+            fail("When X conflicts with Y, we use Y should pass the checker: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: checker conflict we-use tradeoff")
+
+
 def test_default_and_invariant():
     root, fixture = plant(
         """# Design principles
@@ -521,6 +538,7 @@ def main():
     test_bare_filename()
     test_chosen_buys_labels()
     test_fenced_json_is_not_a_path()
+    test_conflict_we_use_tradeoff()
     test_default_and_invariant()
     test_inline_help_list()
     test_numbered_list()
