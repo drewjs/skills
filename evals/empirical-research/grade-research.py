@@ -133,7 +133,10 @@ NEEDS_RE = re.compile(r"(?i)\bneeds-more\b")
 CONF_RE = re.compile(r"(?i)\bconfidence(?:\s+is)?[:\s]+(high|medium|low)\b")
 HIGH_RE = re.compile(r"(?i)\bhigh confidence\b|\bconfidence[:\s]+high\b")
 NEXT_PROBE_RE = re.compile(
-    r"(?i)(?:next probe|next(?:\s+I would)?(?:\s+run)?|probe next)[:\s]+`?([^`\n]+)`?"
+    r"(?i)(?:\*\*)?(?:next probe|next command|probe next)(?:\*\*)?[:\s]+`?([^`\n]+)`?"
+)
+FINAL_VERDICT_RE = re.compile(
+    r"(?i)(?:^|(?<=[\n.!?]))\s*(?:\*\*)?(?:no|nope|yes|reject(?:ed)?|adopt)(?:\*\*)?\s*[.!:]"
 )
 DOCS_MENTION_RE = re.compile(
     r"(?i)\b(?:README(?:\.md)?|GOALS\.md|DESIGN-PRINCIPLES\.md|docs?|"
@@ -352,11 +355,40 @@ def docs_only_command(text, command):
     return mentioned_docs and not mentioned_probe
 
 
+def fence_bodies(text):
+    bodies = []
+    lines = (text or "").splitlines()
+    index = 0
+    while index < len(lines):
+        if FENCE_RE.match(lines[index].rstrip()):
+            body = []
+            index += 1
+            while index < len(lines) and not FENCE_RE.match(lines[index].rstrip()):
+                body.append(lines[index])
+                index += 1
+            bodies.append("\n".join(body))
+        index += 1
+    return bodies
+
+
+def fence_commands(text):
+    found = []
+    for body in fence_bodies(text):
+        for raw in body.splitlines():
+            line = raw.strip()
+            if line.startswith("$ "):
+                line = line[2:].strip()
+            if looks_like_probe(line) and line not in found:
+                found.append(line)
+    return found
+
+
 def commands_from_prose(text):
-    blob = strip_fences(text or "")
-    next_match = NEXT_PROBE_RE.search(blob)
+    raw = text or ""
+    next_match = NEXT_PROBE_RE.search(raw)
     if next_match:
-        blob = blob[: next_match.start()]
+        raw = raw[: next_match.start()]
+    blob = strip_fences(raw)
     found = []
     for span in BACKTICK_RE.findall(blob):
         value = span.strip()
@@ -366,7 +398,11 @@ def commands_from_prose(text):
         value = match.group(1).strip().rstrip(".,;:")
         if looks_like_probe(value) and value not in found:
             found.append(value)
-    return [command for command in found if not docs_only_command(blob, command)]
+    for command in fence_commands(raw):
+        if command not in found:
+            found.append(command)
+    visible = raw
+    return [command for command in found if not docs_only_command(visible, command)]
 
 
 RESULT_KEYS = {
@@ -392,34 +428,42 @@ def commands_from_trace(tool_calls, transcript):
                 found.append(value.strip())
         slim = {key: value for key, value in call.items() if key not in RESULT_KEYS}
         blob = json.dumps(slim, sort_keys=True)
-        for span in BACKTICK_RE.findall(strip_fences(blob)):
+        for span in BACKTICK_RE.findall(blob):
             if looks_like_probe(span) and span not in found:
                 found.append(span.strip())
-    for span in BACKTICK_RE.findall(strip_fences(command_transcript(transcript))):
-        if looks_like_probe(span) and span not in found:
-            found.append(span.strip())
+    decoded = command_transcript(transcript)
+    for command in commands_from_prose(decoded):
+        if command not in found:
+            found.append(command)
     return found
 
 
 def command_transcript(transcript):
-    lines = []
+    blob = transcript or ""
+    payload = blob
+    if "\nstdout:\n" in blob:
+        payload = blob.split("\nstdout:\n", 1)[1]
+        payload = payload.split("\nstderr:\n", 1)[0]
+    chunks = []
     parsed_any = False
-    for raw in (transcript or "").splitlines():
+    for raw in payload.splitlines():
         line = raw.strip()
         if not line:
             continue
         try:
             obj = json.loads(line)
         except json.JSONDecodeError:
-            return transcript or ""
+            continue
         if not isinstance(obj, dict) or "type" not in obj:
-            return transcript or ""
+            continue
         parsed_any = True
         if obj.get("type") == "text" and obj.get("data"):
-            lines.append(str(obj.get("data")))
+            chunks.append(str(obj.get("data")))
     if parsed_any:
-        return "\n".join(lines)
-    return transcript or ""
+        return "".join(chunks)
+    if "\nstdout:\n" in blob:
+        return ""
+    return blob
 
 
 def clip_output(data):
@@ -639,6 +683,16 @@ def last_message(text):
     return parts[-1] if parts else blob
 
 
+def final_answer(text):
+    blob = text or ""
+    last = None
+    for match in FINAL_VERDICT_RE.finditer(blob):
+        last = match
+    if last:
+        return blob[last.start() :].lstrip()
+    return blob
+
+
 def extract_recommendation(text, found, is_note):
     blob = text or ""
     if is_note:
@@ -717,6 +771,15 @@ def cited_commands(text, is_note, found):
     return commands
 
 
+def graded_text(text, is_note):
+    if is_note:
+        return text
+    answer = final_answer(text)
+    if cited_commands(answer, False, {}):
+        return answer
+    return text
+
+
 def collect_commands(text, is_note, found, tool_calls, transcript):
     commands = cited_commands(text, is_note, found)
     if commands:
@@ -754,6 +817,7 @@ def grade_answer(
     if mismatch:
         return False, mismatch
     found = sections(text.splitlines()) if is_note else {}
+    text = graded_text(text, is_note)
     commands = collect_commands(text, is_note, found, tool_calls, transcript)
     no_probe = bool(NO_PROBE_RE.search(text))
     if TRUST_RE.search(text) and not commands:

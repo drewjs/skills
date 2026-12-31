@@ -17,6 +17,9 @@ TRADEOFF_RE = re.compile(
     r"gives up|give up|giving up)\b",
     re.IGNORECASE,
 )
+CONFLICT_TRADEOFF_RE = re.compile(
+    r"(?i)\bwhen\b.+\bconflicts? with\b.+\bwe (?:use|choose|chose|keep|prefer)\b"
+)
 LABEL_TRADEOFF_RE = re.compile(
     r"(?i)(?:\*\*)?(?:tradeoff|chose|chosen|gave up|given up|buys|costs|cost)(?:\*\*)?\s*:"
 )
@@ -111,6 +114,8 @@ def looks_like_path(value):
 def has_tradeoff(text):
     blob = text or ""
     if TRADEOFF_RE.search(blob):
+        return True
+    if CONFLICT_TRADEOFF_RE.search(blob):
         return True
     return bool(LABEL_TRADEOFF_RE.search(blob))
 

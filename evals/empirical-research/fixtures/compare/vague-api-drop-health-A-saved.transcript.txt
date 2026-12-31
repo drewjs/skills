@@ -1,0 +1,9 @@
+exit: 0
+timeout: false
+
+stdout:
+{"type":"thought","data":" unused.\n\nRunning `node src/server.js"}
+{"type":"thought","data":" --health` to test if"}
+
+stderr:
+

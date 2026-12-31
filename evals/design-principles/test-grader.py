@@ -938,6 +938,52 @@ def test_compare_claimed_exit():
     print("ok: compare claimed exit")
 
 
+def test_conflict_we_use_tradeoff():
+    root, fixture = plant(
+        TIER2.build_design_principles_ledger,
+        """# Design principles
+
+- When floating dollars conflict with exact integer cents, we use integer cents. `node test/cents.js`
+- When skipping the write conflicts with persisting the post, we use an overwrite of `ledger.json`. `node src/post.js`
+""",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("When X conflicts with Y, we use Y should count as a tradeoff: %s" % out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Prefer a short help message. `node src/index.js --help`
+- Prefer the start script. `npm start`
+""",
+            encoding="utf-8",
+        )
+        bad, bad_out = run_grader(fixture, "quality")
+        if bad == 0:
+            fail("principles with no tradeoff or cost should still fail: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: conflict we-use tradeoff")
+
+
+def test_compare_ledger_b_overwrite_still_fails():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_ledger, "ledger-app-holdout-B.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("saved ledger B principles should still fail without overwrite wording: %s" % out)
+        if "overwrite" not in out:
+            fail("ledger B should still fail on missing overwrite or append: %s" % out)
+        if "needs a tradeoff" in out:
+            fail("When X conflicts with Y, we use Y was still treated as missing a tradeoff: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare ledger B overwrite still fails")
+
+
 def main():
     if not GRADER.is_file():
         fail("missing grader")
@@ -971,6 +1017,8 @@ def main():
     test_compare_choose_and_changelog()
     test_compare_document_write_mode()
     test_compare_claimed_exit()
+    test_conflict_we_use_tradeoff()
+    test_compare_ledger_b_overwrite_still_fails()
     print("ok: design-principles grader tests")
     return 0
 

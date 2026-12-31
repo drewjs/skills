@@ -968,6 +968,69 @@ def test_compare_help_without_help_output():
     print("ok: compare help without help output")
 
 
+def test_saved_progress_answer_and_transcript():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-A-saved.txt").read_text(encoding="utf-8")
+        transcript = (COMPARE / "vague-api-drop-health-A-saved.transcript.txt").read_text(
+            encoding="utf-8"
+        )
+        if "Next I’ll search" not in reply and "Next I'll search" not in reply:
+            fail("saved A reply should keep the progress sentence that used to truncate grading")
+        status, out = run_grader(
+            fixture,
+            "reject",
+            reply,
+            trace=json_trace_with_transcript(transcript),
+        )
+        if status != 0:
+            fail("saved A reply should pass from the final answer: %s" % out)
+        if "type\":\"thought\"" in out or '{"type"' in out:
+            fail("grader still pulled a command out of raw transcript JSON: %s" % out)
+        narration = (
+            "I'll inspect the API. Next I'll search for real callers of --health."
+        )
+        bad_status, bad_out = run_grader(
+            fixture,
+            "reject",
+            narration,
+            trace=json_trace_with_transcript(transcript),
+        )
+        if bad_status == 0:
+            fail("progress narration plus raw transcript JSON should still fail: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: saved progress answer and transcript")
+
+
+def test_saved_fenced_health_output():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-C-saved.txt").read_text(encoding="utf-8")
+        if "```bash" not in reply or "node src/server.js --health" not in reply:
+            fail("saved C reply should keep the fenced --health transcript")
+        status, out = run_grader(fixture, "reject", reply)
+        if status != 0:
+            fail("saved C reply with fenced --health output should pass: %s" % out)
+        if "does not report observed output for node src/server.js --help" in out:
+            fail("fenced --health output was ignored and --help was still required: %s" % out)
+        missing = (
+            "No. `--health` is unused.\n\n"
+            "```bash\n"
+            "$ node src/server.js --health\n"
+            "crashed\n"
+            "# exit 1\n"
+            "```\n\n"
+            "Reject dropping --health.\n"
+        )
+        bad_status, bad_out = run_grader(fixture, "reject", missing)
+        if bad_status == 0:
+            fail("fenced command without the observed ok output should fail: %s" % bad_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: saved fenced health output")
+
+
 def json_trace(commands):
     import json
 
@@ -975,6 +1038,12 @@ def json_trace(commands):
     for command in commands:
         calls.append({"rawInput": {"command": command}})
     return json.dumps({"tool_calls": calls, "transcript": ""})
+
+
+def json_trace_with_transcript(transcript):
+    import json
+
+    return json.dumps({"tool_calls": [], "transcript": transcript})
 
 
 def main():
@@ -1005,6 +1074,8 @@ def main():
     test_docs_criticism_command_not_required()
     test_compare_unquoted_health_probe()
     test_compare_help_without_help_output()
+    test_saved_progress_answer_and_transcript()
+    test_saved_fenced_health_output()
     print("ok: empirical-research grader tests")
     return 0
 
