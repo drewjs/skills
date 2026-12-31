@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { accessSync, constants, readFileSync, existsSync, statSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const MIME = {
@@ -203,16 +204,51 @@ async function setViewport(cdp, width, height) {
   });
 }
 
-let navSeq = 0;
+let loadedUrl = "about:blank";
+let navDepth = 0;
+
+export function shouldRetryAborted(diag, origin) {
+  if (!diag || !Array.isArray(diag.failed) || !origin) return false;
+  const hits = diag.hits || [];
+  return diag.failed.some((item) => {
+    if (!item || item.error !== "net::ERR_ABORTED" || item.navInFlight) return false;
+    if (!item.url || !item.url.startsWith(origin)) return false;
+    let path = item.url;
+    try {
+      const parsed = new URL(item.url);
+      path = parsed.pathname + parsed.search;
+    } catch {
+      return false;
+    }
+    return !hits.some((hit) => hit && (hit.url === path || hit.url === item.url));
+  });
+}
 
 async function goto(cdp, url) {
-  const next = new URL(url);
-  next.searchParams.set("_n", String(++navSeq));
-  const target = next.toString();
-  const loaded = cdp.waitFor("Page.loadEventFired", () => true, 15000);
-  const nav = await cdp.send("Page.navigate", { url: target });
-  if (nav.errorText) fail("navigate failed: " + nav.errorText);
-  await loaded;
+  const waitLoad = () => cdp.waitFor("Page.loadEventFired", () => true, 15000);
+  navDepth += 1;
+  try {
+    if (loadedUrl === url) {
+      const loaded = waitLoad();
+      await cdp.send("Page.reload", { ignoreCache: true });
+      await loaded;
+      return;
+    }
+    if (loadedUrl !== "about:blank") {
+      const blanked = waitLoad();
+      const blank = await cdp.send("Page.navigate", { url: "about:blank" });
+      if (blank.errorText) fail("navigate failed: " + blank.errorText);
+      await blanked;
+      loadedUrl = "about:blank";
+    }
+    const loaded = waitLoad();
+    const nav = await cdp.send("Page.navigate", { url });
+    if (nav.errorText) fail("navigate failed: " + nav.errorText);
+    await loaded;
+    loadedUrl = url;
+  } finally {
+    navDepth = Math.max(0, navDepth - 1);
+  }
 }
 
 async function waitForText(cdp, needle, timeoutMs = 15000) {
@@ -573,7 +609,26 @@ async function main() {
     }
   }
 
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await gradeInBrowser(fixture, contract);
+      console.log("ok: ui-cleanup");
+      return;
+    } catch (err) {
+      lastError = err;
+      if (attempt === 0 && err && err.retryAborted) continue;
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
+async function gradeInBrowser(fixture, contract) {
+  loadedUrl = "about:blank";
+  navDepth = 0;
   const { server, port } = await serve(fixture);
+  const origin = "http://127.0.0.1:" + port;
   const userDir = mkdtempSync(join(tmpdir(), "ui-cleanup-chrome-"));
   const bin = chromeBin();
   let chromeErr = "";
@@ -631,18 +686,31 @@ async function main() {
       } else if (msg.method === "Network.loadingFinished") {
         diag.pending.delete(p.requestId);
       } else if (msg.method === "Network.loadingFailed") {
-        diag.failed.push({ url: (diag.pending.get(p.requestId) || {}).url, error: p.errorText, canceled: p.canceled });
+        diag.failed.push({
+          url: (diag.pending.get(p.requestId) || {}).url,
+          error: p.errorText,
+          canceled: p.canceled,
+          navInFlight: navDepth > 0,
+        });
         diag.pending.delete(p.requestId);
       }
     });
     try {
-      await gradeClean(cdp, "http://127.0.0.1:" + port, fixture, contract);
+      await gradeClean(cdp, origin, fixture, contract);
     } catch (err) {
       const pending = [...diag.pending.values()];
-      throw new Error((err && err.message ? err.message : String(err)) + " diag=" + JSON.stringify({ exceptions: diag.exceptions, console: diag.console, failed: diag.failed, pending, hits: server.hits }));
+      const snapshot = {
+        exceptions: diag.exceptions,
+        console: diag.console,
+        failed: diag.failed,
+        pending,
+        hits: server.hits,
+      };
+      const wrapped = new Error((err && err.message ? err.message : String(err)) + " diag=" + JSON.stringify(snapshot));
+      wrapped.retryAborted = shouldRetryAborted(snapshot, origin);
+      throw wrapped;
     }
     ws.close();
-    console.log("ok: ui-cleanup");
   } finally {
     const exited = new Promise((resolveExit) => {
       if (chrome.exitCode !== null) resolveExit();
@@ -659,7 +727,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("error: " + (err && err.message ? err.message : String(err)));
-  process.exitCode = 1;
-});
+const invokedDirectly =
+  process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (invokedDirectly) {
+  main().catch((err) => {
+    console.error("error: " + (err && err.message ? err.message : String(err)));
+    process.exitCode = 1;
+  });
+}

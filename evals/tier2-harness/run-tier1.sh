@@ -24,6 +24,8 @@ fail() {
 [ -x "$ROOT/evals/tier2-harness/mock-preview.sh" ] || fail "missing executable mock-preview.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-tokens.sh" ] || fail "missing executable mock-tokens.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-unmetered.sh" ] || fail "missing executable mock-unmetered.sh"
+[ -x "$ROOT/evals/tier2-harness/mock-tool-burst.sh" ] || fail "missing executable mock-tool-burst.sh"
+[ -x "$ROOT/evals/tier2-harness/mock-exit-unmetered.sh" ] || fail "missing executable mock-exit-unmetered.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-ui-cleanup.sh" ] || fail "missing executable mock-ui-cleanup.sh"
 [ -x "$UNIT" ] || fail "missing executable $UNIT"
 [ -x "$VALIDATOR" ] || fail "missing executable $VALIDATOR"

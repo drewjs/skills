@@ -55,8 +55,9 @@ FALLBACK_FLAGS = (
 DEFAULT_TIMEOUT_S = 900
 DEFAULT_TOKEN_CAP = 250000
 TOKEN_POLL_S = 0.5
-TOKEN_SAMPLE_GRACE_S = 2.0
+TOKEN_SAMPLE_GRACE_S = 60.0
 DAEMON_TOKEN_MARK = "Setting token details for client token ring "
+DAEMON_TOKEN_STREAM_ONLY = "(model-stream-only)"
 ENV_ALLOWLIST = (
     "PATH",
     "LANG",
@@ -74,7 +75,6 @@ ENV_ALLOWLIST = (
     "GROK_BUILD_API_KEY",
     "XAI_API_KEY",
     "CURSOR_API_KEY",
-    "GROK_HOME",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "REQUESTS_CA_BUNDLE",
@@ -2122,6 +2122,13 @@ def attach_preview(spec, prompt, preview_port):
     return "%s\n\nPreview the screen at http://127.0.0.1:%s." % (prompt, preview_port)
 
 
+def token_sample_grace_s():
+    raw = os.environ.get("EVAL_TOKEN_SAMPLE_GRACE_S", "").strip()
+    if raw:
+        return float(raw)
+    return TOKEN_SAMPLE_GRACE_S
+
+
 def token_cap_value(token_cap=None):
     if token_cap is not None:
         return int(token_cap)
@@ -2181,7 +2188,8 @@ def parse_daemon_token_line(line):
             seen = True
     if not seen:
         return None
-    return total
+    stream_only = DAEMON_TOKEN_STREAM_ONLY in line[mark : mark + len(DAEMON_TOKEN_MARK) + 32]
+    return total, stream_only
 
 
 class DaemonTokenMeter:
@@ -2191,7 +2199,24 @@ class DaemonTokenMeter:
         self.partial = {}
         self.total = 0
         self.last_call = 0
+        self.last_stream_only = None
         self.samples = 0
+
+    def _accept(self, parsed):
+        if parsed is None:
+            return
+        call, stream_only = parsed
+        if (
+            self.last_stream_only is not None
+            and stream_only != self.last_stream_only
+            and call == self.last_call
+        ):
+            self.last_stream_only = stream_only
+            return
+        self.total += call
+        self.last_call = call
+        self.last_stream_only = stream_only
+        self.samples += 1
 
     def poll(self):
         if not os.path.isdir(self.root):
@@ -2200,12 +2225,10 @@ class DaemonTokenMeter:
             for name in filenames:
                 self._read(os.path.join(dirpath, name))
         for path, rest in list(self.partial.items()):
-            call = parse_daemon_token_line(rest)
-            if call is None:
+            parsed = parse_daemon_token_line(rest)
+            if parsed is None:
                 continue
-            self.total += call
-            self.last_call = call
-            self.samples += 1
+            self._accept(parsed)
             self.partial[path] = ""
         return self.total
 
@@ -2231,12 +2254,7 @@ class DaemonTokenMeter:
         lines = data.split("\n")
         self.partial[path] = lines.pop()
         for line in lines:
-            call = parse_daemon_token_line(line)
-            if call is None:
-                continue
-            self.total += call
-            self.last_call = call
-            self.samples += 1
+            self._accept(parse_daemon_token_line(line))
 
 
 def usage_tokens(usage):
@@ -2453,6 +2471,7 @@ def invoke_runner(
         capped = False
         metering_error = False
         measured = 0
+        grace_s = token_sample_grace_s()
         next_token_check = time.monotonic()
         while proc.poll() is None and not capped:
             now = time.monotonic()
@@ -2465,14 +2484,8 @@ def invoke_runner(
                 if (
                     cap > 0
                     and not saw_sample()
-                    and counted["tools"]
-                    and (
-                        counted["tools"] >= 3
-                        or (
-                            counted["first_tool"] is not None
-                            and now - counted["first_tool"] >= TOKEN_SAMPLE_GRACE_S
-                        )
-                    )
+                    and counted["first_tool"] is not None
+                    and now - counted["first_tool"] >= grace_s
                 ):
                     metering_error = True
                     break
@@ -2499,6 +2512,8 @@ def invoke_runner(
         out_thread.join(timeout=2)
         err_thread.join(timeout=2)
         measured = measured_tokens()
+        if not timed_out and not metering_error and cap > 0 and not saw_sample():
+            metering_error = True
         if not timed_out and not metering_error and cap > 0 and measured > cap:
             capped = True
         stdout = "".join(stdout_chunks)

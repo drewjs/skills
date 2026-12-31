@@ -288,6 +288,7 @@ def test_research_grader_with_results():
 def test_env_scrub():
     os.environ["OLDPWD"] = "/leaked/repo"
     os.environ["CURSOR_CONVERSATION_ID"] = "should-not-pass"
+    os.environ["GROK_HOME"] = "/leaked/grok-home"
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="blank-app.")
     try:
@@ -296,6 +297,8 @@ def test_env_scrub():
             fail("runner env still contains OLDPWD")
         if "CURSOR_CONVERSATION_ID" in env:
             fail("runner env still contains CURSOR_CONVERSATION_ID")
+        if "GROK_HOME" in env:
+            fail("runner env still contains host GROK_HOME")
         if env.get("HOME") != home:
             fail("runner env HOME was not replaced")
         runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-env.sh"),))
@@ -304,6 +307,8 @@ def test_env_scrub():
             fail("env mock failed: %s" % result.stderr)
         if "/leaked/repo" in result.text or "OLDPWD=/" in result.text:
             fail("without-skill runner still saw OLDPWD: %s" % result.text)
+        if "/leaked/grok-home" in result.text or "GROK_HOME=/" in result.text:
+            fail("runner still saw host GROK_HOME: %s" % result.text)
         if home not in result.text:
             fail("runner HOME was not the isolated arm home: %s" % result.text)
         if mod.path_inside(fixture, str(ROOT)) or mod.path_inside(home, str(ROOT)):
@@ -505,6 +510,8 @@ def test_token_cap_kill():
 def test_token_metering_fail_closed():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="blank-app.")
+    previous = os.environ.get("EVAL_TOKEN_SAMPLE_GRACE_S")
+    os.environ["EVAL_TOKEN_SAMPLE_GRACE_S"] = "2"
     try:
         runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-unmetered.sh"),))
         started = time.monotonic()
@@ -522,9 +529,110 @@ def test_token_metering_fail_closed():
         if elapsed > 6:
             fail("metering fail-closed took too long: %.2fs" % elapsed)
     finally:
+        if previous is None:
+            os.environ.pop("EVAL_TOKEN_SAMPLE_GRACE_S", None)
+        else:
+            os.environ["EVAL_TOKEN_SAMPLE_GRACE_S"] = previous
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: token metering fail closed")
+
+
+def test_token_burst_then_sample():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-tool-burst.sh"),))
+        started = time.monotonic()
+        result = mod.invoke_runner(
+            runner, fixture, home, "diagnose", 15, token_cap=5000
+        )
+        elapsed = time.monotonic() - started
+        if result.metering_error or result.exit_code != 0:
+            fail(
+                "tool burst was killed before the token sample: exit %s metering %s text %s stderr %s"
+                % (result.exit_code, result.metering_error, result.text, result.stderr)
+            )
+        if "burst finished" not in result.text:
+            fail("tool burst mock did not finish: %s" % result.text)
+        if result.tokens < 30:
+            fail("tool burst did not record the later token sample: %s" % result.tokens)
+        if elapsed > 8:
+            fail("tool burst run took too long: %.2fs" % elapsed)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: token burst then sample")
+
+
+def test_exit_without_token_sample():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-exit-unmetered.sh"),))
+        result = mod.invoke_runner(
+            runner, fixture, home, "diagnose", 10, token_cap=5000
+        )
+        if not result.metering_error or result.exit_code != 126:
+            fail(
+                "exit with no token sample was not a metering error: exit %s metering %s tokens %s text %s stderr %s"
+                % (result.exit_code, result.metering_error, result.tokens, result.text, result.stderr)
+            )
+        if result.tokens:
+            fail("exit with no token sample reported tokens: %s" % result.tokens)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: exit without token sample")
+
+
+def test_model_stream_only_token_line():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    log_dir = os.path.join(home, ".grok", "agent-host", "daemon-logs")
+    os.makedirs(log_dir)
+    payload = {
+        "usedTokens": 30,
+        "maxTokens": 256000,
+        "inputTokens": 20,
+        "outputTokens": 10,
+        "cacheReadTokens": 0,
+        "cacheWriteTokens": 0,
+    }
+    blob = json.dumps(payload)
+    path = os.path.join(log_dir, "session.log")
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("Setting token details for client token ring %s\n" % blob)
+            handle.write(
+                "Setting token details for client token ring (model-stream-only) %s\n" % blob
+            )
+        meter = mod.DaemonTokenMeter(home)
+        total = meter.poll()
+        if meter.samples != 1 or total != 30:
+            fail(
+                "model-stream-only line was double counted: samples %s total %s"
+                % (meter.samples, total)
+            )
+        only_home = tempfile.mkdtemp(prefix="armhome.")
+        only_dir = os.path.join(only_home, ".grok", "agent-host", "daemon-logs")
+        os.makedirs(only_dir)
+        try:
+            with open(os.path.join(only_dir, "session.log"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    "Setting token details for client token ring (model-stream-only) %s\n" % blob
+                )
+            only = mod.DaemonTokenMeter(only_home)
+            only_total = only.poll()
+            if only.samples != 1 or only_total != 30:
+                fail(
+                    "model-stream-only line was not accepted: samples %s total %s"
+                    % (only.samples, only_total)
+                )
+        finally:
+            shutil.rmtree(only_home, ignore_errors=True)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    print("ok: model-stream-only token line")
 
 
 def test_blocked_proxy_ranges():
@@ -1150,6 +1258,8 @@ def test_not_completed_rates():
             mixed,
             "#!/usr/bin/env bash\n"
             "set -euo pipefail\n"
+            "mkdir -p \"${HOME}/.grok/agent-host/daemon-logs\"\n"
+            "printf '%s\\n' 'Setting token details for client token ring {\"usedTokens\":1,\"maxTokens\":256000,\"inputTokens\":1,\"outputTokens\":0,\"cacheReadTokens\":0,\"cacheWriteTokens\":0}' >> \"${HOME}/.grok/agent-host/daemon-logs/session.log\"\n"
             "if [ ! -f \"${HOME}/.agents/skills/setup-repo/SKILL.md\" ] && pwd | grep -q empty-lib; then\n"
             "  printf 'budget refused\\n' >&2\n"
             "  exit 75\n"
@@ -1368,6 +1478,9 @@ def main():
     test_sandbox_preview_isolation()
     test_token_cap_kill()
     test_token_metering_fail_closed()
+    test_token_burst_then_sample()
+    test_exit_without_token_sample()
+    test_model_stream_only_token_line()
     test_blocked_proxy_ranges()
     test_single_case_token_caps()
     test_timeout()

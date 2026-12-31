@@ -591,6 +591,8 @@ def crash_runner(dest, crash_when_marked):
         dest,
         """#!/usr/bin/env bash
 set -euo pipefail
+mkdir -p "${HOME}/.grok/agent-host/daemon-logs"
+printf '%%s\\n' 'Setting token details for client token ring {"usedTokens":1,"maxTokens":256000,"inputTokens":1,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0}' >> "${HOME}/.grok/agent-host/daemon-logs/session.log"
 skill_md=""
 for candidate in \\
   "${HOME}/.agents/skills/setup-repo/SKILL.md" \\
@@ -649,6 +651,8 @@ def without_skill_crash_runner(dest):
         dest,
         """#!/usr/bin/env bash
 set -euo pipefail
+mkdir -p "${HOME}/.grok/agent-host/daemon-logs"
+printf '%%s\\n' 'Setting token details for client token ring {"usedTokens":1,"maxTokens":256000,"inputTokens":1,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0}' >> "${HOME}/.grok/agent-host/daemon-logs/session.log"
 skill_root=""
 for candidate in .agents/skills/* "${HOME}/.agents/skills/"*; do
   [ -f "$candidate/SKILL.md" ] || continue
