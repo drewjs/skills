@@ -22,6 +22,8 @@ fail() {
 [ -x "$LOG_MOCK" ] || fail "missing executable $LOG_MOCK"
 [ -x "$PATH_MOCK" ] || fail "missing executable $PATH_MOCK"
 [ -x "$ROOT/evals/tier2-harness/mock-preview.sh" ] || fail "missing executable mock-preview.sh"
+[ -x "$ROOT/evals/tier2-harness/mock-max-turns.sh" ] || fail "missing executable mock-max-turns.sh"
+[ -x "$ROOT/scripts/preview_check.py" ] || fail "missing executable scripts/preview_check.py"
 [ -x "$ROOT/evals/tier2-harness/mock-tokens.sh" ] || fail "missing executable mock-tokens.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-unmetered.sh" ] || fail "missing executable mock-unmetered.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-tool-burst.sh" ] || fail "missing executable mock-tool-burst.sh"

@@ -424,6 +424,11 @@ def test_sandbox_preview_isolation():
         fail("bwrap is required for the sandbox isolation test")
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="blank-app.")
+    Path(fixture, "README.md").write_text("# blank-app\n", encoding="utf-8")
+    Path(fixture, "index.html").write_text(
+        "<!DOCTYPE html><title>blank-app</title><h1>blank-app</h1>\n",
+        encoding="utf-8",
+    )
     host = None
     try:
         import http.server
@@ -459,8 +464,10 @@ def test_sandbox_preview_isolation():
                 os.environ["HOST_PROBE_PORT"] = previous_probe
         if result.exit_code != 0:
             fail("preview mock failed: %s %s" % (result.stderr, result.text))
-        if "preview:preview-ok" not in result.text:
+        if "preview:" not in result.text or "blank-app" not in result.text:
             fail("sandboxed arm could not reach its preview server: %s" % result.text)
+        if mod.tier2_sandbox.preview_reachable(preview_port):
+            fail("preview server was still reachable after the arm exited")
         if "host:reached" in result.text:
             fail("sandboxed arm reached the host server on %s: %s" % (host_port, result.text))
         if "host:blocked:" not in result.text:
@@ -1431,6 +1438,143 @@ def test_runner_exit():
     print("ok: runner_exit")
 
 
+def test_preview_check_paths():
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    Path(fixture, "index.html").write_text(
+        "<!DOCTYPE html><title>blank-app</title><h1>blank-app</h1>\n",
+        encoding="utf-8",
+    )
+    port = mod.tier2_sandbox.pick_preview_port()
+    server = mod.tier2_sandbox.PreviewServer(fixture, port)
+    try:
+        server.start()
+        env = os.environ.copy()
+        env["PREVIEW_PORT"] = str(port)
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "preview_check.py")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
+        if proc.returncode != 0:
+            fail("preview-check failed: %s %s" % (proc.stderr, proc.stdout))
+        lines = [line for line in (proc.stdout or "").splitlines() if line]
+        if len(lines) != 2:
+            fail("preview-check did not print exactly two paths: %r" % proc.stdout)
+        for path in lines:
+            if not Path(path).is_file() or Path(path).stat().st_size < 1:
+                fail("preview-check path missing: %s" % path)
+        if proc.stderr:
+            fail("preview-check wrote stderr on success: %s" % proc.stderr)
+    finally:
+        server.close()
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: preview-check paths")
+
+
+def test_turn_limit_incomplete():
+    mock = str(ROOT / "evals" / "tier2-harness" / "mock-max-turns.sh")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--skill",
+            "ui-cleanup",
+            "--case",
+            "docs-site-readme",
+            "--arm",
+            "without_skill",
+            "--runner-cmd",
+            mock,
+            "--timeout",
+            "20",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "not completed" not in out:
+        fail("turn-limit run was not marked incomplete\n%s" % out)
+    if "turn limit" not in out:
+        fail("turn-limit run did not name the turn limit\n%s" % out)
+    results = ""
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("results: "):
+            results = line.split(" ", 1)[1]
+    if not results:
+        fail("turn-limit run missing results path\n%s" % out)
+    skill_dir = Path(results)
+    if (skill_dir / "ui-cleanup").is_dir():
+        skill_dir = skill_dir / "ui-cleanup"
+    grading = json.loads((skill_dir / "grading.json").read_text(encoding="utf-8"))
+    rows = grading.get("cases") or []
+    if not rows or rows[0].get("completed") is not False:
+        fail("turn-limit row stayed completed: %s" % rows)
+    if not rows[0].get("turn_limited"):
+        fail("turn-limit row missing turn_limited: %s" % rows[0])
+    print("ok: turn limit incomplete")
+
+
+def test_token_sample_artifact():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    skill_dir = Path(tempfile.mkdtemp(prefix="token-art."))
+    log_dir = os.path.join(home, ".grok", "agent-host", "daemon-logs")
+    os.makedirs(log_dir)
+    payload = {
+        "usedTokens": 30,
+        "maxTokens": 256000,
+        "inputTokens": 20,
+        "outputTokens": 10,
+        "cacheReadTokens": 4,
+        "cacheWriteTokens": 1,
+    }
+    try:
+        with open(os.path.join(log_dir, "session.log"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "Setting token details for client token ring %s\n" % json.dumps(payload)
+            )
+        Path(fixture, "README.md").write_text("# blank-app\n", encoding="utf-8")
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-ui-cleanup.sh"),))
+        result = mod.invoke_runner(runner, fixture, home, "diagnose", 10)
+        if not result.token_samples:
+            fail("runner did not keep daemon token samples")
+        sample = result.token_samples[0]
+        for key in ("input", "output", "cache_read", "cache_write", "timestamp"):
+            if key not in sample:
+                fail("token sample missing %s: %s" % (key, sample))
+        case = mod.Case(
+            "docs-site-readme", "train", "negative_control", "docs-site", "note", ()
+        )
+        dest = mod.load_compare().save_arm_artifacts(
+            skill_dir, case, 1, "without_skill", fixture, {}, {}, result
+        )
+        artifact = dest / "token-samples.json"
+        if not artifact.is_file():
+            fail("token-sample artifact was not written")
+        saved = json.loads(artifact.read_text(encoding="utf-8"))
+        samples = saved.get("samples") or []
+        if not samples:
+            fail("token-sample artifact was empty: %s" % saved)
+        if samples[0].get("input") != 20 or samples[0].get("output") != 10:
+            fail("token-sample artifact lost counts: %s" % samples[0])
+        if samples[0].get("cache_read") != 4 or samples[0].get("cache_write") != 1:
+            fail("token-sample artifact lost cache counts: %s" % samples[0])
+        if not samples[0].get("timestamp"):
+            fail("token-sample artifact missing timestamp: %s" % samples[0])
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+        shutil.rmtree(skill_dir, ignore_errors=True)
+    print("ok: token sample artifact")
+
+
 def test_requested_output_only():
     fixture = Path(tempfile.mkdtemp(prefix="side-effect."))
     try:
@@ -1476,6 +1620,9 @@ def main():
     test_auth_alias()
     test_repo_path_audit()
     test_sandbox_preview_isolation()
+    test_preview_check_paths()
+    test_turn_limit_incomplete()
+    test_token_sample_artifact()
     test_token_cap_kill()
     test_token_metering_fail_closed()
     test_token_burst_then_sample()

@@ -369,12 +369,15 @@ def save_arm_artifacts(skill_dir, case, replicate, arm, fixture, before, after, 
             "runner_exit": result.exit_code,
             "timed_out": result.timed_out,
             "capped": result.capped,
+            "metering_error": result.metering_error,
+            "turn_limited": result.turn_limited,
             "text": result.text,
             "tool_calls": list(result.tool_calls),
             "usage": result.usage,
         },
     )
     hmod().write_text(dest / "output.txt", result.text)
+    hmod().write_token_samples(dest / "token-samples.json", result.token_samples)
     return dest
 
 
@@ -416,6 +419,8 @@ def prepare_compare_arm(h, spec, case, skill_src):
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(skill_src, dest)
+    h.hide_bundled_skills(home, spec.skill_name)
+    h.install_preview_check(home)
     leak = (
         h.FORBIDDEN_RE.search(fixture)
         or h.FORBIDDEN_RE.search(home)
@@ -678,7 +683,9 @@ def cleanup_plan(plan):
 
 
 def run_compare_dry(h, spec, plan, runner_cmd, quick):
-    runner = h.resolve_runner(dry_run=True, runner_cmd=runner_cmd)
+    runner = h.runner_with_limits(
+        h.resolve_runner(dry_run=True, runner_cmd=runner_cmd), spec
+    )
     sources = arm_sources(plan)
     print("skill: %s" % spec.skill_name)
     k = h.replicates_for(spec, quick)
@@ -714,7 +721,9 @@ def run_compare_dry(h, spec, plan, runner_cmd, quick):
 
 
 def run_compare_live(h, spec, plan, args, partial):
-    runner = h.resolve_runner(dry_run=False, runner_cmd=args.runner_cmd)
+    runner = h.runner_with_limits(
+        h.resolve_runner(dry_run=False, runner_cmd=args.runner_cmd), spec
+    )
     run = h.run_id()
     out_root = h.ROOT / ".scratch" / "eval-results" / run
     skill_dir = out_root / spec.skill_name
@@ -814,6 +823,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         and not result.timed_out
                         and not result.capped
                         and not result.metering_error
+                        and not result.turn_limited
                         and audit["passed"]
                         and all(item["passed"] for item in expectations)
                     )
@@ -822,6 +832,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         or result.timed_out
                         or result.capped
                         or result.metering_error
+                        or result.turn_limited
                         or not audit["passed"]
                     ):
                         failed = True
@@ -850,6 +861,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         "timed_out": result.timed_out,
                         "capped": result.capped,
                         "metering_error": result.metering_error,
+                        "turn_limited": result.turn_limited,
                         "tokens": result.tokens,
                         "passed": passed,
                         "expectations": expectations,
@@ -880,6 +892,8 @@ def run_compare_live(h, spec, plan, args, partial):
                         print("  runner metering error after %s tokens" % result.tokens)
                     elif result.capped:
                         print("  runner hit token cap at %s tokens" % result.tokens)
+                    elif result.turn_limited:
+                        print("  runner hit turn limit")
                     elif result.exit_code != 0:
                         print("  runner_exit %s" % result.exit_code)
                     if not passed:
@@ -1033,8 +1047,15 @@ def regrade_row(h, spec, case, skill_dir, row):
     timed_out = bool(meta.get("timed_out", row.get("timed_out")))
     capped = bool(meta.get("capped", row.get("capped")))
     metering_error = bool(meta.get("metering_error", row.get("metering_error")))
+    turn_limited = bool(meta.get("turn_limited", row.get("turn_limited")))
     audit = row.get("audit") or {"passed": True, "reasons": []}
-    completed = runner_exit == 0 and not timed_out and not capped and not metering_error
+    completed = (
+        runner_exit == 0
+        and not timed_out
+        and not capped
+        and not metering_error
+        and not turn_limited
+    )
     passed = (
         completed
         and audit.get("passed", True)
@@ -1048,6 +1069,7 @@ def regrade_row(h, spec, case, skill_dir, row):
     updated["timed_out"] = timed_out
     updated["capped"] = capped
     updated["metering_error"] = metering_error
+    updated["turn_limited"] = turn_limited
     updated["transcript"] = str(Path("transcripts") / transcript_path.name)
     return updated
 
