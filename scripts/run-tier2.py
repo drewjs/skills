@@ -7,15 +7,22 @@ import random
 import re
 import shlex
 import shutil
+import signal
 import stat
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+
+_SCRIPTS = Path(__file__).resolve().parent
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+import tier2_sandbox
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,6 +53,11 @@ FALLBACK_FLAGS = (
     "--no-wait-for-background",
 )
 DEFAULT_TIMEOUT_S = 900
+DEFAULT_TOKEN_CAP = 250000
+TOKEN_POLL_S = 0.5
+TOKEN_SAMPLE_GRACE_S = 60.0
+DAEMON_TOKEN_MARK = "Setting token details for client token ring "
+DAEMON_TOKEN_STREAM_ONLY = "(model-stream-only)"
 ENV_ALLOWLIST = (
     "PATH",
     "LANG",
@@ -63,7 +75,6 @@ ENV_ALLOWLIST = (
     "GROK_BUILD_API_KEY",
     "XAI_API_KEY",
     "CURSOR_API_KEY",
-    "GROK_HOME",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "REQUESTS_CA_BUNDLE",
@@ -73,6 +84,7 @@ ENV_ALLOWLIST = (
     "http_proxy",
     "https_proxy",
     "no_proxy",
+    "HOST_PROBE_PORT",
 )
 SKILL_SCRIPTS = {
     "setup-repo": "plan-setup.sh",
@@ -145,6 +157,9 @@ class RunnerResult:
     tool_calls: tuple
     usage: object
     timed_out: bool
+    capped: bool = False
+    tokens: int = 0
+    metering_error: bool = False
 
 
 class SpecError(Exception):
@@ -2035,6 +2050,8 @@ def runner_env(home, fixture):
         env["CURSOR_API_KEY"] = grok_key
     env["HOME"] = home
     env["PWD"] = fixture
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        env.pop(key, None)
     return env
 
 
@@ -2063,7 +2080,7 @@ def bwrap_bin():
     return _BWRAP
 
 
-def sandbox_argv(argv, fixture):
+def sandbox_argv(argv, fixture, unix_path=None, launcher=None):
     argv = list(argv)
     bwrap = bwrap_bin()
     if not bwrap:
@@ -2072,6 +2089,7 @@ def sandbox_argv(argv, fixture):
     wrapped = [
         bwrap,
         "--die-with-parent",
+        "--unshare-net",
         "--dev-bind",
         "/",
         "/",
@@ -2086,6 +2104,8 @@ def sandbox_argv(argv, fixture):
             bind_dir = os.path.dirname(resolved)
             wrapped.extend(["--ro-bind", bind_dir, bind_dir])
     wrapped.extend(["--chdir", fixture, "--"])
+    if unix_path and launcher:
+        wrapped.extend([sys.executable, launcher, unix_path, "--"])
     wrapped.extend(argv)
     return wrapped
 
@@ -2094,6 +2114,167 @@ def invoked_prompt(spec, case, arm, force_skill=False):
     if (force_skill or arm == "with_skill") and case.kind == "positive":
         return "/%s\n\n%s" % (spec.skill_name, case.prompt)
     return case.prompt
+
+
+def attach_preview(spec, prompt, preview_port):
+    if spec.skill_name != "ui-cleanup" or not preview_port:
+        return prompt
+    return "%s\n\nPreview the screen at http://127.0.0.1:%s." % (prompt, preview_port)
+
+
+def token_sample_grace_s():
+    raw = os.environ.get("EVAL_TOKEN_SAMPLE_GRACE_S", "").strip()
+    if raw:
+        return float(raw)
+    return TOKEN_SAMPLE_GRACE_S
+
+
+def token_cap_value(token_cap=None):
+    if token_cap is not None:
+        return int(token_cap)
+    raw = os.environ.get("EVAL_TOKEN_CAP", "").strip()
+    if raw:
+        return int(raw)
+    return DEFAULT_TOKEN_CAP
+
+
+def max_total_tokens_value(max_total_tokens=None):
+    if max_total_tokens is not None:
+        return int(max_total_tokens)
+    raw = os.environ.get("EVAL_MAX_TOTAL_TOKENS", "").strip()
+    if raw:
+        return int(raw)
+    return None
+
+
+class TokenBudget:
+    def __init__(self, total):
+        self.total = total
+        self.used = 0
+
+    def remaining(self):
+        if self.total is None:
+            return None
+        return max(0, self.total - self.used)
+
+    def add(self, tokens):
+        self.used += max(0, int(tokens or 0))
+
+
+def daemon_log_dir(home):
+    return os.path.join(home, ".grok", "agent-host", "daemon-logs")
+
+
+def parse_daemon_token_line(line):
+    mark = line.find(DAEMON_TOKEN_MARK)
+    if mark < 0:
+        return None
+    blob = line[mark + len(DAEMON_TOKEN_MARK) :].strip()
+    start = blob.find("{")
+    if start < 0:
+        return None
+    try:
+        obj = json.loads(blob[start:])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    total = 0
+    seen = False
+    for key in ("inputTokens", "outputTokens"):
+        value = obj.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            total += int(value)
+            seen = True
+    if not seen:
+        return None
+    stream_only = DAEMON_TOKEN_STREAM_ONLY in line[mark : mark + len(DAEMON_TOKEN_MARK) + 32]
+    return total, stream_only
+
+
+class DaemonTokenMeter:
+    def __init__(self, home):
+        self.root = daemon_log_dir(home)
+        self.offsets = {}
+        self.partial = {}
+        self.total = 0
+        self.last_call = 0
+        self.last_stream_only = None
+        self.samples = 0
+
+    def _accept(self, parsed):
+        if parsed is None:
+            return
+        call, stream_only = parsed
+        if (
+            self.last_stream_only is not None
+            and stream_only != self.last_stream_only
+            and call == self.last_call
+        ):
+            self.last_stream_only = stream_only
+            return
+        self.total += call
+        self.last_call = call
+        self.last_stream_only = stream_only
+        self.samples += 1
+
+    def poll(self):
+        if not os.path.isdir(self.root):
+            return self.total
+        for dirpath, _dirnames, filenames in os.walk(self.root):
+            for name in filenames:
+                self._read(os.path.join(dirpath, name))
+        for path, rest in list(self.partial.items()):
+            parsed = parse_daemon_token_line(rest)
+            if parsed is None:
+                continue
+            self._accept(parsed)
+            self.partial[path] = ""
+        return self.total
+
+    def _read(self, path):
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return
+        offset = self.offsets.get(path, 0)
+        if size < offset:
+            offset = 0
+            self.partial[path] = ""
+        if size == offset:
+            return
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                handle.seek(offset)
+                chunk = handle.read()
+                self.offsets[path] = handle.tell()
+        except OSError:
+            return
+        data = self.partial.get(path, "") + chunk
+        lines = data.split("\n")
+        self.partial[path] = lines.pop()
+        for line in lines:
+            self._accept(parse_daemon_token_line(line))
+
+
+def usage_tokens(usage):
+    if not isinstance(usage, dict):
+        return 0
+    total = usage.get("total_tokens")
+    if isinstance(total, (int, float)) and not isinstance(total, bool):
+        return int(total)
+    summed = 0
+    for key in (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+        "reasoning_tokens",
+    ):
+        value = usage.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            summed += int(value)
+    return summed
 
 
 def tool_event_id(obj):
@@ -2169,7 +2350,9 @@ def parse_runner_output(stdout, stderr):
                 text_chunks.append(str(obj.get("data")))
             elif kind in ("tool_call", "tool_call_update"):
                 merge_tool_event(tool_calls, by_id, obj)
-            elif kind in ("end", "usage", "error") and isinstance(obj.get("usage"), dict):
+            elif kind == "usage" and isinstance(obj.get("usage"), dict):
+                usage = obj.get("usage")
+            elif kind in ("end", "error") and isinstance(obj.get("usage"), dict):
                 usage = obj.get("usage")
     if parsed_any:
         text = "".join(text_chunks)
@@ -2179,42 +2362,198 @@ def parse_runner_output(stdout, stderr):
     return (stdout or "") + (stderr or ""), tuple(), None
 
 
-def invoke_runner(runner, fixture, home, prompt, timeout_s):
+def invoke_runner(
+    runner,
+    fixture,
+    home,
+    prompt,
+    timeout_s,
+    preview_port=None,
+    token_cap=None,
+    max_total_tokens=None,
+    tokens_used=0,
+):
     env = runner_env(home, fixture)
-    argv = sandbox_argv(list(runner.argv_prefix) + [prompt], fixture)
+    if preview_port is None:
+        preview_port = tier2_sandbox.pick_preview_port()
+    env["PREVIEW_PORT"] = str(preview_port)
+    cap = token_cap_value(token_cap)
+    total_cap = max_total_tokens_value(max_total_tokens)
+    if total_cap is not None:
+        remaining = max(0, total_cap - int(tokens_used or 0))
+        cap = min(cap, remaining)
+    if cap <= 0:
+        return RunnerResult(
+            125, "", "", "", (), {"total_tokens": 0}, False, True, 0, False
+        )
+    net_dir = make_temp("armnet.")
+    unix_path = os.path.join(net_dir, "proxy.sock")
+    launcher = tier2_sandbox.write_launcher(net_dir)
+    proxy = None
+    proc = None
     try:
-        proc = subprocess.run(
+        if bwrap_bin():
+            proxy = tier2_sandbox.EgressProxy(unix_path)
+            argv = sandbox_argv(
+                list(runner.argv_prefix) + [prompt], fixture, unix_path, launcher
+            )
+        else:
+            argv = list(runner.argv_prefix) + [prompt]
+        proc = subprocess.Popen(
             argv,
             cwd=fixture,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_s,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout or ""
-        stderr = exc.stderr or ""
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode("utf-8", "replace")
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode("utf-8", "replace")
+        stdout_chunks = []
+        stderr_chunks = []
+        counted = {"tokens": 0, "usage": None, "tools": 0, "first_tool": None}
+        meter = DaemonTokenMeter(home)
+
+        def read_stream(stream, chunks, count_tokens):
+            leftover = ""
+            while True:
+                piece = stream.read1(4096) if hasattr(stream, "read1") else stream.read(4096)
+                if not piece:
+                    break
+                text = piece.decode("utf-8", "replace")
+                chunks.append(text)
+                if not count_tokens:
+                    continue
+                leftover += text
+                while "\n" in leftover:
+                    line, leftover = leftover.split("\n", 1)
+                    line = line.strip()
+                    if not line.startswith("{"):
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(obj, dict):
+                        continue
+                    kind = obj.get("type")
+                    if kind in ("tool_call", "tool_call_update"):
+                        counted["tools"] += 1
+                        if counted["first_tool"] is None:
+                            counted["first_tool"] = time.monotonic()
+                    usage = obj.get("usage")
+                    if not isinstance(usage, dict):
+                        continue
+                    tokens = usage_tokens(usage)
+                    if kind == "usage":
+                        counted["tokens"] += tokens
+                        counted["usage"] = usage
+                    elif kind in ("end", "error", None) or "text" in obj:
+                        counted["tokens"] = max(counted["tokens"], tokens)
+                        counted["usage"] = usage
+
+        def measured_tokens():
+            daemon = meter.poll()
+            stdout_tokens = counted["tokens"] if counted["tokens"] > 0 else 0
+            return max(daemon, stdout_tokens)
+
+        def saw_sample():
+            return meter.samples > 0 or counted["tokens"] > 0
+
+        out_thread = threading.Thread(
+            target=read_stream, args=(proc.stdout, stdout_chunks, True), daemon=True
+        )
+        err_thread = threading.Thread(
+            target=read_stream, args=(proc.stderr, stderr_chunks, False), daemon=True
+        )
+        out_thread.start()
+        err_thread.start()
+        deadline = time.monotonic() + timeout_s
+        timed_out = False
+        capped = False
+        metering_error = False
+        measured = 0
+        grace_s = token_sample_grace_s()
+        next_token_check = time.monotonic()
+        while proc.poll() is None and not capped:
+            now = time.monotonic()
+            if now >= next_token_check:
+                measured = measured_tokens()
+                last_call = meter.last_call
+                if measured >= cap or (last_call and measured + last_call > cap):
+                    capped = True
+                    break
+                if (
+                    cap > 0
+                    and not saw_sample()
+                    and counted["first_tool"] is not None
+                    and now - counted["first_tool"] >= grace_s
+                ):
+                    metering_error = True
+                    break
+                next_token_check = now + TOKEN_POLL_S
+            if now >= deadline:
+                timed_out = True
+                break
+            time.sleep(0.05)
+        if timed_out or capped or metering_error:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    proc.kill()
+                proc.wait()
+        else:
+            proc.wait()
+        out_thread.join(timeout=2)
+        err_thread.join(timeout=2)
+        measured = measured_tokens()
+        if not timed_out and not metering_error and cap > 0 and not saw_sample():
+            metering_error = True
+        if not timed_out and not metering_error and cap > 0 and measured > cap:
+            capped = True
+        stdout = "".join(stdout_chunks)
+        stderr = "".join(stderr_chunks)
         text, tool_calls, usage = parse_runner_output(stdout, stderr)
-        return RunnerResult(124, stdout, stderr, text, tool_calls, usage, True)
+        if counted["usage"] and not usage:
+            usage = counted["usage"]
+        if measured and (not usage or usage_tokens(usage) < measured):
+            usage = {"total_tokens": measured}
+        if timed_out:
+            return RunnerResult(
+                124, stdout, stderr, text, tool_calls, usage, True, False, measured, False
+            )
+        if metering_error:
+            stderr = (stderr + ("\n" if stderr else "") + "metering error: no token sample after model activity")
+            return RunnerResult(
+                126, stdout, stderr, text, tool_calls, usage, False, False, measured, True
+            )
+        if capped:
+            return RunnerResult(
+                125, stdout, stderr, text, tool_calls, usage, False, True, measured, False
+            )
+        return RunnerResult(
+            proc.returncode,
+            stdout,
+            stderr,
+            text,
+            tool_calls,
+            usage,
+            False,
+            False,
+            measured,
+            False,
+        )
     except OSError as exc:
         fail("error: failed to invoke tier 2 runner: %s" % exc)
-    text, tool_calls, usage = parse_runner_output(proc.stdout, proc.stderr)
-    return RunnerResult(
-        proc.returncode,
-        proc.stdout,
-        proc.stderr,
-        text,
-        tool_calls,
-        usage,
-        False,
-    )
+    finally:
+        if proxy is not None:
+            proxy.close()
+        shutil.rmtree(net_dir, ignore_errors=True)
 
 
 def check_assertion(text, output, fixture, before, after, tool_calls=(), transcript=""):
@@ -2655,7 +2994,7 @@ def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=Non
 def run_not_completed(row):
     if row.get("completed") is False:
         return True
-    if row.get("timed_out"):
+    if row.get("timed_out") or row.get("capped") or row.get("metering_error"):
         return True
     exit_code = row.get("runner_exit")
     if exit_code is not None and exit_code != 0:
@@ -2678,8 +3017,18 @@ def run_incomplete_reasons(row):
     reasons = []
     if row.get("timed_out"):
         reasons.append("timeout")
+    if row.get("capped"):
+        reasons.append("token cap")
+    if row.get("metering_error"):
+        reasons.append("metering error")
     exit_code = row.get("runner_exit")
-    if exit_code is not None and exit_code != 0 and not row.get("timed_out"):
+    if (
+        exit_code is not None
+        and exit_code != 0
+        and not row.get("timed_out")
+        and not row.get("capped")
+        and not row.get("metering_error")
+    ):
         reasons.append("runner_exit %s" % exit_code)
     audit = row.get("audit")
     if isinstance(audit, dict) and "passed" in audit and not audit.get("passed"):
@@ -2766,8 +3115,11 @@ def run_dry(specs, runner_cmd, quick, arms=ARMS):
                     prompt = invoked_prompt(spec, case, arm)
                     print("case: %s" % case.id)
                     print("arm: %s" % arm)
+                    preview_port = tier2_sandbox.pick_preview_port()
+                    prompt = attach_preview(spec, prompt, preview_port)
                     print("cwd: %s" % fixture)
                     print("HOME: %s" % home)
+                    print("preview: %s" % preview_port)
                     print("command: %s" % format_command(runner, prompt))
                 finally:
                     if root:
@@ -2889,7 +3241,16 @@ def save_default_artifacts(skill_dir, case, replicate, arm, fixture, before, aft
 
 
 def run_live(
-    specs, runner_cmd, judge_cmd, quick, timeout_s, max_runs, partial=False, arms=ARMS
+    specs,
+    runner_cmd,
+    judge_cmd,
+    quick,
+    timeout_s,
+    max_runs,
+    partial=False,
+    arms=ARMS,
+    token_cap=None,
+    max_total_tokens=None,
 ):
     runner = resolve_runner(dry_run=False, runner_cmd=runner_cmd)
     run = run_id()
@@ -2897,6 +3258,7 @@ def run_live(
     out_root.mkdir(parents=True, exist_ok=True)
     failed = False
     budget = Budget(max_runs)
+    token_budget = TokenBudget(max_total_tokens_value(max_total_tokens))
     stopped = False
     promotes = []
     inconclusive = False
@@ -2943,8 +3305,22 @@ def run_live(
                         root, fixture, home = prepare_arm(spec, case, arm)
                         sibling_paths.extend([root, fixture, home])
                         before = snapshot_tree(fixture)
-                        prompt = invoked_prompt(spec, case, arm)
-                        result = invoke_runner(runner, fixture, home, prompt, timeout_s)
+                        preview_port = tier2_sandbox.pick_preview_port()
+                        prompt = attach_preview(
+                            spec, invoked_prompt(spec, case, arm), preview_port
+                        )
+                        result = invoke_runner(
+                            runner,
+                            fixture,
+                            home,
+                            prompt,
+                            timeout_s,
+                            preview_port=preview_port,
+                            token_cap=token_cap,
+                            max_total_tokens=token_budget.total,
+                            tokens_used=token_budget.used,
+                        )
+                        token_budget.add(result.tokens)
                         after = snapshot_tree(fixture)
                         transcript = result.stdout + result.stderr
                         others = [path for path in sibling_paths if path not in (root, fixture, home)]
@@ -2968,7 +3344,12 @@ def run_live(
                             result.tool_calls,
                             transcript,
                         )
-                        completed = result.exit_code == 0 and not result.timed_out
+                        completed = (
+                            result.exit_code == 0
+                            and not result.timed_out
+                            and not result.capped
+                            and not result.metering_error
+                        )
                         passed = (
                             completed
                             and audit["passed"]
@@ -2977,6 +3358,8 @@ def run_live(
                         if (
                             result.exit_code != 0
                             or result.timed_out
+                            or result.capped
+                            or result.metering_error
                             or not audit["passed"]
                         ):
                             failed = True
@@ -3010,6 +3393,9 @@ def run_live(
                             "workdir_slug": case.workdir_slug,
                             "runner_exit": result.exit_code,
                             "timed_out": result.timed_out,
+                            "capped": result.capped,
+                            "metering_error": result.metering_error,
+                            "tokens": result.tokens,
                             "passed": passed,
                             "completed": completed,
                             "expectations": expectations,
@@ -3038,6 +3424,10 @@ def run_live(
                         print("case %s r%s %s: %s" % (case.id, replicate, arm, label))
                         if result.timed_out:
                             print("  runner timed out after %s s" % timeout_s)
+                        elif result.metering_error:
+                            print("  runner metering error after %s tokens" % result.tokens)
+                        elif result.capped:
+                            print("  runner hit token cap at %s tokens" % result.tokens)
                         elif result.exit_code != 0:
                             print("  runner_exit %s" % result.exit_code)
                         if not passed:
@@ -3143,6 +3533,8 @@ def parse_args(argv):
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     parser.add_argument("--max-runs", type=int)
+    parser.add_argument("--token-cap", type=int)
+    parser.add_argument("--max-total-tokens", type=int)
     parser.add_argument("--judge-cmd")
     parser.add_argument("--runner-cmd")
     parser.add_argument("--evals-dir", default=str(ROOT / "evals"))
@@ -3159,6 +3551,10 @@ def parse_args(argv):
         fail("error: --timeout must be at least 1")
     if args.max_runs is not None and args.max_runs < 1:
         fail("error: --max-runs must be at least 1")
+    if args.token_cap is not None and args.token_cap < 1:
+        fail("error: --token-cap must be at least 1")
+    if args.max_total_tokens is not None and args.max_total_tokens < 1:
+        fail("error: --max-total-tokens must be at least 1")
     args.quick = not args.full
     if args.validate:
         if args.dry_run or args.skill or args.all:
@@ -3237,6 +3633,8 @@ def main(argv):
         args.max_runs,
         partial,
         arms,
+        args.token_cap,
+        args.max_total_tokens,
     )
 
 

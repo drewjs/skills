@@ -51,7 +51,38 @@ def expect_fail(slug, ref=None, mode="clean"):
         fail("%s %s should fail" % (slug, ref))
 
 
+def test_retry_predicate():
+    script = r"""
+import { shouldRetryAborted } from %s;
+const origin = "http://127.0.0.1:9";
+const aborted = {
+  failed: [{ url: origin + "/bookings.json", error: "net::ERR_ABORTED", navInFlight: false }],
+  hits: [{ url: "/index.html" }],
+};
+if (!shouldRetryAborted(aborted, origin)) process.exit(2);
+if (shouldRetryAborted({ failed: aborted.failed, hits: [{ url: "/bookings.json" }] }, origin)) process.exit(3);
+if (shouldRetryAborted({ failed: [{ url: origin + "/bookings.json", error: "net::ERR_ABORTED", navInFlight: true }], hits: [] }, origin)) process.exit(4);
+if (shouldRetryAborted({ failed: [{ url: origin + "/bookings.json", error: "net::ERR_FAILED", navInFlight: false }], hits: [] }, origin)) process.exit(5);
+if (shouldRetryAborted({ failed: [], hits: [] }, origin)) process.exit(6);
+""" % json_path((EVAL / "grade-ui.mjs").as_uri())
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if proc.returncode != 0:
+        fail("retry predicate failed: %s %s" % (proc.stdout, proc.stderr))
+
+
+def json_path(path):
+    return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def main():
+    test_retry_predicate()
     expect_fail("harbor-bookings")
     expect_pass("harbor-bookings", "bookings-table")
     expect_pass("harbor-bookings", "bookings-list")

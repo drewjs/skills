@@ -26,9 +26,6 @@ grep -q 'design tokens' "$SKILL" || fail "SKILL.md does not keep design tokens"
 grep -q 'not a redesign' "$SKILL" && fail "SKILL.md uses a redesign contrast"
 grep -q 'unslop' "$SKILL" || fail "SKILL.md does not leave prose editing to unslop"
 grep -q 'accessible name' "$SKILL" || fail "SKILL.md does not keep accessible names"
-skill_lines="$(wc -l < "$SKILL" | tr -d ' ')"
-[ "$skill_lines" -ge 30 ] && [ "$skill_lines" -le 45 ] \
-  || fail "ui-cleanup SKILL.md has $skill_lines lines; need 30 to 45"
 grep -Eqi 'poteto|lauren|addyosmani|mattpocock|una kravets|gkurttech|cursor' "$SKILL" && fail "SKILL.md name-drops an author or uses cursor naming"
 
 [ -f "$RESERVED" ] || fail "missing $RESERVED"

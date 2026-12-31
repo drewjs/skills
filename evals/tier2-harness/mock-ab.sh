@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mkdir -p "${HOME}/.grok/agent-host/daemon-logs"
+printf '%s\n' 'Setting token details for client token ring {"usedTokens":18,"maxTokens":256000,"inputTokens":11,"outputTokens":7,"cacheReadTokens":0,"cacheWriteTokens":0}' >> "${HOME}/.grok/agent-host/daemon-logs/session.log"
 
 prompt="${*: -1}"
 skill_root=""
