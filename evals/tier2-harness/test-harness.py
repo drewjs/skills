@@ -1573,6 +1573,63 @@ def test_preview_check_timeout():
     print("ok: preview-check timeout")
 
 
+def test_preview_check_network_idle():
+    fixture = tempfile.mkdtemp(prefix="delayed-fetch.")
+    Path(fixture, "index.html").write_text(
+        "<!DOCTYPE html><title>delayed</title>"
+        "<p id='loading'>Loading…</p><p id='ready' hidden></p>"
+        "<script>"
+        "setTimeout(async () => {"
+        "  const rows = await fetch('data.json').then((r) => r.json());"
+        "  document.getElementById('loading').hidden = true;"
+        "  const ready = document.getElementById('ready');"
+        "  ready.hidden = false;"
+        "  ready.textContent = rows[0].guest;"
+        "}, 400);"
+        "</script>\n",
+        encoding="utf-8",
+    )
+    Path(fixture, "data.json").write_text('[{"guest":"Ada Lovelace"}]\n', encoding="utf-8")
+    port = mod.tier2_sandbox.pick_preview_port()
+    server = mod.tier2_sandbox.PreviewServer(fixture, port)
+    try:
+        server.start()
+        env = os.environ.copy()
+        env["PREVIEW_PORT"] = str(port)
+        env["PREVIEW_CHECK_DUMP_TEXT"] = "1"
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "preview_check.py")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=90,
+        )
+        if proc.returncode != 0:
+            fail("delayed preview-check failed: %s %s" % (proc.stderr, proc.stdout))
+        lines = [line for line in (proc.stdout or "").splitlines() if line]
+        if len(lines) != 2:
+            fail("delayed preview-check did not print exactly two paths: %r" % proc.stdout)
+        for path in lines:
+            shot = Path(path)
+            if not shot.is_file() or shot.stat().st_size < 1:
+                fail("delayed preview-check path missing: %s" % path)
+            dump = shot.with_suffix(".txt")
+            if not dump.is_file():
+                fail("delayed preview-check did not dump DOM text: %s" % dump)
+            text = dump.read_text(encoding="utf-8")
+            if "Ada Lovelace" not in text:
+                fail("delayed preview-check captured before data arrived: %r" % text)
+            if "Loading" in text:
+                fail("delayed preview-check still showed loading text: %r" % text)
+    finally:
+        server.close()
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: preview-check network idle")
+
+
 def test_turn_limit_incomplete():
     mock = str(ROOT / "evals" / "tier2-harness" / "mock-max-turns.sh")
     proc = subprocess.run(
@@ -1720,6 +1777,7 @@ def main():
     test_sandbox_preview_isolation()
     test_preview_check_paths()
     test_preview_check_timeout()
+    test_preview_check_network_idle()
     test_turn_limit_incomplete()
     test_token_sample_artifact()
     test_token_cap_kill()

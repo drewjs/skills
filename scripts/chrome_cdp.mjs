@@ -273,6 +273,32 @@ export async function killChrome(chrome) {
   await Promise.race([exited, delay(2000)]);
 }
 
+export async function evaluate(cdp, expression) {
+  const result = await cdp.send("Runtime.evaluate", {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.text || "evaluate failed");
+  }
+  return result.result.value;
+}
+
+export async function waitForNetworkIdle(pending, { idleMs = 500, capMs = 3000 } = {}) {
+  const deadline = Date.now() + capMs;
+  let idleSince = pending.size === 0 ? Date.now() : null;
+  while (Date.now() < deadline) {
+    if (pending.size === 0) {
+      if (idleSince == null) idleSince = Date.now();
+      if (Date.now() - idleSince >= idleMs) return;
+    } else {
+      idleSince = null;
+    }
+    await delay(50);
+  }
+}
+
 export async function captureScreenshot(cdp) {
   const shot = await cdp.send("Page.captureScreenshot", {
     format: "png",

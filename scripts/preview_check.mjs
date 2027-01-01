@@ -6,6 +6,7 @@ import {
   chromeBin,
   connect,
   debugPortFrom,
+  evaluate,
   goto,
   killChrome,
   navInFlight,
@@ -13,6 +14,7 @@ import {
   setViewport,
   shouldRetryAborted,
   spawnChrome,
+  waitForNetworkIdle,
 } from "./chrome_cdp.mjs";
 
 const SIZES = [
@@ -44,6 +46,7 @@ async function captureOnce(url, outDir, timeoutMs) {
     const debugPort = await debugPortFrom(userDir, chrome, chromeLog, timeoutMs);
     const { ws, cdp } = await connect(debugPort, chrome, chromeLog);
     await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
     await cdp.send("Network.enable");
     cdp.listeners.push((msg) => {
       const p = msg.params || {};
@@ -65,8 +68,13 @@ async function captureOnce(url, outDir, timeoutMs) {
     for (const [name, width, height] of SIZES) {
       await setViewport(cdp, width, height);
       await goto(cdp, url);
+      await waitForNetworkIdle(pending);
       const dest = join(outDir, name + ".png");
       writeFileSync(dest, Buffer.from(await captureScreenshot(cdp), "base64"));
+      if ((process.env.PREVIEW_CHECK_DUMP_TEXT || "").trim() === "1") {
+        const text = await evaluate(cdp, "document.body ? document.body.innerText : ''");
+        writeFileSync(join(outDir, name + ".txt"), String(text || ""));
+      }
       paths.push(dest);
     }
     ws.close();
