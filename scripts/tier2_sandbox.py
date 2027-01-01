@@ -3,6 +3,8 @@ import ipaddress
 import os
 import socket
 import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 
@@ -230,10 +232,39 @@ class EgressProxy:
 
 
 LAUNCHER = r"""
-import os, socket, subprocess, sys, threading
+import os, socket, subprocess, sys, threading, time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 unix_path = sys.argv[1]
 cmd = sys.argv[sys.argv.index("--") + 1 :]
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+def wait_ready(port, timeout_s=5.0):
+    deadline = time.monotonic() + timeout_s
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            sock = socket.create_connection(("127.0.0.1", int(port)), 0.2)
+            sock.close()
+            return
+        except OSError as exc:
+            last = exc
+            time.sleep(0.05)
+    raise SystemExit("preview server on %s did not start: %s" % (port, last))
+
+preview = None
+preview_port = os.environ.get("PREVIEW_PORT", "").strip()
+if preview_port:
+    handler = lambda *args, **kwargs: QuietHandler(
+        *args, directory=os.getcwd(), **kwargs
+    )
+    preview = ThreadingHTTPServer(("127.0.0.1", int(preview_port)), handler)
+    threading.Thread(target=preview.serve_forever, daemon=True).start()
+    wait_ready(preview_port)
+
 
 def pump(src, dst):
     try:
@@ -276,8 +307,73 @@ os.environ["http_proxy"] = proxy
 os.environ["https_proxy"] = proxy
 os.environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
 os.environ["no_proxy"] = os.environ["NO_PROXY"]
-raise SystemExit(subprocess.call(cmd))
+try:
+    raise SystemExit(subprocess.call(cmd))
+finally:
+    if preview is not None:
+        preview.shutdown()
+        preview.server_close()
 """
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+
+class PreviewServer:
+    def __init__(self, directory, port):
+        self.directory = directory
+        self.port = int(port)
+        self._httpd = None
+        self._thread = None
+
+    def start(self):
+        handler = lambda *args, **kwargs: _QuietHandler(
+            *args, directory=self.directory, **kwargs
+        )
+        self._httpd = ThreadingHTTPServer(("127.0.0.1", self.port), handler)
+        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+        self._thread.start()
+        wait_preview_ready(self.port)
+        return self
+
+    def close(self):
+        if self._httpd is None:
+            return
+        try:
+            self._httpd.shutdown()
+        except Exception:
+            pass
+        try:
+            self._httpd.server_close()
+        except Exception:
+            pass
+        self._httpd = None
+        self._thread = None
+
+
+def wait_preview_ready(port, timeout_s=5.0):
+    deadline = time.monotonic() + timeout_s
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            sock = socket.create_connection(("127.0.0.1", int(port)), 0.2)
+            sock.close()
+            return
+        except OSError as exc:
+            last = exc
+            time.sleep(0.05)
+    raise RuntimeError("preview server on %s did not start: %s" % (port, last))
+
+
+def preview_reachable(port, timeout_s=0.4):
+    try:
+        sock = socket.create_connection(("127.0.0.1", int(port)), timeout_s)
+        sock.close()
+        return True
+    except OSError:
+        return False
 
 
 def write_launcher(directory):

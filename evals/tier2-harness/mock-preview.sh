@@ -8,26 +8,13 @@ python3 - "$port" <<'PY'
 import os
 import socket
 import sys
-import threading
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 port = int(sys.argv[1])
 host_port = int(os.environ["HOST_PROBE_PORT"])
 
-class Preview(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"preview-ok")
-
-    def log_message(self, *args):
-        pass
-
-server = HTTPServer(("127.0.0.1", port), Preview)
-threading.Thread(target=server.serve_forever, daemon=True).start()
-preview = urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=2).read().decode()
-print("preview:%s" % preview)
+preview = urllib.request.urlopen("http://127.0.0.1:%d/README.md" % port, timeout=2).read().decode()
+print("preview:%s" % preview.strip().replace("\n", " "))
 
 try:
     urllib.request.urlopen("http://127.0.0.1:%d/" % host_port, timeout=1).read()

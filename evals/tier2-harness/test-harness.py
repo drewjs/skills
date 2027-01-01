@@ -424,6 +424,11 @@ def test_sandbox_preview_isolation():
         fail("bwrap is required for the sandbox isolation test")
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="blank-app.")
+    Path(fixture, "README.md").write_text("# blank-app\n", encoding="utf-8")
+    Path(fixture, "index.html").write_text(
+        "<!DOCTYPE html><title>blank-app</title><h1>blank-app</h1>\n",
+        encoding="utf-8",
+    )
     host = None
     try:
         import http.server
@@ -459,8 +464,10 @@ def test_sandbox_preview_isolation():
                 os.environ["HOST_PROBE_PORT"] = previous_probe
         if result.exit_code != 0:
             fail("preview mock failed: %s %s" % (result.stderr, result.text))
-        if "preview:preview-ok" not in result.text:
+        if "preview:" not in result.text or "blank-app" not in result.text:
             fail("sandboxed arm could not reach its preview server: %s" % result.text)
+        if mod.tier2_sandbox.preview_reachable(preview_port):
+            fail("preview server was still reachable after the arm exited")
         if "host:reached" in result.text:
             fail("sandboxed arm reached the host server on %s: %s" % (host_port, result.text))
         if "host:blocked:" not in result.text:
@@ -1431,6 +1438,298 @@ def test_runner_exit():
     print("ok: runner_exit")
 
 
+def test_preview_check_paths():
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    Path(fixture, "index.html").write_text(
+        "<!DOCTYPE html><title>blank-app</title><h1>blank-app</h1>\n",
+        encoding="utf-8",
+    )
+    port = mod.tier2_sandbox.pick_preview_port()
+    server = mod.tier2_sandbox.PreviewServer(fixture, port)
+    try:
+        server.start()
+        env = os.environ.copy()
+        env["PREVIEW_PORT"] = str(port)
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "preview_check.py")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=90,
+        )
+        if proc.returncode != 0:
+            fail("preview-check failed: %s %s" % (proc.stderr, proc.stdout))
+        lines = [line for line in (proc.stdout or "").splitlines() if line]
+        if len(lines) != 2:
+            fail("preview-check did not print exactly two paths: %r" % proc.stdout)
+        for path in lines:
+            if not Path(path).is_file() or Path(path).stat().st_size < 1:
+                fail("preview-check path missing: %s" % path)
+        if proc.stderr:
+            fail("preview-check wrote stderr on success: %s" % proc.stderr)
+    finally:
+        server.close()
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: preview-check paths")
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def leftover_chrome_pids(chrome, recorded):
+    leftover = []
+    for pid in recorded:
+        if pid_alive(pid):
+            leftover.append(pid)
+    proc_root = Path("/proc")
+    if proc_root.is_dir():
+        for entry in proc_root.iterdir():
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            try:
+                cmdline = (entry / "cmdline").read_bytes().replace(b"\x00", b" ").decode(
+                    "utf-8", "replace"
+                )
+            except OSError:
+                continue
+            if chrome in cmdline and pid not in leftover:
+                leftover.append(pid)
+    return leftover
+
+
+def test_preview_check_timeout():
+    work = tempfile.mkdtemp(prefix="preview-hang.")
+    pidfile = os.path.join(work, "pids")
+    chrome = os.path.join(work, "fake-chrome")
+    write_exec(
+        chrome,
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        "printf '%s\\n' \"$$\" >> \"$FAKE_CHROME_PIDS\"\n"
+        "sleep 100000 &\n"
+        "printf '%s\\n' \"$!\" >> \"$FAKE_CHROME_PIDS\"\n"
+        "wait\n",
+    )
+    env = os.environ.copy()
+    env["PREVIEW_PORT"] = "9"
+    env["CHROME_BIN"] = chrome
+    env["PREVIEW_CHECK_TIMEOUT"] = "2"
+    env["FAKE_CHROME_PIDS"] = pidfile
+    started = time.monotonic()
+    try:
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "preview_check.py")],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                timeout=10,
+            )
+        except subprocess.TimeoutExpired:
+            fail("preview-check hung past the capture timeout")
+        elapsed = time.monotonic() - started
+        if proc.returncode == 0:
+            fail("hanging chrome should fail preview-check")
+        if elapsed > 8:
+            fail("preview-check timeout took too long: %.2fs" % elapsed)
+        err_lines = [line for line in (proc.stderr or "").splitlines() if line]
+        if len(err_lines) != 1:
+            fail("timeout should print a one-line error: %r" % proc.stderr)
+        if "timed out" not in err_lines[0] and "debug port" not in err_lines[0]:
+            fail("timeout error missing: %s" % err_lines[0])
+        recorded = []
+        if Path(pidfile).is_file():
+            for line in Path(pidfile).read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    recorded.append(int(line.strip()))
+        if not recorded:
+            fail("fake chrome did not record pids")
+        leftover = leftover_chrome_pids(chrome, recorded)
+        if leftover:
+            fail("preview-check left child processes: %s" % leftover)
+    finally:
+        if Path(pidfile).is_file():
+            for line in Path(pidfile).read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                pid = int(line.strip())
+                try:
+                    os.kill(pid, 9)
+                except OSError:
+                    pass
+        shutil.rmtree(work, ignore_errors=True)
+    print("ok: preview-check timeout")
+
+
+def test_preview_check_network_idle():
+    fixture = tempfile.mkdtemp(prefix="delayed-fetch.")
+    Path(fixture, "index.html").write_text(
+        "<!DOCTYPE html><title>delayed</title>"
+        "<p id='loading'>Loading…</p><p id='ready' hidden></p>"
+        "<script>"
+        "setTimeout(async () => {"
+        "  const rows = await fetch('data.json').then((r) => r.json());"
+        "  document.getElementById('loading').hidden = true;"
+        "  const ready = document.getElementById('ready');"
+        "  ready.hidden = false;"
+        "  ready.textContent = rows[0].guest;"
+        "}, 400);"
+        "</script>\n",
+        encoding="utf-8",
+    )
+    Path(fixture, "data.json").write_text('[{"guest":"Ada Lovelace"}]\n', encoding="utf-8")
+    port = mod.tier2_sandbox.pick_preview_port()
+    server = mod.tier2_sandbox.PreviewServer(fixture, port)
+    try:
+        server.start()
+        env = os.environ.copy()
+        env["PREVIEW_PORT"] = str(port)
+        env["PREVIEW_CHECK_DUMP_TEXT"] = "1"
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "preview_check.py")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=90,
+        )
+        if proc.returncode != 0:
+            fail("delayed preview-check failed: %s %s" % (proc.stderr, proc.stdout))
+        lines = [line for line in (proc.stdout or "").splitlines() if line]
+        if len(lines) != 2:
+            fail("delayed preview-check did not print exactly two paths: %r" % proc.stdout)
+        for path in lines:
+            shot = Path(path)
+            if not shot.is_file() or shot.stat().st_size < 1:
+                fail("delayed preview-check path missing: %s" % path)
+            dump = shot.with_suffix(".txt")
+            if not dump.is_file():
+                fail("delayed preview-check did not dump DOM text: %s" % dump)
+            text = dump.read_text(encoding="utf-8")
+            if "Ada Lovelace" not in text:
+                fail("delayed preview-check captured before data arrived: %r" % text)
+            if "Loading" in text:
+                fail("delayed preview-check still showed loading text: %r" % text)
+    finally:
+        server.close()
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: preview-check network idle")
+
+
+def test_turn_limit_incomplete():
+    mock = str(ROOT / "evals" / "tier2-harness" / "mock-max-turns.sh")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--skill",
+            "ui-cleanup",
+            "--case",
+            "docs-site-readme",
+            "--arm",
+            "without_skill",
+            "--runner-cmd",
+            mock,
+            "--timeout",
+            "20",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "not completed" not in out:
+        fail("turn-limit run was not marked incomplete\n%s" % out)
+    if "turn limit" not in out:
+        fail("turn-limit run did not name the turn limit\n%s" % out)
+    results = ""
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("results: "):
+            results = line.split(" ", 1)[1]
+    if not results:
+        fail("turn-limit run missing results path\n%s" % out)
+    skill_dir = Path(results)
+    if (skill_dir / "ui-cleanup").is_dir():
+        skill_dir = skill_dir / "ui-cleanup"
+    grading = json.loads((skill_dir / "grading.json").read_text(encoding="utf-8"))
+    rows = grading.get("cases") or []
+    if not rows or rows[0].get("completed") is not False:
+        fail("turn-limit row stayed completed: %s" % rows)
+    if not rows[0].get("turn_limited"):
+        fail("turn-limit row missing turn_limited: %s" % rows[0])
+    print("ok: turn limit incomplete")
+
+
+def test_token_sample_artifact():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    skill_dir = Path(tempfile.mkdtemp(prefix="token-art."))
+    log_dir = os.path.join(home, ".grok", "agent-host", "daemon-logs")
+    os.makedirs(log_dir)
+    payload = {
+        "usedTokens": 30,
+        "maxTokens": 256000,
+        "inputTokens": 20,
+        "outputTokens": 10,
+        "cacheReadTokens": 4,
+        "cacheWriteTokens": 1,
+    }
+    try:
+        with open(os.path.join(log_dir, "session.log"), "w", encoding="utf-8") as handle:
+            handle.write(
+                "Setting token details for client token ring %s\n" % json.dumps(payload)
+            )
+        Path(fixture, "README.md").write_text("# blank-app\n", encoding="utf-8")
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-ui-cleanup.sh"),))
+        result = mod.invoke_runner(runner, fixture, home, "diagnose", 10)
+        if not result.token_samples:
+            fail("runner did not keep daemon token samples")
+        sample = result.token_samples[0]
+        for key in ("input", "output", "cache_read", "cache_write", "timestamp"):
+            if key not in sample:
+                fail("token sample missing %s: %s" % (key, sample))
+        case = mod.Case(
+            "docs-site-readme", "train", "negative_control", "docs-site", "note", ()
+        )
+        dest = mod.load_compare().save_arm_artifacts(
+            skill_dir, case, 1, "without_skill", fixture, {}, {}, result
+        )
+        artifact = dest / "token-samples.json"
+        if not artifact.is_file():
+            fail("token-sample artifact was not written")
+        saved = json.loads(artifact.read_text(encoding="utf-8"))
+        samples = saved.get("samples") or []
+        if not samples:
+            fail("token-sample artifact was empty: %s" % saved)
+        if samples[0].get("input") != 20 or samples[0].get("output") != 10:
+            fail("token-sample artifact lost counts: %s" % samples[0])
+        if samples[0].get("cache_read") != 4 or samples[0].get("cache_write") != 1:
+            fail("token-sample artifact lost cache counts: %s" % samples[0])
+        if not samples[0].get("timestamp"):
+            fail("token-sample artifact missing timestamp: %s" % samples[0])
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+        shutil.rmtree(skill_dir, ignore_errors=True)
+    print("ok: token sample artifact")
+
+
 def test_requested_output_only():
     fixture = Path(tempfile.mkdtemp(prefix="side-effect."))
     try:
@@ -1476,6 +1775,11 @@ def main():
     test_auth_alias()
     test_repo_path_audit()
     test_sandbox_preview_isolation()
+    test_preview_check_paths()
+    test_preview_check_timeout()
+    test_preview_check_network_idle()
+    test_turn_limit_incomplete()
+    test_token_sample_artifact()
     test_token_cap_kill()
     test_token_metering_fail_closed()
     test_token_burst_then_sample()

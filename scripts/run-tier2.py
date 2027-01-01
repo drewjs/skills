@@ -54,6 +54,26 @@ FALLBACK_FLAGS = (
 )
 DEFAULT_TIMEOUT_S = 900
 DEFAULT_TOKEN_CAP = 250000
+UI_CLEANUP_MAX_TURNS = 8
+PREVIEW_CHECK = _SCRIPTS / "preview_check.py"
+BUNDLED_SKILL_NAMES = (
+    "imagine",
+    "imagine-video",
+    "loop",
+    "create-skill",
+    "help",
+    "check-work",
+    "create-workflow",
+    "code-review",
+    "deep-research",
+    "workflow",
+    "build-with-ai",
+    "goal",
+    "learn",
+    "long-running-background-tasks",
+    "migrate-workflow",
+    "threejs-frame-conventions",
+)
 TOKEN_POLL_S = 0.5
 TOKEN_SAMPLE_GRACE_S = 60.0
 DAEMON_TOKEN_MARK = "Setting token details for client token ring "
@@ -160,6 +180,8 @@ class RunnerResult:
     capped: bool = False
     tokens: int = 0
     metering_error: bool = False
+    turn_limited: bool = False
+    token_samples: tuple = ()
 
 
 class SpecError(Exception):
@@ -1980,6 +2002,19 @@ def flags_for(bin_name):
     return list(FALLBACK_FLAGS)
 
 
+def runner_with_limits(runner, spec):
+    if spec is None or spec.skill_name != "ui-cleanup":
+        return runner
+    prefix = list(runner.argv_prefix)
+    if not prefix:
+        return runner
+    base = os.path.basename(prefix[0])
+    if base == "grok" or base.startswith("grok"):
+        if "--max-turns" not in prefix:
+            prefix.extend(["--max-turns", str(UI_CLEANUP_MAX_TURNS)])
+    return Runner(tuple(prefix))
+
+
 def resolve_runner(dry_run, runner_cmd):
     cmd = (runner_cmd or os.environ.get("EVAL_RUNNER_CMD", "")).strip()
     if cmd:
@@ -2021,11 +2056,41 @@ def make_temp(prefix):
     return path
 
 
+def hide_bundled_skills(home, skill_name):
+    grok_dir = Path(home) / ".grok"
+    grok_dir.mkdir(parents=True, exist_ok=True)
+    disabled = [name for name in BUNDLED_SKILL_NAMES if name != skill_name]
+    quoted = ", ".join('"%s"' % name for name in disabled)
+    (grok_dir / "config.toml").write_text(
+        "[features]\n"
+        "image_gen = false\n"
+        "\n"
+        "[skills]\n"
+        'ignore = ["~/.grok/bundled"]\n'
+        "disabled = [%s]\n" % quoted,
+        encoding="utf-8",
+    )
+
+
+def install_preview_check(home):
+    bindir = Path(home) / ".local" / "bin"
+    bindir.mkdir(parents=True, exist_ok=True)
+    dest = bindir / "preview-check"
+    shutil.copy2(PREVIEW_CHECK, dest)
+    dest.chmod(0o755)
+    for name in ("preview_check.mjs", "chrome_cdp.mjs"):
+        helper = _SCRIPTS / name
+        shutil.copy2(helper, bindir / name)
+    return str(bindir)
+
+
 def prepare_arm(spec, case, arm, skill_src=None, install=None):
     root = make_temp(case.workdir_slug + ".")
     fixture = os.path.join(root, case.workdir_slug)
     home = make_temp("armhome.")
     FIXTURES[spec.skill_name][case.workdir_slug](fixture)
+    hide_bundled_skills(home, spec.skill_name)
+    install_preview_check(home)
     should_install = arm == "with_skill" if install is None else install
     if should_install:
         install_skill(spec, fixture, home, skill_src)
@@ -2050,6 +2115,8 @@ def runner_env(home, fixture):
         env["CURSOR_API_KEY"] = grok_key
     env["HOME"] = home
     env["PWD"] = fixture
+    bindir = os.path.join(home, ".local", "bin")
+    env["PATH"] = bindir + os.pathsep + env.get("PATH", "/usr/bin:/bin")
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
         env.pop(key, None)
     return env
@@ -2119,7 +2186,14 @@ def invoked_prompt(spec, case, arm, force_skill=False):
 def attach_preview(spec, prompt, preview_port):
     if spec.skill_name != "ui-cleanup" or not preview_port:
         return prompt
-    return "%s\n\nPreview the screen at http://127.0.0.1:%s." % (prompt, preview_port)
+    return (
+        "%s\n\nPreview the screen at http://127.0.0.1:%s. "
+        "That URL is already running and serves the current files.\n"
+        "Batch independent reads. Take before screenshots only if needed. "
+        "After editing, run preview-check once for desktop and mobile, "
+        "then end with a two-sentence summary and stop."
+        % (prompt, preview_port)
+    )
 
 
 def token_sample_grace_s():
@@ -2179,17 +2253,29 @@ def parse_daemon_token_line(line):
         return None
     if not isinstance(obj, dict):
         return None
+    counts = {}
     total = 0
     seen = False
-    for key in ("inputTokens", "outputTokens"):
-        value = obj.get(key)
+    for src, dest in (
+        ("inputTokens", "input"),
+        ("outputTokens", "output"),
+        ("cacheReadTokens", "cache_read"),
+        ("cacheWriteTokens", "cache_write"),
+    ):
+        value = obj.get(src)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            total += int(value)
-            seen = True
+            counts[dest] = int(value)
+            if dest in ("input", "output"):
+                total += int(value)
+                seen = True
+        else:
+            counts[dest] = 0
     if not seen:
         return None
     stream_only = DAEMON_TOKEN_STREAM_ONLY in line[mark : mark + len(DAEMON_TOKEN_MARK) + 32]
-    return total, stream_only
+    counts["total"] = total
+    counts["stream_only"] = stream_only
+    return counts
 
 
 class DaemonTokenMeter:
@@ -2201,11 +2287,13 @@ class DaemonTokenMeter:
         self.last_call = 0
         self.last_stream_only = None
         self.samples = 0
+        self.records = []
 
     def _accept(self, parsed):
         if parsed is None:
             return
-        call, stream_only = parsed
+        call = parsed["total"]
+        stream_only = parsed["stream_only"]
         if (
             self.last_stream_only is not None
             and stream_only != self.last_stream_only
@@ -2217,6 +2305,15 @@ class DaemonTokenMeter:
         self.last_call = call
         self.last_stream_only = stream_only
         self.samples += 1
+        self.records.append(
+            {
+                "input": parsed["input"],
+                "output": parsed["output"],
+                "cache_read": parsed["cache_read"],
+                "cache_write": parsed["cache_write"],
+                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        )
 
     def poll(self):
         if not os.path.isdir(self.root):
@@ -2255,6 +2352,31 @@ class DaemonTokenMeter:
         self.partial[path] = lines.pop()
         for line in lines:
             self._accept(parse_daemon_token_line(line))
+
+
+def hit_turn_limit(stdout, stderr):
+    blob = "%s\n%s" % (stdout or "", stderr or "")
+    if "max_turns_reached" in blob or "max turns reached" in blob.lower():
+        return True
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        reason = str(obj.get("stopReason") or obj.get("stop_reason") or "")
+        kind = str(obj.get("type") or "")
+        if kind == "max_turns_reached" or reason in ("max_turns", "max_turns_reached"):
+            return True
+    return False
+
+
+def write_token_samples(path, samples):
+    write_json(path, {"samples": list(samples or ())})
 
 
 def usage_tokens(usage):
@@ -2377,6 +2499,10 @@ def invoke_runner(
     if preview_port is None:
         preview_port = tier2_sandbox.pick_preview_port()
     env["PREVIEW_PORT"] = str(preview_port)
+    if not (Path(home) / ".local" / "bin" / "preview-check").is_file():
+        install_preview_check(home)
+        env = runner_env(home, fixture)
+        env["PREVIEW_PORT"] = str(preview_port)
     cap = token_cap_value(token_cap)
     total_cap = max_total_tokens_value(max_total_tokens)
     if total_cap is not None:
@@ -2390,7 +2516,9 @@ def invoke_runner(
     unix_path = os.path.join(net_dir, "proxy.sock")
     launcher = tier2_sandbox.write_launcher(net_dir)
     proxy = None
+    preview = None
     proc = None
+    meter = DaemonTokenMeter(home)
     try:
         if bwrap_bin():
             proxy = tier2_sandbox.EgressProxy(unix_path)
@@ -2398,6 +2526,8 @@ def invoke_runner(
                 list(runner.argv_prefix) + [prompt], fixture, unix_path, launcher
             )
         else:
+            preview = tier2_sandbox.PreviewServer(fixture, preview_port)
+            preview.start()
             argv = list(runner.argv_prefix) + [prompt]
         proc = subprocess.Popen(
             argv,
@@ -2410,7 +2540,6 @@ def invoke_runner(
         stdout_chunks = []
         stderr_chunks = []
         counted = {"tokens": 0, "usage": None, "tools": 0, "first_tool": None}
-        meter = DaemonTokenMeter(home)
 
         def read_stream(stream, chunks, count_tokens):
             leftover = ""
@@ -2523,21 +2652,59 @@ def invoke_runner(
             usage = counted["usage"]
         if measured and (not usage or usage_tokens(usage) < measured):
             usage = {"total_tokens": measured}
+        samples = tuple(meter.records)
+        turn_limited = hit_turn_limit(stdout, stderr)
         if timed_out:
             return RunnerResult(
-                124, stdout, stderr, text, tool_calls, usage, True, False, measured, False
+                124,
+                stdout,
+                stderr,
+                text,
+                tool_calls,
+                usage,
+                True,
+                False,
+                measured,
+                False,
+                turn_limited,
+                samples,
             )
         if metering_error:
             stderr = (stderr + ("\n" if stderr else "") + "metering error: no token sample after model activity")
             return RunnerResult(
-                126, stdout, stderr, text, tool_calls, usage, False, False, measured, True
+                126,
+                stdout,
+                stderr,
+                text,
+                tool_calls,
+                usage,
+                False,
+                False,
+                measured,
+                True,
+                turn_limited,
+                samples,
             )
         if capped:
             return RunnerResult(
-                125, stdout, stderr, text, tool_calls, usage, False, True, measured, False
+                125,
+                stdout,
+                stderr,
+                text,
+                tool_calls,
+                usage,
+                False,
+                True,
+                measured,
+                False,
+                turn_limited,
+                samples,
             )
+        exit_code = proc.returncode
+        if turn_limited and (exit_code is None or exit_code == 0):
+            exit_code = 1
         return RunnerResult(
-            proc.returncode,
+            exit_code,
             stdout,
             stderr,
             text,
@@ -2547,10 +2714,14 @@ def invoke_runner(
             False,
             measured,
             False,
+            turn_limited,
+            samples,
         )
     except OSError as exc:
         fail("error: failed to invoke tier 2 runner: %s" % exc)
     finally:
+        if preview is not None:
+            preview.close()
         if proxy is not None:
             proxy.close()
         shutil.rmtree(net_dir, ignore_errors=True)
@@ -2994,7 +3165,12 @@ def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=Non
 def run_not_completed(row):
     if row.get("completed") is False:
         return True
-    if row.get("timed_out") or row.get("capped") or row.get("metering_error"):
+    if (
+        row.get("timed_out")
+        or row.get("capped")
+        or row.get("metering_error")
+        or row.get("turn_limited")
+    ):
         return True
     exit_code = row.get("runner_exit")
     if exit_code is not None and exit_code != 0:
@@ -3021,6 +3197,8 @@ def run_incomplete_reasons(row):
         reasons.append("token cap")
     if row.get("metering_error"):
         reasons.append("metering error")
+    if row.get("turn_limited"):
+        reasons.append("turn limit")
     exit_code = row.get("runner_exit")
     if (
         exit_code is not None
@@ -3028,6 +3206,7 @@ def run_incomplete_reasons(row):
         and not row.get("timed_out")
         and not row.get("capped")
         and not row.get("metering_error")
+        and not row.get("turn_limited")
     ):
         reasons.append("runner_exit %s" % exit_code)
     audit = row.get("audit")
@@ -3103,6 +3282,9 @@ def run_dry(specs, runner_cmd, quick, arms=ARMS):
     runner = resolve_runner(dry_run=True, runner_cmd=runner_cmd)
     print("planned runs: %s" % planned_run_count(specs, quick, arms))
     for spec in specs:
+        runner = runner_with_limits(
+            resolve_runner(dry_run=True, runner_cmd=runner_cmd), spec
+        )
         print("skill: %s" % spec.skill_name)
         k = replicates_for(spec, quick)
         print("replicates: %s" % k)
@@ -3286,6 +3468,7 @@ def run_live(
         grading_rows = []
         sibling_paths = []
         print("skill: %s" % spec.skill_name)
+        spec_runner = runner_with_limits(runner, spec)
         pending_outputs = {}
         for case in spec.cases:
             if stopped:
@@ -3310,7 +3493,7 @@ def run_live(
                             spec, invoked_prompt(spec, case, arm), preview_port
                         )
                         result = invoke_runner(
-                            runner,
+                            spec_runner,
                             fixture,
                             home,
                             prompt,
@@ -3349,6 +3532,7 @@ def run_live(
                             and not result.timed_out
                             and not result.capped
                             and not result.metering_error
+                            and not result.turn_limited
                         )
                         passed = (
                             completed
@@ -3360,6 +3544,7 @@ def run_live(
                             or result.timed_out
                             or result.capped
                             or result.metering_error
+                            or result.turn_limited
                             or not audit["passed"]
                         ):
                             failed = True
@@ -3395,6 +3580,7 @@ def run_live(
                             "timed_out": result.timed_out,
                             "capped": result.capped,
                             "metering_error": result.metering_error,
+                            "turn_limited": result.turn_limited,
                             "tokens": result.tokens,
                             "passed": passed,
                             "completed": completed,
@@ -3428,6 +3614,8 @@ def run_live(
                             print("  runner metering error after %s tokens" % result.tokens)
                         elif result.capped:
                             print("  runner hit token cap at %s tokens" % result.tokens)
+                        elif result.turn_limited:
+                            print("  runner hit turn limit")
                         elif result.exit_code != 0:
                             print("  runner_exit %s" % result.exit_code)
                         if not passed:
