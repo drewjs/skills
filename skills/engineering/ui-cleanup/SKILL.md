@@ -21,6 +21,6 @@ Clean one finished screen that looks generic or templated. Keep this repository'
 11. Leave motion and animation to dedicated animation skills.
 12. Preserve user choices, useful information, features, keyboard behavior, and accessible names. Removing visible text must keep the accessible name.
 13. Skip a rule when the element carries real meaning or is a deliberate brand choice. Color that encodes a calendar or status key stays.
-14. Run one final desktop and mobile check. Fix only failures. Confirm required data, actions, and links are still there.
-15. Report briefly and stop.
+14. Run one final desktop and mobile check. Assert loading, empty, and error states only where the code has them, with a DOM or text check rather than screenshots. Fix only failures. Confirm required data, actions, and links are still there.
+15. Report briefly what changed, what you left on purpose, and what you did not check, then stop.
 16. If the same issue recurs and the repository already has a suitable linter, mention that linter. Do not add tooling unless asked.
