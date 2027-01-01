@@ -1458,6 +1458,7 @@ def test_preview_check_paths():
             encoding="utf-8",
             errors="replace",
             env=env,
+            timeout=90,
         )
         if proc.returncode != 0:
             fail("preview-check failed: %s %s" % (proc.stderr, proc.stdout))
@@ -1473,6 +1474,103 @@ def test_preview_check_paths():
         server.close()
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: preview-check paths")
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def leftover_chrome_pids(chrome, recorded):
+    leftover = []
+    for pid in recorded:
+        if pid_alive(pid):
+            leftover.append(pid)
+    proc_root = Path("/proc")
+    if proc_root.is_dir():
+        for entry in proc_root.iterdir():
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            try:
+                cmdline = (entry / "cmdline").read_bytes().replace(b"\x00", b" ").decode(
+                    "utf-8", "replace"
+                )
+            except OSError:
+                continue
+            if chrome in cmdline and pid not in leftover:
+                leftover.append(pid)
+    return leftover
+
+
+def test_preview_check_timeout():
+    work = tempfile.mkdtemp(prefix="preview-hang.")
+    pidfile = os.path.join(work, "pids")
+    chrome = os.path.join(work, "fake-chrome")
+    write_exec(
+        chrome,
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        "printf '%s\\n' \"$$\" >> \"$FAKE_CHROME_PIDS\"\n"
+        "sleep 100000 &\n"
+        "printf '%s\\n' \"$!\" >> \"$FAKE_CHROME_PIDS\"\n"
+        "wait\n",
+    )
+    env = os.environ.copy()
+    env["PREVIEW_PORT"] = "9"
+    env["CHROME_BIN"] = chrome
+    env["PREVIEW_CHECK_TIMEOUT"] = "2"
+    env["FAKE_CHROME_PIDS"] = pidfile
+    started = time.monotonic()
+    try:
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "preview_check.py")],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                timeout=10,
+            )
+        except subprocess.TimeoutExpired:
+            fail("preview-check hung past the capture timeout")
+        elapsed = time.monotonic() - started
+        if proc.returncode == 0:
+            fail("hanging chrome should fail preview-check")
+        if elapsed > 8:
+            fail("preview-check timeout took too long: %.2fs" % elapsed)
+        err_lines = [line for line in (proc.stderr or "").splitlines() if line]
+        if len(err_lines) != 1:
+            fail("timeout should print a one-line error: %r" % proc.stderr)
+        if "timed out" not in err_lines[0]:
+            fail("timeout error missing: %s" % err_lines[0])
+        recorded = []
+        if Path(pidfile).is_file():
+            for line in Path(pidfile).read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    recorded.append(int(line.strip()))
+        if not recorded:
+            fail("fake chrome did not record pids")
+        leftover = leftover_chrome_pids(chrome, recorded)
+        if leftover:
+            fail("preview-check left child processes: %s" % leftover)
+    finally:
+        if Path(pidfile).is_file():
+            for line in Path(pidfile).read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                pid = int(line.strip())
+                try:
+                    os.kill(pid, 9)
+                except OSError:
+                    pass
+        shutil.rmtree(work, ignore_errors=True)
+    print("ok: preview-check timeout")
 
 
 def test_turn_limit_incomplete():
@@ -1621,6 +1719,7 @@ def main():
     test_repo_path_audit()
     test_sandbox_preview_isolation()
     test_preview_check_paths()
+    test_preview_check_timeout()
     test_turn_limit_incomplete()
     test_token_sample_artifact()
     test_token_cap_kill()

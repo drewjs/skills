@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from pathlib import Path
 
 
 SIZES = (("desktop", 1280, 800), ("mobile", 390, 844))
+CAPTURE_TIMEOUT_S = 30.0
 
 
 def chrome_bin():
@@ -39,6 +41,35 @@ def chrome_bin():
     raise SystemExit(1)
 
 
+def capture_timeout_s():
+    raw = os.environ.get("PREVIEW_CHECK_TIMEOUT", "").strip()
+    if not raw:
+        return CAPTURE_TIMEOUT_S
+    try:
+        value = float(raw)
+    except ValueError:
+        sys.stderr.write("error: PREVIEW_CHECK_TIMEOUT is not a number\n")
+        raise SystemExit(1)
+    if value <= 0:
+        sys.stderr.write("error: PREVIEW_CHECK_TIMEOUT must be positive\n")
+        raise SystemExit(1)
+    return value
+
+
+def kill_chrome(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
 def capture(chrome, url, width, height, dest, user_dir):
     cmd = [
         chrome,
@@ -55,16 +86,28 @@ def capture(chrome, url, width, height, dest, user_dir):
         "--screenshot=%s" % dest,
         url,
     ]
-    proc = subprocess.run(
+    timeout = capture_timeout_s()
+    proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
+        start_new_session=True,
     )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        kill_chrome(proc)
+        try:
+            proc.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        sys.stderr.write("error: chrome screenshot timed out\n")
+        raise SystemExit(1)
     if proc.returncode != 0 or not Path(dest).is_file() or Path(dest).stat().st_size < 1:
-        detail = (proc.stderr or proc.stdout or "chrome screenshot failed").strip()
+        detail = (stderr or stdout or "chrome screenshot failed").strip()
         sys.stderr.write(detail + "\n")
         raise SystemExit(proc.returncode or 1)
 
