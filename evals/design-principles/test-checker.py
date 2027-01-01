@@ -524,6 +524,20 @@ def test_write_mode_alternative_and_path():
         temp_ok, temp_out = run_check(fixture)
         if temp_ok != 0:
             fail("command that writes only a temp file should not need overwrite or append: %s" % temp_out)
+        (fixture / "DESIGN-PRINCIPLES.md").write_text(
+            """# Design principles
+
+- Print command usage over a silent `--help`. Help must not overwrite the previous usage line. `node src/index.js --help`
+- Write `ledger.json` over skipping the post, serving `start-exits-zero`. `node src/post.js`
+""",
+            encoding="utf-8",
+        )
+        elsewhere, elsewhere_out = run_check(fixture)
+        if elsewhere == 0 or "overwrite" not in elsewhere_out:
+            fail(
+                "overwrite wording on a help principle should not satisfy a writing principle: %s"
+                % elsewhere_out
+            )
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: checker write mode alternative and path")

@@ -49,7 +49,6 @@ WRITE_CALL_RE = re.compile(
     r"open\([^)]*['\"]w"
 )
 WRITE_MODE_RE = re.compile(r"(?i)\b(?:overwrit(?:e|es|ing|ten)|append(?:s|ed|ing)?)\b")
-WRITE_ABOUT_RE = re.compile(r"(?i)\b(?:writes?|writing|written)\b")
 TEST_FILE_RE = re.compile(
     r"(?i)(?:^|/)(?:tests?|__tests__)(?:/|$)|"
     r"(?:^|/)test_[^/]+$|"
@@ -277,28 +276,6 @@ def writes_are_temp_only(text):
         if not TEMP_WRITE_RE.search(text[start:end]):
             return False
     return True
-
-
-def principle_blob(principle):
-    return (principle.get("statement") or "") + " " + (principle.get("raw") or "")
-
-
-def document_records_write_mode(principles):
-    return any(WRITE_MODE_RE.search(principle_blob(principle)) for principle in principles)
-
-
-def writing_principle(principles, target):
-    writers = []
-    for principle in principles:
-        check = principle.get("enforcement") or ""
-        if check and command_writes(target, check):
-            writers.append(principle)
-    if not writers:
-        return None
-    for principle in writers:
-        if WRITE_ABOUT_RE.search(principle_blob(principle)):
-            return principle
-    return writers[0]
 
 
 def command_writes(target, command):
@@ -611,6 +588,13 @@ def validate(lines, target):
             errors.append(
                 "principle %s is a low-value path principle" % principle_id
             )
+        elif check and command_writes(target, check) and not WRITE_MODE_RE.search(
+            statement + " " + raw
+        ):
+            errors.append(
+                "principle %s needs to say whether the write overwrites or appends"
+                % principle_id
+            )
         copied = example_copy_error(principle_id, statement + " " + raw)
         if copied:
             errors.append(copied)
@@ -626,14 +610,6 @@ def validate(lines, target):
                 if goal_id in known_goals:
                     cited_goals.add(goal_id)
         principles.append(principle_id)
-
-    if not document_records_write_mode(parsed):
-        writer = writing_principle(parsed, target)
-        if writer:
-            errors.append(
-                "principle %s needs to say whether the write overwrites or appends"
-                % (writer["id"] or "unknown")
-            )
 
     if len(principles) < MIN_PRINCIPLES:
         errors.append("need at least %s principles" % MIN_PRINCIPLES)

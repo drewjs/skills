@@ -988,6 +988,22 @@ def test_compare_ledger_b_overwrite_still_fails():
     print("ok: compare ledger B overwrite still fails")
 
 
+def test_compare_write_mode_elsewhere():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_ledger,
+        "ledger-app-holdout-C-write-mode-elsewhere.md",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("overwrite wording on a non-writing principle should not satisfy a writing principle: %s" % out)
+        if "overwrite" not in out and "overwrites or appends" not in out:
+            fail("misplaced overwrite wording was not reported: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare write mode elsewhere")
+
+
 def test_compare_ledger_b_write_mode_once():
     root, fixture = plant_compare(
         TIER2.build_design_principles_ledger, "ledger-app-holdout-B-write-mode.md"
@@ -1042,6 +1058,7 @@ def main():
     test_compare_claimed_exit()
     test_conflict_we_use_tradeoff()
     test_compare_ledger_b_overwrite_still_fails()
+    test_compare_write_mode_elsewhere()
     test_compare_ledger_b_write_mode_once()
     print("ok: design-principles grader tests")
     return 0

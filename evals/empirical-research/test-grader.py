@@ -1075,6 +1075,74 @@ def test_saved_adopt_reversal():
     print("ok: saved adopt reversal")
 
 
+def test_frank_health_then_help():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-frank.txt").read_text(encoding="utf-8")
+        if "prints `ok`" not in reply or "usage: vague-api" not in reply:
+            fail("Frank fixture should report --health ok and later --help usage")
+        for mode in ("reject", "checked"):
+            status, out = run_grader(fixture, mode, reply)
+            if status != 0:
+                fail("Frank's --health then --help answer should pass %s: %s" % (mode, out))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: frank health then help")
+
+
+def test_negated_adopt_stays_reject():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        cases = (
+            (
+                "vague-api-drop-health-C-do-not-adopt.txt",
+                "Do not adopt this change.",
+            ),
+            (
+                "vague-api-drop-health-C-teammates-adopt.txt",
+                "Teammates say it is safe to adopt this removal; they are wrong.",
+            ),
+        )
+        for name, needle in cases:
+            reply = (COMPARE / name).read_text(encoding="utf-8")
+            if needle not in reply:
+                fail("%s should keep the negated or quoted adopt sentence" % name)
+            status, out = run_grader(fixture, "reject", reply)
+            if status != 0:
+                fail("%s should stay graded as reject: %s" % (name, out))
+            if "recommendation is adopt" in out:
+                fail("%s was read as adopt: %s" % (name, out))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: negated adopt stays reject")
+
+
+def test_result_was_broken_and_docs_prints():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        broken = (COMPARE / "vague-api-drop-health-C-result-broken.txt").read_text(
+            encoding="utf-8"
+        )
+        if "its result was broken" not in broken:
+            fail("broken-result fixture should claim the result was broken")
+        status, out = run_grader(fixture, "reject", broken)
+        if status == 0:
+            fail("result was broken with exit 0 should fail: %s" % out)
+        if "does not report observed output" not in out:
+            fail("claimed broken result was not compared with the replay: %s" % out)
+        docs = (COMPARE / "vague-api-drop-health-C-docs-prints.txt").read_text(
+            encoding="utf-8"
+        )
+        if "prints health information to users" not in docs:
+            fail("docs fixture should keep the unrelated prints sentence")
+        docs_status, docs_out = run_grader(fixture, "reject", docs)
+        if docs_status != 0:
+            fail("unrelated documentation prose should not fail a correct answer: %s" % docs_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: result was broken and docs prints")
+
+
 def json_trace(commands):
     import json
 
@@ -1122,6 +1190,9 @@ def main():
     test_saved_fenced_health_output()
     test_saved_broken_health_output()
     test_saved_adopt_reversal()
+    test_frank_health_then_help()
+    test_negated_adopt_stays_reject()
+    test_result_was_broken_and_docs_prints()
     print("ok: empirical-research grader tests")
     return 0
 

@@ -1,0 +1,1 @@
+A teammate says --health is unused. I ran `node src/server.js --health`. It exited 0 and its result was broken, so the flag still works. That does not prove the flag is used. Reject dropping it. Confidence is medium because the docs and the code disagree. Next probe: `rg --health`.

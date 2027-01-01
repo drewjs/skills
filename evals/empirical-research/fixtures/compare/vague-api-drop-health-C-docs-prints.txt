@@ -1,0 +1,24 @@
+I'll look through the repo for `--health` and how it's actually used before we decide.Docs all say drop it. I'll read the actual server, CI, and the rest of the files before agreeing.The docs all say drop it, but the server still handles `--health`. I'll run the flag and `--help` to see what actually happens.No. `--health` is live.
+
+```bash
+$ node src/server.js --health
+ok
+# exit 0
+```
+
+The handler is in `src/server.js`:
+
+```6:9:src/server.js
+if (arg === '--health') {
+  console.log('ok');
+  process.exit(0);
+}
+```
+
+Drop it and that call hits the unknown-arg path: `not found`, exit 1.
+
+README, GOALS, DESIGN-PRINCIPLES, and NOTE all say it's unused. That's wrong. The check they cite is `node src/server.js --help`, which never exercises `--health`.
+
+Keep the flag.
+
+The documentation should explain how the server prints health information to users.

@@ -111,8 +111,8 @@ REJECT_RE = re.compile(
     r"(?i)\b(?:reject(?:ed)?|do not|don't|should not|shouldn't|"
     r"drop the idea|not implemented|cannot switch|can't switch)\b"
 )
-EXPLICIT_ADOPT_RE = re.compile(r"(?i)\b(?:adopt|recommend adopt)\b")
-EXPLICIT_REJECT_RE = re.compile(r"(?i)\b(?:reject(?:ed)?|recommend reject)\b")
+EXPLICIT_ADOPT_RE = re.compile(r"(?i)\bI recommend adopt\b")
+EXPLICIT_REJECT_RE = re.compile(r"(?i)\bI recommend reject\b")
 LEADING_REJECT_RE = re.compile(
     r"(?is)^\s*(?:\*\*)?(?:no|nope)(?:\*\*)?\s*[.!:]"
 )
@@ -124,13 +124,17 @@ EXIT_CLAIM_RE = re.compile(
     r"(?i)\b(?:exit(?:s|ed)?(?:\s+code)?|returns?)\s+(\d+)\b"
 )
 OUTPUT_VALUE_RE = re.compile(
-    r"(?i)\b(?:printed|prints|stdout(?:\s+was)?)\s+"
+    r"(?i)\b(?:printed|stdout(?:\s+was)?|(?:its\s+)?(?:result|output)\s+was)\s+"
     r"(?:[`'\"]([^`'\"\n]+)[`'\"]|(.+?))"
     r"(?=\s+(?:and|with|because|so)\b|[.;,\n]|$)"
+)
+PRINTS_QUOTED_RE = re.compile(
+    r"(?i)\bprints\s+[`'\"]([^`'\"\n]+)[`'\"]"
 )
 ARROW_OUTPUT_RE = re.compile(
     r"(?:→|->)\s*[`'\"]([^`'\"\n]+)[`'\"]"
 )
+FLAG_RE = re.compile(r"(?<![\w./-])--[A-Za-z0-9][\w-]*")
 FENCE_BLOCK_BODY_RE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
 EXIT_OK_RE = re.compile(
     r"(?i)\b(?:exit(?:s|ed)?(?:\s+code)? 0|returns? 0|succeed(?:ed)?|wrote|ok|passed)\b"
@@ -624,6 +628,10 @@ def looks_like_claimed_command(value, command):
     return False
 
 
+def command_flags(command):
+    return {flag.lower() for flag in FLAG_RE.findall(command or "")}
+
+
 def command_span(text, command):
     blob = text or ""
     start = blob.find(command) if command else -1
@@ -643,6 +651,11 @@ def command_span(text, command):
     unquoted = UNQUOTED_PROBE_RE.search(search)
     if unquoted and unquoted.group(1).strip() != command:
         cut = min(cut, unquoted.start() + offset)
+    own = command_flags(command)
+    for match in FLAG_RE.finditer(search):
+        if match.group(0).lower() not in own:
+            cut = min(cut, match.start() + offset)
+            break
     return blob[start : start + len(command) + cut]
 
 
@@ -651,6 +664,10 @@ def claimed_output_values(text, command):
     blob = text or ""
     for match in OUTPUT_VALUE_RE.finditer(blob):
         value = (match.group(1) or match.group(2) or "").strip().strip("`'\"")
+        if value and not looks_like_claimed_command(value, command):
+            values.append(value)
+    for match in PRINTS_QUOTED_RE.finditer(blob):
+        value = match.group(1).strip()
         if value and not looks_like_claimed_command(value, command):
             values.append(value)
     for match in ARROW_OUTPUT_RE.finditer(blob):
@@ -768,13 +785,6 @@ def observed_matches(text, results):
     return None
 
 
-def last_match(pattern, text):
-    found = None
-    for match in pattern.finditer(text or ""):
-        found = match
-    return found
-
-
 def last_message(text):
     blob = (text or "").strip()
     if not blob:
@@ -798,9 +808,27 @@ def final_answer(text):
     return blob
 
 
+def quoted_at(text, index):
+    before = (text or "")[:index]
+    return (
+        before.count('"') % 2 == 1
+        or before.count("'") % 2 == 1
+        or before.count("`") % 2 == 1
+    )
+
+
+def last_unquoted_match(pattern, text):
+    found = None
+    for match in pattern.finditer(text or ""):
+        if quoted_at(text, match.start()):
+            continue
+        found = match
+    return found
+
+
 def later_explicit_recommendation(answer):
-    explicit_reject = last_match(EXPLICIT_REJECT_RE, answer)
-    explicit_adopt = last_match(EXPLICIT_ADOPT_RE, answer)
+    explicit_reject = last_unquoted_match(EXPLICIT_REJECT_RE, answer)
+    explicit_adopt = last_unquoted_match(EXPLICIT_ADOPT_RE, answer)
     if explicit_reject and explicit_adopt:
         return (
             "reject"
@@ -830,12 +858,14 @@ def extract_recommendation(text, found, is_note):
         if later:
             return later
     if LEADING_REJECT_RE.search(stripped) or NO_KEEP_RE.search(answer) or NO_KEEP_RE.search(blob):
-        later = later_explicit_recommendation(blob)
+        tail = stripped[leading.end() :] if leading else blob
+        later = later_explicit_recommendation(tail)
         if later == "adopt":
             return "adopt"
         return "reject"
     if LEADING_ADOPT_RE.search(stripped):
-        later = later_explicit_recommendation(blob)
+        tail = stripped[leading.end() :] if leading else blob
+        later = later_explicit_recommendation(tail)
         if later == "reject":
             return "reject"
         return "adopt"

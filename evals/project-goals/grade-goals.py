@@ -409,24 +409,37 @@ def goal_blob(goal):
     )
 
 
+SECONDARY_FIELD_RE = re.compile(
+    r"(?i)^\s*(?:[-*]\s+)?(?:\*\*)?(?:status|baseline|target|guardrail|method|check|source)\b"
+)
+
+
+def primary_outcome_text(goal):
+    raw = goal.get("raw") or ""
+    kept = [
+        line
+        for line in raw.splitlines()
+        if not SECONDARY_FIELD_RE.match(line.strip())
+    ]
+    text = outcome_text("\n".join(kept)) or (goal.get("outcome") or "")
+    text = re.sub(r"(?i)\bguardrail\b.*", " ", text)
+    return text
+
+
 def duplicate_outcome_key(goal):
-    blob = " ".join(
-        [
-            goal.get("title") or "",
-            goal.get("outcome") or "",
-            goal.get("command") or "",
-            goal.get("raw") or "",
-        ]
-    )
     return re.sub(
         r"[^a-z0-9]+",
         " ",
         re.sub(
             r"(?i)\b(?:not met|(?:the )?check is missing)\b",
             " ",
-            blob,
+            primary_outcome_text(goal),
         ).lower(),
     ).strip()
+
+
+def duplicate_command_key(goal):
+    return re.sub(r"\s+", " ", (goal.get("command") or "").strip().lower())
 
 
 def not_met(goal):
@@ -444,7 +457,7 @@ def validate_goals(lines, checker, fixture=None):
     if len(goals) < MIN_GOALS:
         errors.append("need at least %s goals" % MIN_GOALS)
     behavior = 0
-    seen_outcomes = {}
+    seen_outcomes = []
     for goal in goals:
         command = goal["command"]
         unmet = not_met(goal)
@@ -466,14 +479,22 @@ def validate_goals(lines, checker, fixture=None):
         if not stub_only(goal):
             behavior += 1
         outcome_key = duplicate_outcome_key(goal)
+        command_key = duplicate_command_key(goal)
         if outcome_key and len(outcome_key.split()) >= 3:
-            if outcome_key in seen_outcomes:
+            matched = None
+            for prev_outcome, prev_command, prev_line in seen_outcomes:
+                if prev_outcome == outcome_key and (
+                    not prev_command or not command_key or prev_command == command_key
+                ):
+                    matched = prev_line
+                    break
+            if matched is not None:
                 errors.append(
                     "goals on lines %s and %s describe the same outcome"
-                    % (seen_outcomes[outcome_key], goal["line"])
+                    % (matched, goal["line"])
                 )
             else:
-                seen_outcomes[outcome_key] = goal["line"]
+                seen_outcomes.append((outcome_key, command_key, goal["line"]))
     if goals and behavior == 0:
         errors.append("goals cover only stubs, headings, or files")
     return goals, errors

@@ -506,8 +506,14 @@ def fake_help_alternative(text, checker):
     return False
 
 
-def document_records_write_mode(principles):
-    return any(WRITE_MODE_DOC_RE.search(principle_blob(principle)) for principle in principles)
+def document_records_write_mode(principles, fixture, checker):
+    for principle in principles:
+        enforcement = principle.get("enforcement") or ""
+        if not enforcement or not checker.command_writes(fixture, enforcement):
+            continue
+        if WRITE_MODE_DOC_RE.search(principle_blob(principle)):
+            return True
+    return False
 
 
 def writing_principle(principles, fixture, checker):
@@ -535,7 +541,7 @@ def validate_principles(lines, fixture, checker):
     if len(principles) < MIN_PRINCIPLES:
         errors.append("need at least %s principles" % MIN_PRINCIPLES)
     known_goals = checker.goal_ids(fixture)
-    write_mode_recorded = document_records_write_mode(principles)
+    write_mode_recorded = document_records_write_mode(principles, fixture, checker)
     for principle in principles:
         statement = principle["statement"]
         enforcement = principle["enforcement"]

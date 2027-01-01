@@ -658,7 +658,7 @@ listing entries. The check is missing.
 
 ## Project
 
-- help prints usage and exits 0. `node src/index.js --help`
+- help prints usage and exits 0. Not met. The check is missing.
 
 ## cli
 
@@ -668,7 +668,7 @@ listing entries. The check is missing.
         )
         dup, dup_out = run_grader(fixture, "quality")
         if dup == 0 or "same outcome" not in dup_out:
-            fail("same outcome with the same command and context should fail: %s" % dup_out)
+            fail("same outcome with a missing check should fail: %s" % dup_out)
         dup_check, dup_check_out = run_check(fixture)
         if dup_check == 0 or "same outcome" not in dup_check_out:
             fail("checker should merge or reject the same outcome: %s" % dup_check_out)
@@ -768,6 +768,37 @@ def test_compare_distinct_exit_zero_commands():
     print("ok: compare distinct exit-zero commands")
 
 
+def test_compare_duplicate_title_or_guardrail():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_cli, "duplicate-title-or-guardrail.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0 or "same outcome" not in out:
+            fail("same outcome and command should fail when only the title or guardrail differs: %s" % out)
+        check, check_out = run_check(fixture)
+        if check == 0 or "same outcome" not in check_out:
+            fail("checker should reject the same outcome when only the title or guardrail differs: %s" % check_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare duplicate title or guardrail")
+
+
+def test_compare_harbor_distinct_commands():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_cli, "harbor-cli-distinct-commands.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("harbor-cli goals with different commands should pass: %s" % out)
+        if "same outcome" in out:
+            fail("harbor-cli help and start goals were graded as the same outcome: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare harbor distinct commands")
+
+
 def test_compare_observation_passing_command():
     root, fixture = plant_compare(
         TIER2.build_project_goals_queue, "queue-mailer-holdout-C.md"
@@ -802,6 +833,8 @@ def main():
     test_compare_missing_check_wording()
     test_compare_observation_subcommand()
     test_compare_distinct_exit_zero_commands()
+    test_compare_duplicate_title_or_guardrail()
+    test_compare_harbor_distinct_commands()
     test_compare_observation_passing_command()
     test_controls_present()
     print("ok: project-goals grader tests")
