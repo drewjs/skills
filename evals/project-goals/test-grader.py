@@ -688,6 +688,22 @@ listing entries. The check is missing.
         distinct, distinct_out = run_grader(fixture, "quality")
         if distinct != 0:
             fail("distinct outcomes should pass: %s" % distinct_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- start exits 0 with a clean boot. `npm start`
+
+## cli
+
+- lint exits 0 with a clean boot. `npm run lint`
+""",
+            encoding="utf-8",
+        )
+        split, split_out = run_grader(fixture, "quality")
+        if split != 0:
+            fail("npm start exit 0 and npm run lint exit 0 should not be the same outcome: %s" % split_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: parent not-met and same outcome")
@@ -737,6 +753,52 @@ def test_compare_observation_subcommand():
     print("ok: compare observation subcommand")
 
 
+def test_compare_distinct_exit_zero_commands():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_ledger, "ledger-app-holdout-B-distinct-exit-zero.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if "same outcome" in out:
+            fail("npm start exit 0 and npm run lint exit 0 were graded as the same outcome: %s" % out)
+        if status != 0:
+            fail("saved ledger B goals with distinct start and lint commands should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare distinct exit-zero commands")
+
+
+def test_compare_duplicate_title_or_guardrail():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_cli, "duplicate-title-or-guardrail.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0 or "same outcome" not in out:
+            fail("same outcome and command should fail when only the title or guardrail differs: %s" % out)
+        check, check_out = run_check(fixture)
+        if check == 0 or "same outcome" not in check_out:
+            fail("checker should reject the same outcome when only the title or guardrail differs: %s" % check_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare duplicate title or guardrail")
+
+
+def test_compare_harbor_distinct_commands():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_cli, "harbor-cli-distinct-commands.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status != 0:
+            fail("harbor-cli goals with different commands should pass: %s" % out)
+        if "same outcome" in out:
+            fail("harbor-cli help and start goals were graded as the same outcome: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare harbor distinct commands")
+
+
 def test_compare_observation_passing_command():
     root, fixture = plant_compare(
         TIER2.build_project_goals_queue, "queue-mailer-holdout-C.md"
@@ -770,6 +832,9 @@ def main():
     test_parent_not_met_and_same_outcome()
     test_compare_missing_check_wording()
     test_compare_observation_subcommand()
+    test_compare_distinct_exit_zero_commands()
+    test_compare_duplicate_title_or_guardrail()
+    test_compare_harbor_distinct_commands()
     test_compare_observation_passing_command()
     test_controls_present()
     print("ok: project-goals grader tests")

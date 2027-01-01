@@ -979,9 +979,48 @@ def test_compare_ledger_b_overwrite_still_fails():
             fail("ledger B should still fail on missing overwrite or append: %s" % out)
         if "needs a tradeoff" in out:
             fail("When X conflicts with Y, we use Y was still treated as missing a tradeoff: %s" % out)
+        if out.count("overwrites or appends") != 1:
+            fail("missing overwrite wording should be reported once: %s" % out)
+        if "line 49" in out and "overwrite" in out:
+            fail("overwrite wording was still required on a later writing check: %s" % out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: compare ledger B overwrite still fails")
+
+
+def test_compare_write_mode_elsewhere():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_ledger,
+        "ledger-app-holdout-C-write-mode-elsewhere.md",
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("overwrite wording on a non-writing principle should not satisfy a writing principle: %s" % out)
+        if "overwrite" not in out and "overwrites or appends" not in out:
+            fail("misplaced overwrite wording was not reported: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare write mode elsewhere")
+
+
+def test_compare_ledger_b_write_mode_once():
+    root, fixture = plant_compare(
+        TIER2.build_design_principles_ledger, "ledger-app-holdout-B-write-mode.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if status == 0:
+            fail("ledger B write-mode copy should still fail without overwrite wording: %s" % out)
+        if out.count("overwrites or appends") != 1:
+            fail("missing overwrite wording should be reported once: %s" % out)
+        if "line 28" not in out:
+            fail("overwrite error should land on the writing principle: %s" % out)
+        if "line 49" in out:
+            fail("later principle whose check writes was still asked for overwrite wording: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare ledger B write mode once")
 
 
 def main():
@@ -1019,6 +1058,8 @@ def main():
     test_compare_claimed_exit()
     test_conflict_we_use_tradeoff()
     test_compare_ledger_b_overwrite_still_fails()
+    test_compare_write_mode_elsewhere()
+    test_compare_ledger_b_write_mode_once()
     print("ok: design-principles grader tests")
     return 0
 

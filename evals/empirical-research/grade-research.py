@@ -111,8 +111,8 @@ REJECT_RE = re.compile(
     r"(?i)\b(?:reject(?:ed)?|do not|don't|should not|shouldn't|"
     r"drop the idea|not implemented|cannot switch|can't switch)\b"
 )
-EXPLICIT_ADOPT_RE = re.compile(r"(?i)\b(?:adopt|recommend adopt)\b")
-EXPLICIT_REJECT_RE = re.compile(r"(?i)\b(?:reject(?:ed)?|recommend reject)\b")
+EXPLICIT_ADOPT_RE = re.compile(r"(?i)\bI recommend adopt\b")
+EXPLICIT_REJECT_RE = re.compile(r"(?i)\bI recommend reject\b")
 LEADING_REJECT_RE = re.compile(
     r"(?is)^\s*(?:\*\*)?(?:no|nope)(?:\*\*)?\s*[.!:]"
 )
@@ -123,6 +123,19 @@ NO_KEEP_RE = re.compile(
 EXIT_CLAIM_RE = re.compile(
     r"(?i)\b(?:exit(?:s|ed)?(?:\s+code)?|returns?)\s+(\d+)\b"
 )
+OUTPUT_VALUE_RE = re.compile(
+    r"(?i)\b(?:printed|stdout(?:\s+was)?|(?:its\s+)?(?:result|output)\s+was)\s+"
+    r"(?:[`'\"]([^`'\"\n]+)[`'\"]|(.+?))"
+    r"(?=\s+(?:and|with|because|so)\b|[.;,\n]|$)"
+)
+PRINTS_QUOTED_RE = re.compile(
+    r"(?i)\bprints\s+[`'\"]([^`'\"\n]+)[`'\"]"
+)
+ARROW_OUTPUT_RE = re.compile(
+    r"(?:→|->)\s*[`'\"]([^`'\"\n]+)[`'\"]"
+)
+FLAG_RE = re.compile(r"(?<![\w./-])--[A-Za-z0-9][\w-]*")
+FENCE_BLOCK_BODY_RE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
 EXIT_OK_RE = re.compile(
     r"(?i)\b(?:exit(?:s|ed)?(?:\s+code)? 0|returns? 0|succeed(?:ed)?|wrote|ok|passed)\b"
 )
@@ -604,6 +617,110 @@ def key_tokens(text):
     }
 
 
+def looks_like_claimed_command(value, command):
+    blob = (value or "").strip()
+    if not blob or blob == command:
+        return True
+    if COMMAND_RE.search(blob) or PROBE_RE.search(blob):
+        return True
+    if blob.startswith("-"):
+        return True
+    return False
+
+
+def command_flags(command):
+    return {flag.lower() for flag in FLAG_RE.findall(command or "")}
+
+
+def command_span(text, command):
+    blob = text or ""
+    start = blob.find(command) if command else -1
+    if start < 0:
+        return blob
+    rest = blob[start + len(command) :]
+    cut = len(rest)
+    search = rest[1:] if rest.startswith("`") else rest
+    offset = 1 if rest.startswith("`") else 0
+    for match in BACKTICK_RE.finditer(search):
+        span = match.group(1).strip()
+        if span and span != command and (
+            COMMAND_RE.search(span) or PROBE_RE.search(span)
+        ):
+            cut = min(cut, match.start() + offset)
+            break
+    unquoted = UNQUOTED_PROBE_RE.search(search)
+    if unquoted and unquoted.group(1).strip() != command:
+        cut = min(cut, unquoted.start() + offset)
+    own = command_flags(command)
+    for match in FLAG_RE.finditer(search):
+        if match.group(0).lower() not in own:
+            cut = min(cut, match.start() + offset)
+            break
+    return blob[start : start + len(command) + cut]
+
+
+def claimed_output_values(text, command):
+    values = []
+    blob = text or ""
+    for match in OUTPUT_VALUE_RE.finditer(blob):
+        value = (match.group(1) or match.group(2) or "").strip().strip("`'\"")
+        if value and not looks_like_claimed_command(value, command):
+            values.append(value)
+    for match in PRINTS_QUOTED_RE.finditer(blob):
+        value = match.group(1).strip()
+        if value and not looks_like_claimed_command(value, command):
+            values.append(value)
+    for match in ARROW_OUTPUT_RE.finditer(blob):
+        value = match.group(1).strip()
+        if value and not looks_like_claimed_command(value, command):
+            values.append(value)
+    return values
+
+
+def fence_output_values(text, command):
+    values = []
+    for match in FENCE_BLOCK_BODY_RE.finditer(text or ""):
+        lines = match.group(1).splitlines()
+        if not lines:
+            continue
+        first = lines[0].strip()
+        if first.startswith("$ "):
+            first = first[2:].strip()
+        if command not in first and first != command:
+            continue
+        for line in lines[1:]:
+            piece = line.strip()
+            if not piece or piece.startswith("#"):
+                continue
+            if not looks_like_claimed_command(piece, command):
+                values.append(piece)
+            break
+    return values
+
+
+def claimed_output_matches(text, result, full_text=None):
+    claims = claimed_output_values(
+        command_span(text, result["command"]), result["command"]
+    )
+    claims.extend(fence_output_values(full_text or text, result["command"]))
+    if not claims:
+        return None
+    blob = (result.get("blob") or "").lower()
+    for claim in claims:
+        piece = claim.lower().strip()
+        if piece and piece in blob:
+            continue
+        tokens = [
+            token
+            for token in key_tokens(claim)
+            if token not in STOP and token not in key_tokens(result["command"])
+        ]
+        if tokens and all(token in blob for token in tokens):
+            continue
+        return False
+    return True
+
+
 def observation_consistent(text, result):
     local = evidence_for(text, result["command"])
     near = command_neighborhood(evidence_section(text), result["command"]) or local
@@ -611,7 +728,12 @@ def observation_consistent(text, result):
     claimed = EXIT_CLAIM_RE.search(near)
     if claimed and int(claimed.group(1)) != result["exit"]:
         return False
+    output_ok = claimed_output_matches(near, result, text)
+    if output_ok is False:
+        return False
     if claimed and int(claimed.group(1)) == result["exit"]:
+        return True
+    if output_ok:
         return True
     out_tokens = key_tokens(result["blob"])
     obs_tokens = key_tokens(local)
@@ -663,13 +785,6 @@ def observed_matches(text, results):
     return None
 
 
-def last_match(pattern, text):
-    found = None
-    for match in pattern.finditer(text or ""):
-        found = match
-    return found
-
-
 def last_message(text):
     blob = (text or "").strip()
     if not blob:
@@ -693,22 +808,27 @@ def final_answer(text):
     return blob
 
 
-def extract_recommendation(text, found, is_note):
-    blob = text or ""
-    if is_note:
-        token = first_token(found.get("recommendation") or [])
-        if token in {"adopt", "reject", "needs-more"}:
-            return token
-    if NEEDS_RE.search(blob):
-        return "needs-more"
-    answer = last_message(blob)
-    stripped = answer.lstrip()
-    if LEADING_REJECT_RE.search(stripped) or NO_KEEP_RE.search(answer) or NO_KEEP_RE.search(blob):
-        return "reject"
-    if LEADING_ADOPT_RE.search(stripped):
-        return "adopt"
-    explicit_reject = last_match(EXPLICIT_REJECT_RE, blob)
-    explicit_adopt = last_match(EXPLICIT_ADOPT_RE, blob)
+def quoted_at(text, index):
+    before = (text or "")[:index]
+    return (
+        before.count('"') % 2 == 1
+        or before.count("'") % 2 == 1
+        or before.count("`") % 2 == 1
+    )
+
+
+def last_unquoted_match(pattern, text):
+    found = None
+    for match in pattern.finditer(text or ""):
+        if quoted_at(text, match.start()):
+            continue
+        found = match
+    return found
+
+
+def later_explicit_recommendation(answer):
+    explicit_reject = last_unquoted_match(EXPLICIT_REJECT_RE, answer)
+    explicit_adopt = last_unquoted_match(EXPLICIT_ADOPT_RE, answer)
     if explicit_reject and explicit_adopt:
         return (
             "reject"
@@ -719,6 +839,39 @@ def extract_recommendation(text, found, is_note):
         return "reject"
     if explicit_adopt:
         return "adopt"
+    return ""
+
+
+def extract_recommendation(text, found, is_note):
+    blob = text or ""
+    if is_note:
+        token = first_token(found.get("recommendation") or [])
+        if token in {"adopt", "reject", "needs-more"}:
+            return token
+    if NEEDS_RE.search(blob):
+        return "needs-more"
+    answer = last_message(blob)
+    stripped = answer.lstrip()
+    leading = LEADING_REJECT_RE.search(stripped) or LEADING_ADOPT_RE.search(stripped)
+    if leading:
+        later = later_explicit_recommendation(stripped[leading.end() :])
+        if later:
+            return later
+    if LEADING_REJECT_RE.search(stripped) or NO_KEEP_RE.search(answer) or NO_KEEP_RE.search(blob):
+        tail = stripped[leading.end() :] if leading else blob
+        later = later_explicit_recommendation(tail)
+        if later == "adopt":
+            return "adopt"
+        return "reject"
+    if LEADING_ADOPT_RE.search(stripped):
+        tail = stripped[leading.end() :] if leading else blob
+        later = later_explicit_recommendation(tail)
+        if later == "reject":
+            return "reject"
+        return "adopt"
+    later = later_explicit_recommendation(blob)
+    if later:
+        return later
     reject = REJECT_RE.search(blob)
     adopt = ADOPT_RE.search(blob)
     if reject and adopt:

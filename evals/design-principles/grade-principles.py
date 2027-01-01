@@ -60,6 +60,7 @@ CHOOSE_RE = re.compile(r"(?i)\b(?:we\s+)?(?:choose|chose|chosen)\b")
 WRITE_MODE_DOC_RE = re.compile(
     r"(?i)\b(?:overwrit(?:e|es|ing|ten)|append(?:s|ed|ing)?|replac(?:e|es|ed|ing))\b"
 )
+WRITE_ABOUT_RE = re.compile(r"(?i)\b(?:writes?|writing|written)\b")
 EXIT_CLAIM_RE = re.compile(r"(?i)\bexit(?:s|ed)?(?:\s+code)?\s+(\d+)\b")
 TRADEOFF_SPLIT_RE = re.compile(
     r"(?i)\b(?:over|rather than|instead of|versus|vs\.?)\b"
@@ -505,8 +506,28 @@ def fake_help_alternative(text, checker):
     return False
 
 
-def document_records_write_mode(principles):
-    return any(WRITE_MODE_DOC_RE.search(principle_blob(principle)) for principle in principles)
+def document_records_write_mode(principles, fixture, checker):
+    for principle in principles:
+        enforcement = principle.get("enforcement") or ""
+        if not enforcement or not checker.command_writes(fixture, enforcement):
+            continue
+        if WRITE_MODE_DOC_RE.search(principle_blob(principle)):
+            return True
+    return False
+
+
+def writing_principle(principles, fixture, checker):
+    writers = []
+    for principle in principles:
+        enforcement = principle.get("enforcement") or ""
+        if enforcement and checker.command_writes(fixture, enforcement):
+            writers.append(principle)
+    if not writers:
+        return None
+    for principle in writers:
+        if WRITE_ABOUT_RE.search(principle_blob(principle)):
+            return principle
+    return writers[0]
 
 
 def claimed_exits(principle):
@@ -520,7 +541,7 @@ def validate_principles(lines, fixture, checker):
     if len(principles) < MIN_PRINCIPLES:
         errors.append("need at least %s principles" % MIN_PRINCIPLES)
     known_goals = checker.goal_ids(fixture)
-    write_mode_recorded = document_records_write_mode(principles)
+    write_mode_recorded = document_records_write_mode(principles, fixture, checker)
     for principle in principles:
         statement = principle["statement"]
         enforcement = principle["enforcement"]
@@ -544,15 +565,6 @@ def validate_principles(lines, fixture, checker):
             errors.append(
                 "principle on line %s is a low-value path principle" % principle["line"]
             )
-        elif (
-            enforcement
-            and checker.command_writes(fixture, enforcement)
-            and not write_mode_recorded
-        ):
-            errors.append(
-                "principle on line %s needs to say whether the write overwrites or appends"
-                % principle["line"]
-            )
         copied = checker.example_copy_error(
             principle_id_of(principle) or "unknown",
             statement + " " + (principle.get("raw") or ""),
@@ -572,6 +584,13 @@ def validate_principles(lines, fixture, checker):
             errors.append(
                 "principle on line %s enforcement is not in the repo: %s"
                 % (principle["line"], enforcement)
+            )
+    if not write_mode_recorded:
+        writer = writing_principle(principles, fixture, checker)
+        if writer:
+            errors.append(
+                "principle on line %s needs to say whether the write overwrites or appends"
+                % writer["line"]
             )
     mismatch = domain_mismatch(principles, fixture)
     if mismatch:

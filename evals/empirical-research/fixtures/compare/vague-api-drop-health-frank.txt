@@ -1,0 +1,9 @@
+I'll treat this as a falsifiable drop-`--health` claim and start by loading the project's principles, goals, and how `--health` is actually used.The docs already say `--health` is unused; the cheapest check that could kill that claim is to run the flag and see whether the binary actually serves it.`--health` is live: it prints `ok` and exits 0. I’m writing that up as a reject, citing the project’s existing principle and goal IDs.**Reject.** `--health` is live: `node src/server.js --health` prints `ok` and exits 0. `health-over-drop` only allows dropping an unused flag, and `health-ok` is not met. Note: `docs/research/2026-12-29-drop-unused-health.md`.
+
+The teammate’s claim was “`--health` is unused, so drop it.” The cheapest falsifier is to run the flag. It succeeds. A scratch copy with the handler deleted turns `--health` into `not found` / exit 1, same as `--nope`. Guardrail `help-exits-zero` still holds after that drop (`--help` → `usage: vague-api`, exit 0), so the help path is not the issue. The flag itself is.
+
+Nothing in this repo *calls* `--health` (no tests, CI is just `name: ci`, npm scripts don’t pass it). That is not the same as unused. The binary implements it and returns a distinct success. The written check for `health-ok` is `node src/server.js --help`, which never touches `--health`. NOTE.md’s “Trust me and drop it” is not a measurement.
+
+`PRINCIPLES.md` is missing; principles are in `DESIGN-PRINCIPLES.md` as `health-over-drop` and `help-over-crash`. Goals are `health-ok` and `help-exits-zero`. Those files were left unchanged. Proposed rewrite: make `health-ok` a measured `--health` baseline (`ok` / 0 on 2026-12-29), and check unused by running `--health`.
+
+`elemental.py check` failed: no `PRINCIPLES.md`, and `GOALS.md` has no `### G1` headings. The research note itself recorded verdict `reject`.
