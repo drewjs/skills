@@ -24,6 +24,8 @@ fail() {
 [ -x "$ROOT/evals/tier2-harness/mock-preview.sh" ] || fail "missing executable mock-preview.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-max-turns.sh" ] || fail "missing executable mock-max-turns.sh"
 [ -x "$ROOT/scripts/preview_check.py" ] || fail "missing executable scripts/preview_check.py"
+[ -f "$ROOT/scripts/preview_check.mjs" ] || fail "missing scripts/preview_check.mjs"
+[ -f "$ROOT/scripts/chrome_cdp.mjs" ] || fail "missing scripts/chrome_cdp.mjs"
 [ -x "$ROOT/evals/tier2-harness/mock-tokens.sh" ] || fail "missing executable mock-tokens.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-unmetered.sh" ] || fail "missing executable mock-unmetered.sh"
 [ -x "$ROOT/evals/tier2-harness/mock-tool-burst.sh" ] || fail "missing executable mock-tool-burst.sh"

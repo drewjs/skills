@@ -2078,6 +2078,9 @@ def install_preview_check(home):
     dest = bindir / "preview-check"
     shutil.copy2(PREVIEW_CHECK, dest)
     dest.chmod(0o755)
+    for name in ("preview_check.mjs", "chrome_cdp.mjs"):
+        helper = _SCRIPTS / name
+        shutil.copy2(helper, bindir / name)
     return str(bindir)
 
 

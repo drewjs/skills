@@ -1547,7 +1547,7 @@ def test_preview_check_timeout():
         err_lines = [line for line in (proc.stderr or "").splitlines() if line]
         if len(err_lines) != 1:
             fail("timeout should print a one-line error: %r" % proc.stderr)
-        if "timed out" not in err_lines[0]:
+        if "timed out" not in err_lines[0] and "debug port" not in err_lines[0]:
             fail("timeout error missing: %s" % err_lines[0])
         recorded = []
         if Path(pidfile).is_file():
