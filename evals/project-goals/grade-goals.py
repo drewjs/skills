@@ -233,6 +233,7 @@ def parse_goals(lines, checker):
         goals.append(
             {
                 "line": start,
+                "title": title.strip(),
                 "outcome": outcome,
                 "command": command,
                 "raw": blob,
@@ -321,6 +322,7 @@ def parse_goals(lines, checker):
                 goals.append(
                     {
                         "line": index + 1,
+                        "title": "",
                         "outcome": outcome,
                         "command": command,
                         "raw": blob,
@@ -352,6 +354,7 @@ def parse_goals(lines, checker):
                 goals.append(
                     {
                         "line": index + 1,
+                        "title": "",
                         "outcome": outcome,
                         "command": command,
                         "raw": blob,
@@ -406,6 +409,26 @@ def goal_blob(goal):
     )
 
 
+def duplicate_outcome_key(goal):
+    blob = " ".join(
+        [
+            goal.get("title") or "",
+            goal.get("outcome") or "",
+            goal.get("command") or "",
+            goal.get("raw") or "",
+        ]
+    )
+    return re.sub(
+        r"[^a-z0-9]+",
+        " ",
+        re.sub(
+            r"(?i)\b(?:not met|(?:the )?check is missing)\b",
+            " ",
+            blob,
+        ).lower(),
+    ).strip()
+
+
 def not_met(goal):
     return bool(NOT_MET_RE.search(goal_blob(goal)))
 
@@ -442,15 +465,7 @@ def validate_goals(lines, checker, fixture=None):
                 )
         if not stub_only(goal):
             behavior += 1
-        outcome_key = re.sub(
-            r"[^a-z0-9]+",
-            " ",
-            re.sub(
-                r"(?i)\b(?:not met|(?:the )?check is missing)\b",
-                " ",
-                goal.get("outcome") or "",
-            ).lower(),
-        ).strip()
+        outcome_key = duplicate_outcome_key(goal)
         if outcome_key and len(outcome_key.split()) >= 3:
             if outcome_key in seen_outcomes:
                 errors.append(

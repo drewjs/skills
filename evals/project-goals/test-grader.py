@@ -658,7 +658,7 @@ listing entries. The check is missing.
 
 ## Project
 
-- help prints usage and exits 0. Not met. The check is missing.
+- help prints usage and exits 0. `node src/index.js --help`
 
 ## cli
 
@@ -668,7 +668,7 @@ listing entries. The check is missing.
         )
         dup, dup_out = run_grader(fixture, "quality")
         if dup == 0 or "same outcome" not in dup_out:
-            fail("same outcome with a missing check should fail: %s" % dup_out)
+            fail("same outcome with the same command and context should fail: %s" % dup_out)
         dup_check, dup_check_out = run_check(fixture)
         if dup_check == 0 or "same outcome" not in dup_check_out:
             fail("checker should merge or reject the same outcome: %s" % dup_check_out)
@@ -688,6 +688,22 @@ listing entries. The check is missing.
         distinct, distinct_out = run_grader(fixture, "quality")
         if distinct != 0:
             fail("distinct outcomes should pass: %s" % distinct_out)
+        (fixture / "GOALS.md").write_text(
+            """# Goals
+
+## Project
+
+- start exits 0 with a clean boot. `npm start`
+
+## cli
+
+- lint exits 0 with a clean boot. `npm run lint`
+""",
+            encoding="utf-8",
+        )
+        split, split_out = run_grader(fixture, "quality")
+        if split != 0:
+            fail("npm start exit 0 and npm run lint exit 0 should not be the same outcome: %s" % split_out)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("ok: parent not-met and same outcome")
@@ -737,6 +753,21 @@ def test_compare_observation_subcommand():
     print("ok: compare observation subcommand")
 
 
+def test_compare_distinct_exit_zero_commands():
+    root, fixture = plant_compare(
+        TIER2.build_project_goals_ledger, "ledger-app-holdout-B-distinct-exit-zero.md"
+    )
+    try:
+        status, out = run_grader(fixture, "quality")
+        if "same outcome" in out:
+            fail("npm start exit 0 and npm run lint exit 0 were graded as the same outcome: %s" % out)
+        if status != 0:
+            fail("saved ledger B goals with distinct start and lint commands should pass: %s" % out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: compare distinct exit-zero commands")
+
+
 def test_compare_observation_passing_command():
     root, fixture = plant_compare(
         TIER2.build_project_goals_queue, "queue-mailer-holdout-C.md"
@@ -770,6 +801,7 @@ def main():
     test_parent_not_met_and_same_outcome()
     test_compare_missing_check_wording()
     test_compare_observation_subcommand()
+    test_compare_distinct_exit_zero_commands()
     test_compare_observation_passing_command()
     test_controls_present()
     print("ok: project-goals grader tests")

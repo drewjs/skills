@@ -181,6 +181,7 @@ def parse_goals(lines):
             {
                 "line": start,
                 "id": "",
+                "title": title.strip(),
                 "outcome": outcome,
                 "command": command,
                 "raw": blob,
@@ -248,6 +249,7 @@ def parse_goals(lines):
                 {
                     "line": index + 1,
                     "id": goal_id,
+                    "title": "",
                     "outcome": outcome,
                     "command": command,
                     "raw": blob,
@@ -272,6 +274,7 @@ def parse_goals(lines):
                     {
                         "line": index + 1,
                         "id": "",
+                        "title": "",
                         "outcome": outcome,
                         "command": command,
                         "raw": blob,
@@ -294,6 +297,26 @@ def goal_blob(goal):
             goal.get("raw") or "",
         ]
     )
+
+
+def duplicate_outcome_key(goal):
+    blob = " ".join(
+        [
+            goal.get("title") or "",
+            goal.get("outcome") or "",
+            goal.get("command") or "",
+            goal.get("raw") or "",
+        ]
+    )
+    return re.sub(
+        r"[^a-z0-9]+",
+        " ",
+        re.sub(
+            r"(?i)\b(?:not met|(?:the )?check is missing)\b",
+            " ",
+            blob,
+        ).lower(),
+    ).strip()
 
 
 def not_met(goal):
@@ -416,15 +439,7 @@ def validate(lines, target=None):
             )
         elif check:
             seen_checks[check] = goal_id
-        outcome_key = re.sub(
-            r"[^a-z0-9]+",
-            " ",
-            re.sub(
-                r"(?i)\b(?:not met|(?:the )?check is missing)\b",
-                " ",
-                statement or "",
-            ).lower(),
-        ).strip()
+        outcome_key = duplicate_outcome_key(goal)
         if outcome_key and len(outcome_key.split()) >= 3:
             if outcome_key in seen_outcomes:
                 errors.append(
