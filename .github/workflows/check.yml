@@ -15,6 +15,8 @@ jobs:
         with:
           node-version: "22"
       - run: sudo apt-get update && sudo apt-get install -y shellcheck bubblewrap
+      - run: npm ci
       - run: python3 scripts/generate-readme-index.py --check
       - run: scripts/check-skills.sh
+      - run: node skills/personal/setup-repo/scripts/check-comments.mjs
       - run: scripts/run-evals.sh
