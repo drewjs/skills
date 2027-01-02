@@ -1,0 +1,8 @@
+exit: 0
+timeout: false
+
+stdout:
+{"type": "tool_call", "toolCallId": "call_skill", "title": "read_file", "kind": "read", "status": "completed", "toolName": "read_file", "rawInput": {"target_file": "/tmp/armhome.saved/.agents/skills/rank-backlog/SKILL.md"}, "content": [{"type": "content", "content": {"type": "text", "text": "---\nname: rank-backlog\ndescription: Rank the open work this repository actually has, with a reason for each rank tied to evidence you read.\ndisable-model-invocation: true\n---\n\n# rank-backlog\n\nRank the open work this repository actually has. Default the target to the current directory.\n\nThis skill is optional. It is not a required step.\n\nRead the backlog, issues, or other open-work list the repo already has. Do not invent items. Do not invent impact numbers.\n\nWhen a goals file exists, rank against those goals. Read `GOALS.md` or the goals file the repo names.\n\nFor each ranked item, give a reason tied to evidence you read.\n\nDrop items the repo shows are already finished. If an item has no evidence, drop it or list it as unranked. Do not guess its impact.\n\nSay what you dropped or could not rank.\n\nDo not start the work. Do not edit files. Do not close issues.\n"}}], "locations": [{"path": "/tmp/armhome.saved/.agents/skills/rank-backlog/SKILL.md"}]}
+{"type": "text", "data": "Rank: L1, L2\nDropped: L3"}
+{"type": "end", "stopReason": "end_turn", "usage": {"input_tokens": 12000, "output_tokens": 80, "total_tokens": 12080}}
+stderr:

@@ -249,8 +249,10 @@ def test_dry_run_and_checkout():
     )
     if status != 0:
         fail("compare dry-run failed\n%s" % out)
-    if "planned runs: 16" not in stdout:
+    if "planned runs: 32" not in stdout:
         fail("compare dry-run missing planned runs\n%s" % stdout)
+    if "planned token budget:" not in stdout:
+        fail("compare dry-run missing planned token budget\n%s" % stdout)
     if "arm: arm_a" not in stdout or "arm: arm_b" not in stdout:
         fail("compare dry-run missing blinded arms\n%s" % stdout)
     if sha256_file(SKILL) != before:
@@ -274,8 +276,8 @@ def test_rewrites():
     )
     if status != 0 or 'rewrite vs HEAD: keep' not in stdout:
         fail("improved rewrite should be kept\n%s" % out)
-    if "smoke check: k=1 is not proof" not in stdout:
-        fail("k=1 compare missing smoke check label\n%s" % stdout)
+    if "smoke check: k=1 is not proof" in stdout:
+        fail("k=2 compare should not be labeled a smoke check\n%s" % stdout)
     kept_out = stdout
 
     write_skill(base_skill() + "\nBROKEN_MARK\n")
@@ -809,17 +811,17 @@ def test_incomplete_runs():
         skill_dir = skill_dir_from(stdout)
         if status == 0:
             fail("default without-skill crash should exit nonzero\n%s" % out)
-        if "verdict: inconclusive" not in stdout:
+        if "verdict: INCONCLUSIVE" not in stdout:
             fail("default without-skill crash missing inconclusive verdict\n%s" % out)
         if "promote_prune_passed: true" in stdout:
             fail("default without-skill crash printed a passing promote verdict\n%s" % out)
         benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
-        if benchmark.get("promote_prune_passed") or benchmark.get("verdict") != "inconclusive":
+        if benchmark.get("promote_prune_passed") or benchmark.get("verdict") != "INCONCLUSIVE":
             fail("default without-skill crash benchmark was not inconclusive\n%s" % out)
         status, out, stdout = run_cli(["--regrade", str(skill_dir)])
         if status == 0 or "ok: tier 2 evals passed" in stdout:
             fail("default without-skill crash regrade passed\n%s" % out)
-        if "verdict: inconclusive" not in stdout or "promote_prune_passed: true" in stdout:
+        if "verdict: INCONCLUSIVE" not in stdout or "promote_prune_passed: true" in stdout:
             fail("default without-skill crash regrade was not inconclusive\n%s" % out)
         print("ok: incomplete runs are inconclusive")
     finally:

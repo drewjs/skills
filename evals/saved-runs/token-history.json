@@ -1,0 +1,42 @@
+{
+  "note": "Historical max tokens per saved run. harbor-bookings-scan is the 360-392k range from paid ui-cleanup bookings runs before PR #51. Other cases come from elemental-regrade-v2 saved grading usage.",
+  "cases": {
+    "ui-cleanup": {
+      "harbor-bookings-scan": {
+        "max_tokens": 392000,
+        "min_tokens": 360000,
+        "source": "paid ui-cleanup bookings runs before PR #51"
+      }
+    },
+    "design-principles": {
+      "harbor-cli-principles": {
+        "max_tokens": 290050,
+        "source": "elemental-regrade-v2"
+      },
+      "ledger-app-holdout": {
+        "max_tokens": 240415,
+        "source": "elemental-regrade-v2"
+      }
+    },
+    "empirical-research": {
+      "vague-api-drop-health": {
+        "max_tokens": 312055,
+        "source": "elemental-regrade-v2"
+      },
+      "ledger-app-holdout": {
+        "max_tokens": 290071,
+        "source": "saved empirical-research ledger-app-holdout runs"
+      }
+    },
+    "project-goals": {
+      "ledger-app-holdout": {
+        "max_tokens": 293084,
+        "source": "elemental-regrade-v2"
+      },
+      "queue-mailer-holdout": {
+        "max_tokens": 219778,
+        "source": "elemental-regrade-v2"
+      }
+    }
+  }
+}

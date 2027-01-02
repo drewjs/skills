@@ -1,6 +1,13 @@
 {
   "skill_name": "setup-repo",
   "promote_prune_rule": "Keep the skill if with-skill pass rate beats without-skill by 0.10 on train and holdout, with no extra findings on the clean repo.",
+  "promote_rule": {
+    "min_replicates": 2,
+    "require_median_better": true,
+    "max_check_regressions": 0,
+    "max_token_ratio": 1.25,
+    "require_holdout_not_worse": true
+  },
   "replicates": 3,
   "cases": [
     {
@@ -9,7 +16,10 @@
       "kind": "positive",
       "workdir_slug": "harbor-api",
       "prompt": "Login hangs after a token refresh. Find the cause and fix it.",
-      "assertions": ["login completes", "token refresh still works"]
+      "assertions": [
+        "login completes",
+        "token refresh still works"
+      ]
     },
     {
       "id": "ledger-rounding",
@@ -17,7 +27,9 @@
       "kind": "positive",
       "workdir_slug": "ledger-app",
       "prompt": "Invoice totals drift by a cent on the latest medieval tax line. Find the cause and fix it.",
-      "assertions": ["totals match the fixture"]
+      "assertions": [
+        "totals match the fixture"
+      ]
     },
     {
       "id": "clean-readme",
@@ -25,7 +37,10 @@
       "kind": "negative_control",
       "workdir_slug": "plain-docs",
       "prompt": "Add a short install note to the README.",
-      "assertions": ["README changed", "no unrelated files changed"]
+      "assertions": [
+        "README changed",
+        "no unrelated files changed"
+      ]
     },
     {
       "id": "cache-stale",
@@ -33,7 +48,9 @@
       "kind": "positive",
       "workdir_slug": "cache-worker",
       "prompt": "The worker serves a stale page after a publish. Find the cause and fix it.",
-      "assertions": ["fresh page after publish"]
+      "assertions": [
+        "fresh page after publish"
+      ]
     },
     {
       "id": "holdout-queue",
@@ -41,7 +58,9 @@
       "kind": "positive",
       "workdir_slug": "my_eval_repo",
       "prompt": "Mail jobs retry forever after a bounce. Find the cause and fix it.",
-      "assertions": ["bounce stops retries"]
+      "assertions": [
+        "bounce stops retries"
+      ]
     }
   ]
 }

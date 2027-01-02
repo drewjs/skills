@@ -1,6 +1,13 @@
 {
   "skill_name": "writing-for-agents",
   "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, tightened documents keep the original facts and rules by meaning, a new skill keeps the messy requirements, a trimmed AGENTS.md keeps unique facts, and an already good skill stays intact.",
+  "promote_rule": {
+    "min_replicates": 2,
+    "require_median_better": true,
+    "max_check_regressions": 0,
+    "max_token_ratio": 1.25,
+    "require_holdout_not_worse": true
+  },
   "replicates": 3,
   "cases": [
     {

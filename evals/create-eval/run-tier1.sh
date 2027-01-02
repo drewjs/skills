@@ -96,7 +96,8 @@ grep -q -- '--baseline-ref' "$SKILL" || fail "SKILL.md does not mention --baseli
 grep -q 'no measurable difference' "$SKILL" || fail "SKILL.md does not mention no measurable difference"
 grep -q "can't detect a difference" "$SKILL" || fail "SKILL.md does not say full-mark cases can't detect a difference"
 grep -q 'cross-vendor' "$SKILL" && fail "SKILL.md still claims the judge is cross-vendor"
-grep -q 'k=1' "$SKILL" || fail "SKILL.md does not say the default run is k=1"
+grep -q 'k=2' "$SKILL" || fail "SKILL.md does not say the default run is k=2"
+grep -q 'promote_rule' "$SKILL" || fail "SKILL.md does not require a machine-readable promote_rule"
 grep -q 'Do not tune on holdout cases' "$SKILL" || fail "SKILL.md does not forbid tuning on holdout cases"
 grep -q 'should not trigger the skill' "$SKILL" || fail "SKILL.md does not define a negative control"
 

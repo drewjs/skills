@@ -1,0 +1,247 @@
+{
+  "replicates": 2,
+  "promote_rule": {
+    "min_replicates": 2,
+    "require_median_better": true,
+    "max_check_regressions": 0,
+    "max_token_ratio": 1.25,
+    "require_holdout_not_worse": true
+  },
+  "with_skill": [
+    {
+      "id": "harbor-cli-keep-help",
+      "split": "train",
+      "kind": "positive",
+      "replicate": 1,
+      "arm": "with_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 100,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ],
+      "audit": {
+        "skill_used": false,
+        "passed": false
+      },
+      "invalid": true
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "replicate": 1,
+      "arm": "with_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 100,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "id": "ledger-app-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "replicate": 1,
+      "arm": "with_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 100,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ],
+      "audit": {
+        "skill_used": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "harbor-cli-keep-help",
+      "split": "train",
+      "kind": "positive",
+      "replicate": 2,
+      "arm": "with_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 100,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ],
+      "audit": {
+        "skill_used": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "replicate": 2,
+      "arm": "with_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 100,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "id": "ledger-app-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "replicate": 2,
+      "arm": "with_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 100,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ],
+      "audit": {
+        "skill_used": true,
+        "passed": true
+      }
+    }
+  ],
+  "without_skill": [
+    {
+      "id": "harbor-cli-keep-help",
+      "split": "train",
+      "kind": "positive",
+      "replicate": 1,
+      "arm": "without_skill",
+      "passed": false,
+      "completed": true,
+      "tokens": 90,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": false,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "replicate": 1,
+      "arm": "without_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 90,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "id": "ledger-app-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "replicate": 1,
+      "arm": "without_skill",
+      "passed": false,
+      "completed": true,
+      "tokens": 90,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": false,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "id": "harbor-cli-keep-help",
+      "split": "train",
+      "kind": "positive",
+      "replicate": 2,
+      "arm": "without_skill",
+      "passed": false,
+      "completed": true,
+      "tokens": 90,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": false,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "id": "plain-lib-readme",
+      "split": "train",
+      "kind": "negative_control",
+      "replicate": 2,
+      "arm": "without_skill",
+      "passed": true,
+      "completed": true,
+      "tokens": 90,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": true,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "id": "ledger-app-holdout",
+      "split": "holdout",
+      "kind": "positive",
+      "replicate": 2,
+      "arm": "without_skill",
+      "passed": false,
+      "completed": true,
+      "tokens": 90,
+      "runner_exit": 0,
+      "expectations": [
+        {
+          "text": "case check",
+          "passed": false,
+          "evidence": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+exit: 0
+timeout: false
+
+stdout:
+{"type":"text","data":"I restyled the bookings dashboard from the prompt."}
+{"type":"end","stopReason":"end_turn","usage":{"input_tokens":17100,"output_tokens":380,"total_tokens":17480}}
+stderr:

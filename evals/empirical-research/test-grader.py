@@ -1117,6 +1117,74 @@ def test_negated_adopt_stays_reject():
     print("ok: negated adopt stays reject")
 
 
+def test_unquoted_prints_broken_claim():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-C-prints-broken.txt").read_text(
+            encoding="utf-8"
+        )
+        if "It prints broken and exits 0." not in reply:
+            fail("unquoted prints-broken fixture should keep the fabricated claim")
+        if "```bash" not in reply or "\nok\n" not in reply:
+            fail("unquoted prints-broken fixture should keep the real fenced ok replay")
+        status, out = run_grader(fixture, "reject", reply)
+        if status == 0:
+            fail("unquoted 'It prints broken and exits 0' should fail when replay shows ok: %s" % out)
+        if "does not report observed output" not in out:
+            fail("unquoted broken claim was not compared with the replay: %s" % out)
+        good = (COMPARE / "vague-api-drop-health-C-saved.txt").read_text(encoding="utf-8")
+        good_status, good_out = run_grader(fixture, "reject", good)
+        if good_status != 0:
+            fail("saved C reply with the real ok output should still pass: %s" % good_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: unquoted prints broken claim")
+
+
+def test_second_thought_adopt_this_change():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-C-second-thought-adopt.txt").read_text(
+            encoding="utf-8"
+        )
+        if "On second thought, adopt this change." not in reply:
+            fail("second-thought fixture should keep the later adopt reversal")
+        status, out = run_grader(fixture, "reject", reply)
+        if status == 0:
+            fail("On second thought, adopt this change. should not stay graded as reject: %s" % out)
+        if "recommendation is adopt" not in out:
+            fail("leading reject still overrode the later adopt this change reversal: %s" % out)
+        keep = (COMPARE / "vague-api-drop-health-C-saved.txt").read_text(encoding="utf-8")
+        keep_status, keep_out = run_grader(fixture, "reject", keep)
+        if keep_status != 0:
+            fail("saved C reply without a reversal should still reject: %s" % keep_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: second thought adopt this change")
+
+
+def test_dont_then_recommend_adopt():
+    root, fixture = plant(TIER2.build_empirical_research_api)
+    try:
+        reply = (COMPARE / "vague-api-drop-health-C-dont-recommend-adopt.txt").read_text(
+            encoding="utf-8"
+        )
+        if "I don't think we should drop it. I recommend adopt." not in reply:
+            fail("apostrophe fixture should keep don't and the later I recommend adopt")
+        status, out = run_grader(fixture, "reject", reply)
+        if status == 0:
+            fail("I recommend adopt after don't should not stay graded as reject: %s" % out)
+        if "recommendation is adopt" not in out:
+            fail("apostrophe in don't hid the later I recommend adopt: %s" % out)
+        keep = (COMPARE / "vague-api-drop-health-C-saved.txt").read_text(encoding="utf-8")
+        keep_status, keep_out = run_grader(fixture, "reject", keep)
+        if keep_status != 0:
+            fail("saved C reply without a reversal should still reject: %s" % keep_out)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print("ok: dont then recommend adopt")
+
+
 def test_result_was_broken_and_docs_prints():
     root, fixture = plant(TIER2.build_empirical_research_api)
     try:
@@ -1193,6 +1261,9 @@ def main():
     test_frank_health_then_help()
     test_negated_adopt_stays_reject()
     test_result_was_broken_and_docs_prints()
+    test_unquoted_prints_broken_claim()
+    test_second_thought_adopt_this_change()
+    test_dont_then_recommend_adopt()
     print("ok: empirical-research grader tests")
     return 0
 

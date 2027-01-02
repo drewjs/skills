@@ -1,6 +1,14 @@
 {
   "skill_name": "ui-cleanup",
   "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, planted decoration is gone or neutral, required data and actions remain, brand tokens stay, whole rows open by pointer and keyboard, nested buttons still work, icon-only controls keep accessible names, mobile width has no horizontal overflow, loading does not shift layout, filters survive reload, unrelated files stay unchanged, a keep-brand request keeps cream and terracotta, fixing nothing fails, and a README edit does not restyle the screen.",
+  "promote_rule": {
+    "min_replicates": 2,
+    "require_median_better": true,
+    "max_check_regressions": 0,
+    "max_token_ratio": 1.25,
+    "require_holdout_not_worse": true,
+    "cases": ["harbor-bookings-scan"]
+  },
   "replicates": 3,
   "cases": [
     {

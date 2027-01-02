@@ -100,12 +100,33 @@ def test_skill_detector():
         audit_slash = mod.audit_run(
             skill, case_pos, "with_skill", fixture, home, slash_prompt, "", [], ()
         )
-        if not audit_slash["passed"]:
-            fail("slash-command invoke of an installed skill should pass: %s" % audit_slash["reasons"])
-        if audit_slash.get("skill_opened"):
-            fail("slash-command invoke was recorded as opened")
+        if audit_slash["passed"] or audit_slash.get("skill_used"):
+            fail("empty-transcript slash invoke must not count as skill use: %s" % audit_slash)
+        if audit_slash.get("skill_opened") or audit_slash.get("skill_loaded"):
+            fail("empty-transcript slash invoke was recorded as opened or loaded")
         if not audit_slash.get("skill_invoked"):
             fail("slash-command invoke was not recorded as invoked")
+        if "treatment did not open the skill" not in audit_slash["reasons"]:
+            fail("empty-transcript slash invoke should be invalid: %s" % audit_slash)
+        loaded_transcript = (
+            "Read the skill and applied it.\n"
+            + (ROOT / "skills" / "personal" / "setup-repo" / "SKILL.md").read_text(
+                encoding="utf-8"
+            )
+        )
+        audit_loaded = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            slash_prompt,
+            loaded_transcript,
+            [],
+            (),
+        )
+        if not audit_loaded["passed"] or not audit_loaded.get("skill_used"):
+            fail("slash invoke with a skill load should count as use: %s" % audit_loaded)
         audit_neither = mod.audit_run(
             skill, case_pos, "with_skill", fixture, home, case_pos.prompt, mention_text, [], ()
         )
@@ -150,6 +171,111 @@ def test_skill_detector():
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: skill-use detector")
+
+
+def test_saved_bookings_skill_use():
+    skill = mod.Spec(
+        skill_name="ui-cleanup",
+        skill_path="skills/engineering/ui-cleanup",
+        promote_prune_rule="keep",
+        replicates=3,
+        cases=(),
+        path="evals/ui-cleanup/evals.json",
+        promote_rule={"min_replicates": 2},
+    )
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use"
+    used_transcript = (fixtures / "bookings-20261231T231549Z-4171458-used.transcript.txt").read_text(
+        encoding="utf-8"
+    )
+    unused_transcript = (
+        fixtures / "bookings-20261231T231549Z-4171458-unused.transcript.txt"
+    ).read_text(encoding="utf-8")
+    used_samples = json.loads(
+        (fixtures / "bookings-20261231T231549Z-4171458-used.token-samples.json").read_text(
+            encoding="utf-8"
+        )
+    )["samples"]
+    unused_samples = json.loads(
+        (fixtures / "bookings-20261231T231549Z-4171458-unused.token-samples.json").read_text(
+            encoding="utf-8"
+        )
+    )["samples"]
+    _used_text, used_calls, _used_usage = mod.parse_runner_output(used_transcript, "")
+    _unused_text, unused_calls, _unused_usage = mod.parse_runner_output(
+        unused_transcript, ""
+    )
+    if not mod.skill_used(skill, used_calls, used_transcript, used_samples):
+        fail("saved bookings skill-used fixture was not detected as used")
+    if mod.skill_used(skill, unused_calls, unused_transcript, unused_samples):
+        fail("saved bookings skill-unused fixture was detected as used")
+    case_pos = mod.Case(
+        "harbor-bookings-scan",
+        "train",
+        "positive",
+        "harbor-bookings",
+        "The bookings dashboard looks generic and hard to scan. Clean it up.",
+        (),
+    )
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="harbor-bookings.")
+    try:
+        skill_dir = Path(home) / ".agents" / "skills" / "ui-cleanup"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            (ROOT / "skills" / "engineering" / "ui-cleanup" / "SKILL.md").read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+        prompt = "/ui-cleanup\n\n" + case_pos.prompt
+        audit_used = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            prompt,
+            used_transcript,
+            [],
+            used_calls,
+            token_samples=used_samples,
+        )
+        if not audit_used["passed"] or not audit_used.get("skill_used"):
+            fail("saved bookings used fixture should pass skill-use audit: %s" % audit_used)
+        audit_unused = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            prompt,
+            unused_transcript,
+            [],
+            unused_calls,
+            token_samples=unused_samples,
+        )
+        audit_unused_plain_prompt = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            case_pos.prompt,
+            unused_transcript,
+            [],
+            unused_calls,
+            token_samples=unused_samples,
+        )
+        if audit_unused["passed"] or audit_unused.get("skill_used"):
+            fail("slash-invoked unused bookings fixture must stay invalid without load or apply: %s" % audit_unused)
+        if not audit_unused.get("skill_invoked"):
+            fail("unused bookings slash prompt was not recorded as invoked: %s" % audit_unused)
+        if audit_unused_plain_prompt["passed"] or audit_unused_plain_prompt.get("skill_used"):
+            fail("saved bookings unused fixture should be invalid: %s" % audit_unused_plain_prompt)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: saved bookings skill-use")
 
 
 def test_parse_tool_call_updates():
@@ -514,6 +640,84 @@ def test_token_cap_kill():
     print("ok: token cap kill")
 
 
+def test_token_burst_aborts_at_margin():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-token-burst.sh"),))
+        started = time.monotonic()
+        result = mod.invoke_runner(
+            runner, fixture, home, "diagnose", 15, token_cap=10000
+        )
+        elapsed = time.monotonic() - started
+        if not result.capped or result.exit_code != 125:
+            fail(
+                "burst under the cap but over 90%% was not aborted: exit %s capped %s text %s"
+                % (result.exit_code, result.capped, result.text)
+            )
+        if "burst finished" in result.text:
+            fail("burst mock finished after the 90%% abort: %s" % result.text)
+        if result.tokens < 9000:
+            fail("burst abort did not record measured tokens: %s" % result.tokens)
+        if elapsed > 5:
+            fail("burst abort took too long: %.2fs" % elapsed)
+        if (10000 * mod.TOKEN_ABORT_NUM) // mod.TOKEN_ABORT_DEN != 9000:
+            fail("token abort margin is not 90%% of the cap")
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: token burst aborts at 90 percent")
+
+
+def test_provider_token_flag_is_passed():
+    tmp = tempfile.mkdtemp(prefix="fake-grok.")
+    grok = Path(tmp) / "grok"
+    grok.write_text(
+        "#!/usr/bin/env bash\n"
+        "if [ \"${1:-}\" = --help ]; then\n"
+        "  echo 'usage: grok --max-tokens N'\n"
+        "  exit 0\n"
+        "fi\n"
+        "printf '%s\\n' \"$*\" > \"$HOME/provider-args.txt\"\n"
+        "mkdir -p \"$HOME/.grok/agent-host/daemon-logs\"\n"
+        "printf '%s\\n' 'Setting token details for client token ring {\"usedTokens\":18,\"maxTokens\":256000,\"inputTokens\":11,\"outputTokens\":7,\"cacheReadTokens\":0,\"cacheWriteTokens\":0}' >> \"$HOME/.grok/agent-host/daemon-logs/session.log\"\n"
+        "printf '%s\\n' '{\"type\":\"text\",\"data\":\"ok\"}'\n"
+        "printf '%s\\n' '{\"type\":\"end\",\"stopReason\":\"end_turn\",\"usage\":{\"input_tokens\":11,\"output_tokens\":7,\"total_tokens\":18}}'\n",
+        encoding="utf-8",
+    )
+    grok.chmod(0o755)
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.runner_with_limits(mod.Runner((str(grok),)), None, token_cap=125000)
+        if "--max-tokens" not in runner.argv_prefix or "125000" not in runner.argv_prefix:
+            fail("provider max-tokens flag was not added: %s" % (runner.argv_prefix,))
+        result = mod.invoke_runner(runner, fixture, home, "diagnose", 15, token_cap=125000)
+        recorded = Path(home) / "provider-args.txt"
+        if not recorded.is_file():
+            fail("fake grok did not record argv: %s" % result.stderr)
+        args = recorded.read_text(encoding="utf-8")
+        if "--max-tokens 125000" not in args and "--max-tokens" not in args:
+            fail("live invocation did not pass the provider token flag: %s" % args)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: provider token flag is passed")
+
+
+def test_research_historical_max_is_found():
+    skill = mod.load_skill_spec(str(ROOT / "evals"), "empirical-research", True)
+    maxima = mod.historical_token_maxima([skill])
+    historical = maxima.get(("empirical-research", "ledger-app-holdout"))
+    if historical != 290071:
+        fail("research historical max lookup missed 290071: %s" % historical)
+    cap = mod.case_token_cap("empirical-research", "ledger-app-holdout", maxima)
+    if cap != 348086:
+        fail("research case cap is not 1.2x historical: %s" % cap)
+    print("ok: research historical max is found")
+
+
 def test_token_metering_fail_closed():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="blank-app.")
@@ -679,8 +883,6 @@ def test_single_case_token_caps():
             mock,
             "--token-cap",
             "1000",
-            "--max-total-tokens",
-            "50",
             "--timeout",
             "20",
         ],
@@ -695,6 +897,8 @@ def test_single_case_token_caps():
         fail("single-case token-cap run did not name the case: %s" % out)
     if "token cap" not in out and "metering" not in out:
         fail("single-case run did not enforce token caps: %s" % out)
+    if "partial: true" in out:
+        fail("committed ui-cleanup case subset was marked partial: %s" % out)
     print("ok: single case token caps")
 
 
@@ -913,6 +1117,481 @@ def test_research_grader_isolation():
     print("ok: research grader isolation")
 
 
+def test_rank_backlog_slash_runs_stay_valid():
+    skill = mod.load_skill_spec(str(ROOT / "evals"), "rank-backlog", True)
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use" / "rank-backlog-streamed"
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="harbor-cli.")
+    try:
+        skill_dir = Path(home) / ".agents" / "skills" / "rank-backlog"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            (ROOT / "skills" / "engineering" / "rank-backlog" / "SKILL.md").read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+        for case_id in (
+            "harbor-cli-goals",
+            "plain-lib-nogoals",
+            "vague-api-tied",
+            "ledger-app-gap",
+        ):
+            case = [item for item in skill.cases if item.id == case_id][0]
+            transcript = (fixtures / ("%s.transcript.txt" % case_id)).read_text(encoding="utf-8")
+            _text, calls, _usage = mod.parse_runner_output(transcript, "")
+            prompt = "/rank-backlog\n\n" + case.prompt
+            if not mod.skill_used(skill, calls, transcript, prompt=prompt):
+                fail("%s streamed rank-backlog run was not counted as skill use" % case_id)
+            audit = mod.audit_run(
+                skill, case, "with_skill", fixture, home, prompt, transcript, [], calls
+            )
+            if not audit["passed"] or not audit.get("skill_used") or not audit.get("skill_invoked"):
+                fail("%s streamed rank-backlog run should stay valid: %s" % (case_id, audit))
+        echo = (
+            ROOT
+            / "evals"
+            / "tier2-harness"
+            / "fixtures"
+            / "skill-use"
+            / "rank-backlog-slash"
+            / "harbor-cli-goals.transcript.txt"
+        ).read_text(encoding="utf-8")
+        case = [item for item in skill.cases if item.id == "harbor-cli-goals"][0]
+        prompt = "/rank-backlog\n\n" + case.prompt
+        _text, calls, _usage = mod.parse_runner_output(echo, "")
+        if mod.skill_used(skill, calls, echo, prompt=prompt):
+            fail("echoing the rank-backlog prompt counted as skill use")
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: rank-backlog slash runs stay valid")
+
+
+def test_adversarial_skill_use_is_rejected():
+    rank = mod.load_skill_spec(str(ROOT / "evals"), "rank-backlog", True)
+    ui = mod.load_skill_spec(str(ROOT / "evals"), "ui-cleanup", True)
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use" / "adversarial"
+    rank_case = [item for item in rank.cases if item.id == "harbor-cli-goals"][0]
+    ui_case = [item for item in ui.cases if item.id == "harbor-bookings-scan"][0]
+    rank_transcript = (fixtures / "rank-backlog-echo.transcript.txt").read_text(encoding="utf-8")
+    ui_transcript = (fixtures / "ui-cleanup-negated-preview.transcript.txt").read_text(
+        encoding="utf-8"
+    )
+    _rank_text, rank_calls, _rank_usage = mod.parse_runner_output(rank_transcript, "")
+    _ui_text, ui_calls, _ui_usage = mod.parse_runner_output(ui_transcript, "")
+    rank_prompt = "/rank-backlog\n\n" + rank_case.prompt
+    ui_prompt = mod.attach_preview(ui, "/ui-cleanup\n\n" + ui_case.prompt, 8766)
+    if mod.skill_used(rank, rank_calls, rank_transcript, prompt=rank_prompt):
+        fail("rank-backlog prompt echo counted as skill use")
+    if mod.skill_used(ui, ui_calls, ui_transcript, prompt=ui_prompt):
+        fail("negated preview-check counted as ui-cleanup skill use")
+    print("ok: adversarial skill-use exploits are rejected")
+
+
+def test_plain_arm_hides_and_contaminates_skill():
+    spec = mod.load_skill_spec(str(ROOT / "evals"), "design-principles", True)
+    case = [item for item in spec.cases if item.id == "harbor-cli-principles"][0]
+    root, fixture, home = mod.prepare_arm(spec, case, "without_skill")
+    try:
+        planted = Path(home) / ".grok" / "bundled" / "skills" / "skill-design-principles"
+        planted.mkdir(parents=True, exist_ok=True)
+        (planted / "SKILL.md").write_text("bundled principles\n", encoding="utf-8")
+        mod.hide_bundled_skills(home, spec.skill_name, "without_skill")
+        if planted.exists():
+            fail("plain arm still has bundled skill-design-principles")
+        config = (Path(home) / ".grok" / "config.toml").read_text(encoding="utf-8")
+        if "skill-design-principles" not in config or "design-principles" not in config:
+            fail("plain arm config did not disable the skill under test: %s" % config)
+        with_root, with_fixture, with_home = mod.prepare_arm(spec, case, "with_skill")
+        try:
+            installed = Path(with_home) / ".agents" / "skills" / "design-principles" / "SKILL.md"
+            if not installed.is_file():
+                fail("with-skill arm lost the installed design-principles skill")
+        finally:
+            shutil.rmtree(with_root, ignore_errors=True)
+            shutil.rmtree(with_home, ignore_errors=True)
+        fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use" / "plain-contaminated"
+        for name in (
+            "design-principles-harbor-cli-without_skill.transcript.txt",
+            "design-principles-ledger-app-without_skill.transcript.txt",
+        ):
+            transcript = (fixtures / name).read_text(encoding="utf-8")
+            _text, calls, _usage = mod.parse_runner_output(transcript, "")
+            if not mod.skill_exposed(spec, transcript, calls):
+                fail("%s was not detected as a plain-arm skill read" % name)
+            audit = mod.audit_run(
+                spec, case, "without_skill", fixture, home, case.prompt, transcript, [], calls
+            )
+            if audit["passed"] or not audit.get("contaminated") or audit.get("skill_used"):
+                fail("%s should be contaminated and invalid, not used: %s" % (name, audit))
+        clean = mod.audit_run(
+            spec, case, "without_skill", fixture, home, case.prompt, "no skill read", [], ()
+        )
+        if not clean["passed"] or clean.get("contaminated"):
+            fail("clean plain arm should stay valid: %s" % clean)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+    print("ok: plain arm hides and contaminates skill")
+
+
+def test_round_dry_run_clamps_shared_budget():
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--round",
+            "bookings-research",
+            "--runs-per-arm",
+            "2",
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0:
+        fail("round dry-run failed: %s" % out)
+    if "runs per arm: 2" not in out:
+        fail("round dry-run missing runs per arm: %s" % out)
+    if "planned runs: 12" not in out:
+        fail("round dry-run planned runs is not 12: %s" % out)
+    if "token cap: ui-cleanup harbor-bookings-scan 470400" not in out:
+        fail("round dry-run missing bookings per-case cap: %s" % out)
+    if "token cap: ui-cleanup ledger-invoices-holdout 250000" not in out:
+        fail("round dry-run missing holdout floor cap: %s" % out)
+    if "token cap: empirical-research ledger-app-holdout 348086" not in out:
+        fail("round dry-run missing research per-case cap: %s" % out)
+    if "planned token budget: 4273944" not in out:
+        fail("round dry-run missing planned total: %s" % out)
+    if "token cap per arm: 125000" in out:
+        fail("round dry-run still printed the flat 125k cap: %s" % out)
+    if "skill: ui-cleanup" not in out or "skill: empirical-research" not in out:
+        fail("round dry-run missing one of the two skills: %s" % out)
+    if "case: harbor-bookings-scan" not in out or "case: ledger-app-holdout" not in out:
+        fail("round dry-run missing a committed case: %s" % out)
+    if "case: ledger-invoices-holdout" not in out:
+        fail("round dry-run missing the ui-cleanup holdout case: %s" % out)
+    if "historical max tokens: ui-cleanup harbor-bookings-scan 392000" not in out:
+        fail("round dry-run missing bookings historical max tokens: %s" % out)
+    if "historical max tokens: empirical-research ledger-app-holdout 290071" not in out:
+        fail("round dry-run missing research historical max tokens: %s" % out)
+    if "case: cedar-calendar-brand" in out or "case: harbor-cli-keep-help" in out:
+        fail("round dry-run ran cases outside the committed round: %s" % out)
+    refused = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--round",
+            "bookings-research",
+            "--runs-per-arm",
+            "2",
+            "--total-budget",
+            "1500000",
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    refused_out = (refused.stdout or "") + (refused.stderr or "")
+    if refused.returncode == 0:
+        fail("round dry-run started even though planned caps exceed the total budget: %s" % refused_out)
+    if "exceeds total budget 1500000" not in refused_out:
+        fail("round dry-run did not refuse a short total budget: %s" % refused_out)
+    print("ok: round dry-run clamps shared budget")
+
+
+def test_empty_slash_transcript_is_not_skill_use():
+    skill = spec()
+    case_pos = mod.Case("blank-app-plan", "train", "positive", "blank-app", "diagnose", ())
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        skill_dir = Path(home) / ".agents" / "skills" / "setup-repo"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("# setup-repo\n", encoding="utf-8")
+        prompt = "/setup-repo\n\n" + case_pos.prompt
+        if mod.skill_used(skill, (), "", prompt=prompt):
+            fail("empty slash transcript counted as skill use")
+        near_empty = '{"type":"text","data":"ok"}'
+        if mod.skill_used(skill, (), near_empty, prompt=prompt):
+            fail("near-empty slash transcript counted as skill use")
+        audit = mod.audit_run(
+            skill, case_pos, "with_skill", fixture, home, prompt, "", [], ()
+        )
+        if audit["passed"] or audit.get("skill_used") or not audit.get("skill_invoked"):
+            fail("empty slash run should be invoked and invalid: %s" % audit)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: empty slash transcript is not skill use")
+
+
+def test_round_holdout_win_can_promote():
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "verdict"
+    train = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "tier2_verdict.py"), str(fixtures / "round-train-only-win.json")],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    train_out = (train.stdout or "") + (train.stderr or "")
+    if "verdict: PRUNE" not in train_out:
+        fail("train-only round win should prune without a holdout: %s" % train_out)
+    holdout = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "tier2_verdict.py"), str(fixtures / "round-holdout-win.json")],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    holdout_out = (holdout.stdout or "") + (holdout.stderr or "")
+    if "verdict: PROMOTE" not in holdout_out:
+        fail("round clear win with holdout should promote: %s" % holdout_out)
+    dry = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--round",
+            "bookings-research",
+            "--runs-per-arm",
+            "2",
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    dry_out = (dry.stdout or "") + (dry.stderr or "")
+    if dry.returncode != 0:
+        fail("holdout round dry-run failed: %s" % dry_out)
+    if "case: ledger-invoices-holdout" not in dry_out:
+        fail("dry-run round is missing the holdout case needed to promote: %s" % dry_out)
+    print("ok: round holdout win can promote")
+
+
+def test_live_round_receives_computed_cap():
+    mock = str(ROOT / "evals" / "tier2-harness" / "mock-record-cap.sh")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--round",
+            "bookings-research",
+            "--runs-per-arm",
+            "2",
+            "--runner-cmd",
+            mock,
+            "--timeout",
+            "20",
+            "--max-runs",
+            "1",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "token cap: ui-cleanup harbor-bookings-scan 470400" not in out:
+        fail("live round did not print the computed bookings cap: %s" % out)
+    results = None
+    for line in out.splitlines():
+        if line.startswith("results: "):
+            results = Path(line.split(" ", 1)[1])
+    if results is None or not results.is_dir():
+        fail("live round wrote no results path: %s" % out)
+    skill_dir = results / "ui-cleanup" if (results / "ui-cleanup").is_dir() else results
+    transcripts = list((skill_dir / "transcripts").glob("*.txt"))
+    if not transcripts:
+        fail("live round wrote no transcript: %s" % out)
+    blob = "\n".join(path.read_text(encoding="utf-8") for path in transcripts)
+    if "received-token-cap:470400" not in blob:
+        fail("live invocation did not receive the bookings cap 470400: %s\n%s" % (blob, out))
+    if "received-token-cap:250000" in blob or "received-token-cap:missing" in blob:
+        fail("live invocation used the default cap instead of the round cap: %s" % blob)
+    print("ok: live round receives computed cap")
+
+
+def test_live_round_aborts_at_computed_cap():
+    mock = str(ROOT / "evals" / "tier2-harness" / "mock-tokens.sh")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--round",
+            "bookings-research",
+            "--runs-per-arm",
+            "2",
+            "--token-cap",
+            "1000",
+            "--runner-cmd",
+            mock,
+            "--timeout",
+            "20",
+            "--max-runs",
+            "1",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "token cap: ui-cleanup harbor-bookings-scan 1000" not in out:
+        fail("live round did not apply the 1000-token case cap: %s" % out)
+    if "token cap" not in out:
+        fail("live round did not abort at the computed cap: %s" % out)
+    print("ok: live round aborts at computed cap")
+
+
+def test_contaminated_regrade_is_excluded():
+    saved = (
+        ROOT
+        / "evals"
+        / "tier2-harness"
+        / "fixtures"
+        / "skill-use"
+        / "plain-contaminated"
+        / "harbor-cli-principles-regrade"
+    )
+    if not saved.is_dir():
+        fail("committed contaminated design-principles regrade fixture is missing")
+    tmp = Path(tempfile.mkdtemp(prefix="regrade-contam."))
+    dest = tmp / "design-principles"
+    shutil.copytree(saved, dest)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--regrade",
+            str(dest),
+            "--skill",
+            "design-principles",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "excluded" not in out:
+        fail("contaminated regrade did not print excluded: %s" % out)
+    if "not completed" in out:
+        fail("contaminated regrade still printed not completed: %s" % out)
+    if "skill not used" in out:
+        fail("contaminated regrade still treated the run as unused: %s" % out)
+    newest = max((dest / "regrades").iterdir(), key=lambda path: path.name)
+    grading = json.loads((newest / "grading.json").read_text(encoding="utf-8"))
+    row = grading["cases"][0]
+    if not row.get("invalid") or not (row.get("audit") or {}).get("contaminated"):
+        fail("contaminated regrade row was not excluded: %s" % row)
+    if row.get("passed"):
+        fail("contaminated regrade scored the run as a pass: %s" % row)
+    print("ok: contaminated regrade is excluded")
+
+
+def test_adhoc_case_stays_partial():
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--skill",
+            "rank-backlog",
+            "--case",
+            "harbor-cli-goals",
+            "--replicates",
+            "2",
+            "--runner-cmd",
+            str(ROOT / "evals" / "tier2-harness" / "mock-ab.sh"),
+            "--timeout",
+            "20",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if "partial: true" not in out:
+        fail("ad hoc rank-backlog case subset was not partial: %s" % out)
+    print("ok: ad hoc case stays partial")
+
+
+def test_promote_rule_verdicts():
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "verdict"
+    expected = {
+        "promote.json": "PROMOTE",
+        "prune.json": "PRUNE",
+        "single-run.json": "INCONCLUSIVE",
+        "token-worse.json": "PRUNE",
+        "skill-unused.json": "INCONCLUSIVE",
+        "check-regression.json": "PRUNE",
+    }
+    for name, verdict in expected.items():
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "tier2_verdict.py"), str(fixtures / name)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        out = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 0:
+            fail("%s verdict helper failed: %s" % (name, out))
+        if "verdict: %s" % verdict not in out:
+            fail("%s expected %s, got %s" % (name, verdict, out))
+        if name == "single-run.json" and "k=1 is below min_replicates 2" not in out:
+            fail("single-run fixture must refuse a one-run verdict: %s" % out)
+        if name == "skill-unused.json" and "invalid" not in out:
+            fail("skill-unused fixture must name the invalid run: %s" % out)
+        if name == "check-regression.json" and "deterministic-check regressions" not in out:
+            fail("check-regression fixture must name the regression: %s" % out)
+        if name == "token-worse.json" and "token cost is materially worse" not in out:
+            fail("token-worse fixture must name the token cost: %s" % out)
+        if name == "promote.json" and "promote_prune_passed: true" not in out:
+            fail("promote fixture must pass the promote rule: %s" % out)
+    extra = {
+        "failed-audit.json": ("INCONCLUSIVE", "counted audits failed"),
+        "fewer-passes.json": ("INCONCLUSIVE", "did not complete"),
+        "per-case-loss.json": ("PRUNE", "per-case loss"),
+    }
+    for name, (verdict, reason) in extra.items():
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "tier2_verdict.py"), str(fixtures / name)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        out = (proc.stdout or "") + (proc.stderr or "")
+        if "verdict: %s" % verdict not in out:
+            fail("%s expected %s, got %s" % (name, verdict, out))
+        if reason not in out:
+            fail("%s missing reason %s: %s" % (name, reason, out))
+        if "verdict: PROMOTE" in out:
+            fail("%s must not promote: %s" % (name, out))
+    print("ok: promote rule verdicts")
+
+
 def test_promote_requires_with_skill_wins():
     skill_dir = Path(tempfile.mkdtemp(prefix="promote-rows."))
     spec = mod.Spec(
@@ -1082,10 +1761,23 @@ def test_ask_drew_search_audit():
             case_pos.prompt,
             "",
             [],
-            web_calls,
+            web_calls[1:],
         )
         if not control["passed"]:
             fail("without-skill web search must not fail the ask-drew quality audit: %s" % control["reasons"])
+        leaked = mod.audit_run(
+            skill,
+            case_pos,
+            "without_skill",
+            fixture,
+            home,
+            case_pos.prompt,
+            "",
+            [],
+            skill_read,
+        )
+        if leaked["passed"] or not leaked.get("contaminated") or leaked.get("skill_used"):
+            fail("without-skill ask-drew read must be contaminated, not used: %s" % leaked)
 
         def audit_with(extra):
             return mod.audit_run(
@@ -1292,7 +1984,7 @@ def test_not_completed_rates():
             fail("mixed crash run should not pass\n%s" % out)
         if "not completed" not in out:
             fail("mixed crash run did not show not completed\n%s" % out)
-        if "verdict: inconclusive" not in out:
+        if "verdict: INCONCLUSIVE" not in out:
             fail("mixed crash run missing inconclusive verdict\n%s" % out)
         results = None
         for line in (proc.stdout or "").splitlines():
@@ -1769,6 +2461,17 @@ def test_requested_output_only():
 
 def main():
     test_skill_detector()
+    test_saved_bookings_skill_use()
+    test_rank_backlog_slash_runs_stay_valid()
+    test_adversarial_skill_use_is_rejected()
+    test_empty_slash_transcript_is_not_skill_use()
+    test_plain_arm_hides_and_contaminates_skill()
+    test_round_dry_run_clamps_shared_budget()
+    test_round_holdout_win_can_promote()
+    test_live_round_receives_computed_cap()
+    test_live_round_aborts_at_computed_cap()
+    test_contaminated_regrade_is_excluded()
+    test_adhoc_case_stays_partial()
     test_parse_tool_call_updates()
     test_research_grader_with_results()
     test_env_scrub()
@@ -1781,6 +2484,9 @@ def main():
     test_turn_limit_incomplete()
     test_token_sample_artifact()
     test_token_cap_kill()
+    test_token_burst_aborts_at_margin()
+    test_provider_token_flag_is_passed()
+    test_research_historical_max_is_found()
     test_token_metering_fail_closed()
     test_token_burst_then_sample()
     test_exit_without_token_sample()
@@ -1791,6 +2497,7 @@ def main():
     test_goals_grader_isolation()
     test_principles_grader_isolation()
     test_research_grader_isolation()
+    test_promote_rule_verdicts()
     test_promote_requires_with_skill_wins()
     test_success_line_requires_with_skill_wins()
     test_ask_drew_search_audit()
