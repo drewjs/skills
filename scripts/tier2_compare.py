@@ -743,6 +743,7 @@ def run_compare_dry(
     print("token cap per arm: %s" % per_arm)
     print("total token cap: %s" % ("none" if total_cap is None else total_cap))
     print("projected token budget: %s" % projected)
+    h.print_historical_token_maxima([spec], per_arm)
     print("mode: %s" % plan.mode)
     print("change: %s" % plan.change)
     for case in spec.cases:
@@ -806,6 +807,18 @@ def run_compare_live(h, spec, plan, args, partial):
     )
     budget = h.Budget(args.max_runs)
     token_budget = h.TokenBudget(h.max_total_tokens_value(getattr(args, "max_total_tokens", None)))
+    planned = planned_runs(
+        [spec],
+        args.quick,
+        COMPARE_ARMS,
+        getattr(args, "full", False),
+        getattr(args, "replicates", None),
+    )
+    per_arm, _total_cap, _projected = h.projected_token_budget(
+        planned,
+        getattr(args, "token_cap", None),
+        getattr(args, "max_total_tokens", None),
+    )
     stopped = False
     failed = False
     grading_rows = []
@@ -843,7 +856,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         prompt,
                         args.timeout,
                         preview_port=preview_port,
-                        token_cap=getattr(args, "token_cap", None),
+                        token_cap=per_arm,
                         max_total_tokens=token_budget.total,
                         tokens_used=token_budget.used,
                     )
@@ -1158,6 +1171,7 @@ def regrade_row(h, spec, case, skill_dir, row):
     updated["passed"] = passed
     updated["completed"] = completed
     updated["invalid"] = skill_unused or contaminated
+    updated["contaminated"] = contaminated
     updated["audit"] = audit
     updated["expectations"] = expectations
     updated["runner_exit"] = runner_exit
@@ -1213,7 +1227,12 @@ def run_regrade(h, args):
             continue
         updated = regrade_row(h, spec, case, skill_dir, row)
         rows.append(updated)
-        if h.run_not_completed(updated):
+        if h.run_excluded(updated):
+            print(
+                "case %s r%s %s: excluded"
+                % (updated.get("id"), updated.get("replicate"), updated.get("arm"))
+            )
+        elif h.run_not_completed(updated):
             print(
                 "case %s r%s %s: not completed"
                 % (updated.get("id"), updated.get("replicate"), updated.get("arm"))

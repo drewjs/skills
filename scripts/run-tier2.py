@@ -2127,7 +2127,7 @@ def prepare_arm(spec, case, arm, skill_src=None, install=None):
     return root, fixture, home
 
 
-def runner_env(home, fixture):
+def runner_env(home, fixture, token_cap=None):
     env = {}
     for key in ENV_ALLOWLIST:
         value = os.environ.get(key)
@@ -2140,6 +2140,8 @@ def runner_env(home, fixture):
     env["PWD"] = fixture
     bindir = os.path.join(home, ".local", "bin")
     env["PATH"] = bindir + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+    if token_cap is not None:
+        env["EVAL_TOKEN_CAP"] = str(int(token_cap))
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
         env.pop(key, None)
     return env
@@ -2518,14 +2520,6 @@ def invoke_runner(
     max_total_tokens=None,
     tokens_used=0,
 ):
-    env = runner_env(home, fixture)
-    if preview_port is None:
-        preview_port = tier2_sandbox.pick_preview_port()
-    env["PREVIEW_PORT"] = str(preview_port)
-    if not (Path(home) / ".local" / "bin" / "preview-check").is_file():
-        install_preview_check(home)
-        env = runner_env(home, fixture)
-        env["PREVIEW_PORT"] = str(preview_port)
     cap = token_cap_value(token_cap)
     total_cap = max_total_tokens_value(max_total_tokens)
     if total_cap is not None:
@@ -2535,6 +2529,14 @@ def invoke_runner(
         return RunnerResult(
             125, "", "", "", (), {"total_tokens": 0}, False, True, 0, False
         )
+    env = runner_env(home, fixture, token_cap=cap)
+    if preview_port is None:
+        preview_port = tier2_sandbox.pick_preview_port()
+    env["PREVIEW_PORT"] = str(preview_port)
+    if not (Path(home) / ".local" / "bin" / "preview-check").is_file():
+        install_preview_check(home)
+        env = runner_env(home, fixture, token_cap=cap)
+        env["PREVIEW_PORT"] = str(preview_port)
     net_dir = make_temp("armnet.")
     unix_path = os.path.join(net_dir, "proxy.sock")
     launcher = tier2_sandbox.write_launcher(net_dir)
@@ -2964,12 +2966,31 @@ def skill_loaded(spec, transcript, tool_calls, token_samples=None):
     return any(needle in blob for needle in skill_body_needles(spec))
 
 
+def skill_evidence_blob(transcript, tool_calls, token_samples=None):
+    parts = [transcript or ""]
+    for call in tool_calls or ():
+        parts.append(json.dumps(call, sort_keys=True))
+    if token_samples:
+        parts.append(json.dumps(list(token_samples), sort_keys=True))
+    return "\n".join(parts)
+
+
+def skill_applied(spec, transcript, tool_calls, token_samples=None):
+    blob = skill_evidence_blob(transcript, tool_calls, token_samples)
+    if not blob.strip():
+        return False
+    if spec.skill_name == "rank-backlog":
+        return "Rank:" in blob and "Dropped:" in blob
+    if spec.skill_name == "ui-cleanup":
+        return "preview-check" in blob
+    return False
+
+
 def skill_used(spec, tool_calls, transcript, token_samples=None, prompt=None):
-    invoked = slash_command_invoked(spec, prompt) if prompt is not None else False
     return (
         skill_opened(spec, tool_calls)
         or skill_loaded(spec, transcript, tool_calls, token_samples)
-        or invoked
+        or skill_applied(spec, transcript, tool_calls, token_samples)
     )
 
 
@@ -3155,7 +3176,8 @@ def audit_run(
     opened = skill_opened(spec, tool_calls)
     invoked = slash_command_invoked(spec, prompt)
     loaded = skill_loaded(spec, transcript, tool_calls, token_samples)
-    used = opened or loaded or invoked
+    applied = skill_applied(spec, transcript, tool_calls, token_samples)
+    used = opened or loaded or applied
     contaminated = (not (arm == "with_skill" if require_skill is None else require_skill)) and skill_exposed(
         spec, transcript, tool_calls, token_samples
     )
@@ -3177,6 +3199,7 @@ def audit_run(
         "skill_opened": opened if skill_required else False,
         "skill_invoked": invoked if skill_required else False,
         "skill_loaded": loaded if skill_required else False,
+        "skill_applied": applied if skill_required else False,
         "skill_used": used if skill_required else False,
         "contaminated": contaminated,
         "sibling_read": any("sibling" in reason for reason in reasons),
@@ -3264,7 +3287,14 @@ def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=Non
     }
 
 
+def run_excluded(row):
+    audit = row.get("audit") if isinstance(row.get("audit"), dict) else {}
+    return bool(row.get("contaminated") or audit.get("contaminated"))
+
+
 def run_not_completed(row):
+    if run_excluded(row):
+        return True
     if row.get("invalid"):
         return True
     if row.get("completed") is False:
@@ -3314,6 +3344,13 @@ def run_incomplete_reasons(row):
     ):
         reasons.append("runner_exit %s" % exit_code)
     audit = row.get("audit")
+    contaminated = bool(row.get("contaminated")) or (
+        isinstance(audit, dict) and audit.get("contaminated")
+    )
+    if contaminated:
+        reasons.append("excluded")
+        reasons.append("contaminated")
+        return reasons
     if isinstance(audit, dict) and "passed" in audit and not audit.get("passed"):
         reasons.append("audit failure")
     if row.get("invalid"):
@@ -3390,6 +3427,81 @@ def planned_run_count(specs, quick, arms=ARMS, full=False, replicates=None):
     return total
 
 
+SAVED_TOKEN_HISTORY = ROOT / "evals" / "saved-runs" / "token-history.json"
+
+
+def _token_from_row(row):
+    tokens = row.get("tokens")
+    if isinstance(tokens, (int, float)) and not isinstance(tokens, bool):
+        return int(tokens)
+    usage = row.get("usage")
+    if isinstance(usage, dict):
+        total = usage.get("total_tokens")
+        if isinstance(total, (int, float)) and not isinstance(total, bool):
+            return int(total)
+    return None
+
+
+def historical_token_maxima(specs):
+    maxima = {}
+    wanted = {(spec.skill_name, case.id) for spec in specs for case in spec.cases}
+    if SAVED_TOKEN_HISTORY.is_file():
+        saved = json.loads(SAVED_TOKEN_HISTORY.read_text(encoding="utf-8"))
+        for skill_name, cases in (saved.get("cases") or {}).items():
+            if not isinstance(cases, dict):
+                continue
+            for case_id, value in cases.items():
+                if (skill_name, case_id) not in wanted:
+                    continue
+                if isinstance(value, dict):
+                    tokens = value.get("max_tokens")
+                else:
+                    tokens = value
+                if isinstance(tokens, (int, float)) and not isinstance(tokens, bool):
+                    key = (skill_name, case_id)
+                    maxima[key] = max(maxima.get(key, 0), int(tokens))
+    results_root = ROOT / ".scratch" / "eval-results"
+    if results_root.is_dir():
+        for grading_path in results_root.glob("*/*/grading.json"):
+            try:
+                grading = json.loads(grading_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            skill_name = grading.get("skill_name") or grading_path.parent.name
+            for row in grading.get("cases") or []:
+                key = (skill_name, row.get("id"))
+                if key not in wanted:
+                    continue
+                tokens = _token_from_row(row)
+                if tokens is None:
+                    continue
+                maxima[key] = max(maxima.get(key, 0), tokens)
+    return maxima
+
+
+def print_historical_token_maxima(specs, per_arm):
+    maxima = historical_token_maxima(specs)
+    for spec in specs:
+        for case in spec.cases:
+            key = (spec.skill_name, case.id)
+            if key not in maxima:
+                print(
+                    "historical max tokens: %s %s none"
+                    % (spec.skill_name, case.id)
+                )
+                continue
+            historical = maxima[key]
+            print(
+                "historical max tokens: %s %s %s"
+                % (spec.skill_name, case.id, historical)
+            )
+            if per_arm < historical:
+                print(
+                    "warning: token cap per arm %s is below historical max %s for %s %s"
+                    % (per_arm, historical, spec.skill_name, case.id)
+                )
+
+
 def projected_token_budget(planned, token_cap=None, max_total_tokens=None):
     per_arm = token_cap_value(token_cap)
     total_cap = max_total_tokens_value(max_total_tokens)
@@ -3420,6 +3532,7 @@ def run_dry(
     print("token cap per arm: %s" % per_arm)
     print("total token cap: %s" % ("none" if total_cap is None else total_cap))
     print("projected token budget: %s" % projected)
+    print_historical_token_maxima(specs, per_arm)
     for spec in specs:
         runner = runner_with_limits(
             resolve_runner(dry_run=True, runner_cmd=runner_cmd), spec
@@ -3589,10 +3702,17 @@ def run_live(
     failed = False
     budget = Budget(max_runs)
     token_budget = TokenBudget(max_total_tokens_value(max_total_tokens))
+    planned = planned_run_count(specs, quick, arms, full, replicates)
+    per_arm, _total_cap, _projected = projected_token_budget(
+        planned, token_cap, max_total_tokens
+    )
+    live_token_cap = per_arm
     stopped = False
     promotes = []
     inconclusive = False
     print("run-id: %s" % run)
+    print("planned runs: %s" % planned)
+    print("token cap per arm: %s" % live_token_cap)
     for spec in specs:
         started = time.monotonic()
         k = replicates_for(spec, quick, full, replicates)
@@ -3647,7 +3767,7 @@ def run_live(
                             prompt,
                             timeout_s,
                             preview_port=preview_port,
-                            token_cap=token_cap,
+                            token_cap=live_token_cap,
                             max_total_tokens=token_budget.total,
                             tokens_used=token_budget.used,
                         )
@@ -3744,6 +3864,7 @@ def run_live(
                             "passed": passed,
                             "completed": completed,
                             "invalid": skill_unused or contaminated,
+                            "contaminated": contaminated,
                             "expectations": expectations,
                             "audit": audit,
                             "transcript": "transcripts/%s" % transcript_name,
@@ -3763,7 +3884,9 @@ def run_live(
                             stopped,
                             partial,
                         )
-                        if not completed:
+                        if contaminated:
+                            label = "excluded"
+                        elif not completed:
                             label = "not completed"
                         else:
                             label = "pass" if passed else "fail"

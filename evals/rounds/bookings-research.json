@@ -5,7 +5,7 @@
   "skills": [
     {
       "skill": "ui-cleanup",
-      "cases": ["harbor-bookings-scan"]
+      "cases": ["harbor-bookings-scan", "ledger-invoices-holdout"]
     },
     {
       "skill": "empirical-research",
