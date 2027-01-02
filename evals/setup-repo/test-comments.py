@@ -8,11 +8,6 @@ import tempfile
 import time
 from pathlib import Path
 
-try:
-    import yaml
-except ImportError:
-    yaml = None
-
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "skills" / "personal" / "setup-repo" / "scripts" / "check-comments.mjs"
@@ -298,6 +293,19 @@ def main():
         status, out = check(dup)
         if status == 0 or "stale:" not in out:
             fail("removing one of two identical comments should be stale:\n%s" % out)
+        status, out = run(
+            ["node", str(CHECKER), "--root", str(dup), "--update-baseline"],
+            cwd=str(dup),
+        )
+        if status != 0:
+            fail("--update-baseline should shrink a duplicate count:\n%s" % out)
+        after_dup = json.loads((dup / "comments-baseline.json").read_text(encoding="utf-8"))
+        counts = [entry.get("count", 1) for entry in after_dup["entries"] if entry["text"] == "same"]
+        if counts != [1]:
+            fail("--update-baseline should reduce duplicate count from 2 to 1, got %s" % after_dup)
+        status, out = check(dup)
+        if status != 0:
+            fail("baseline count 1 should match the remaining duplicate:\n%s" % out)
 
         init_repo = make_repo(work / "init")
         write(init_repo / "src" / "legacy.ts", "const n = 1; // legacy\n")
@@ -316,7 +324,15 @@ def main():
             cwd=str(init_repo),
         )
         if status == 0:
-            fail("--init-baseline should refuse a non-empty baseline without --force:\n%s" % out)
+            fail("--init-baseline should refuse an existing baseline:\n%s" % out)
+        empty_init = make_repo(work / "empty-init")
+        write(empty_init / "src" / "legacy.ts", "const n = 1; // legacy\n")
+        status, out = run(
+            ["node", str(CHECKER), "--root", str(empty_init), "--init-baseline"],
+            cwd=str(empty_init),
+        )
+        if status == 0:
+            fail("--init-baseline should refuse an existing empty baseline:\n%s" % out)
 
         shrink = make_repo(work / "shrink")
         write(shrink / "src" / "shrink.ts", "const n = 1; // keep me\n")
@@ -359,21 +375,73 @@ def main():
 
         def parse_workflow(path):
             text = path.read_text(encoding="utf-8")
-            if yaml is None:
-                proc = subprocess.run(
-                    ["python3", "-c", "import yaml,sys,json; json.dump(yaml.safe_load(sys.stdin.read()), sys.stdout)"],
-                    input=text,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                )
-                if proc.returncode != 0:
-                    fail("workflow YAML parse failed:\n%s" % (proc.stderr or text))
-                data = json.loads(proc.stdout)
-            else:
-                data = yaml.safe_load(text)
-            if not isinstance(data, dict):
-                fail("%s did not parse as a mapping" % path)
+            lines = []
+            for raw in text.splitlines():
+                if not raw.strip() or raw.lstrip().startswith("#"):
+                    continue
+                lines.append((len(raw) - len(raw.lstrip(" ")), raw.strip()))
+
+            def scalar(value):
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    return value[1:-1]
+                return value
+
+            def parse_block(index, indent):
+                if index >= len(lines) or lines[index][0] < indent:
+                    return None, index
+                if lines[index][1].startswith("- "):
+                    items = []
+                    item_indent = lines[index][0]
+                    while (
+                        index < len(lines)
+                        and lines[index][0] == item_indent
+                        and lines[index][1].startswith("- ")
+                    ):
+                        rest = lines[index][1][2:]
+                        index += 1
+                        if ":" in rest:
+                            key, value = rest.split(":", 1)
+                            item = {key.strip(): scalar(value) if value.strip() else None}
+                            if index < len(lines) and lines[index][0] > item_indent:
+                                nested, index = parse_block(index, lines[index][0])
+                                if isinstance(nested, dict):
+                                    item.update(nested)
+                            items.append(item)
+                        else:
+                            items.append(scalar(rest))
+                    return items, index
+                mapping = {}
+                key_indent = lines[index][0]
+                while (
+                    index < len(lines)
+                    and lines[index][0] == key_indent
+                    and not lines[index][1].startswith("- ")
+                ):
+                    content = lines[index][1]
+                    index += 1
+                    if ":" not in content:
+                        continue
+                    key, value = content.split(":", 1)
+                    key = key.strip().strip("\"'")
+                    if value.strip():
+                        mapping[key] = scalar(value)
+                    elif index < len(lines) and (
+                        lines[index][0] > key_indent
+                        or (
+                            lines[index][0] == key_indent
+                            and lines[index][1].startswith("- ")
+                        )
+                    ):
+                        nested, index = parse_block(index, lines[index][0])
+                        mapping[key] = nested if nested is not None else {}
+                    else:
+                        mapping[key] = {}
+                return mapping, index
+
+            data, _ = parse_block(0, 0)
+            if not isinstance(data, dict) or not data.get("jobs"):
+                fail("%s did not parse as a workflow mapping" % path)
             return data
 
         def workflow_runs_checker(data):
@@ -448,6 +516,46 @@ def main():
         indent_text = (indent_repo / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         if "        - run: node scripts/check-comments.mjs\n" not in indent_text:
             fail("install did not keep the workflow step indent:\n%s" % indent_text)
+
+        reseed = work / "reseed"
+        write(reseed / "package.json", '{"name":"reseed","devDependencies":{"typescript":"5.9.3"}}\n')
+        os.symlink(ROOT / "node_modules", reseed / "node_modules")
+        write(reseed / "src" / "ok.ts", "const n = 1;\n")
+        status, out = run(["bash", str(INSTALL), str(reseed)], cwd=str(ROOT))
+        if status != 0:
+            fail("reseed install failed:\n%s" % out)
+        write(reseed / "comments-baseline.json", '{"entries":[]}\n')
+        write(reseed / "src" / "ok.ts", "const n = 1; // newly banned\n")
+        before_baseline = (reseed / "comments-baseline.json").read_text(encoding="utf-8")
+        status, out = run(["bash", str(INSTALL), str(reseed)], cwd=str(ROOT))
+        if status != 0:
+            fail("reinstall after a new comment failed:\n%s" % out)
+        after_baseline = (reseed / "comments-baseline.json").read_text(encoding="utf-8")
+        if after_baseline != before_baseline:
+            fail("reinstall wrote findings into an existing empty baseline:\n%s" % after_baseline)
+        status, out = run(
+            ["node", str(reseed / "scripts" / "check-comments.mjs"), "--root", str(reseed)],
+            cwd=str(reseed),
+        )
+        if status == 0:
+            fail("reinstall must not absorb a newly banned comment into the baseline:\n%s" % out)
+
+        no_ts = work / "no-ts"
+        write(no_ts / "package.json", '{"name":"no-ts"}\n')
+        write(no_ts / "src" / "ok.ts", "const n = 1;\n")
+        before = snapshot(no_ts)
+        status, out = run(["bash", str(INSTALL), str(no_ts)], cwd=str(ROOT))
+        if status != 0:
+            if snapshot(no_ts) != before:
+                fail("install without typescript failed after writing files:\n%s" % out)
+            fail("install without typescript should succeed and leave checking to the checker:\n%s" % out)
+        status, out = run(
+            ["node", str(no_ts / "scripts" / "check-comments.mjs"), "--root", str(no_ts)],
+            cwd=str(no_ts),
+            env={"NODE_PATH": ""},
+        )
+        if status == 0 or "install typescript" not in out:
+            fail("checker should tell the user to install typescript:\n%s" % out)
 
         help_status, help_out = run(["node", str(CHECKER), "--help"], cwd=str(ROOT))
         if help_status != 0 or "--ratchet-against" not in help_out or "--init-baseline" not in help_out:

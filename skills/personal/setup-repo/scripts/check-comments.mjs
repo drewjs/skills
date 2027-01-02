@@ -33,7 +33,7 @@ function loadTypescript(root) {
     } catch {
     }
   }
-  fail("typescript is required to scan JS and TS files");
+  fail("install typescript to scan JS and TS files");
 }
 
 function parseArgs(argv) {
@@ -43,23 +43,21 @@ function parseArgs(argv) {
     baseline: null,
     updateBaseline: false,
     initBaseline: false,
-    force: false,
     ratchetAgainst: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--update-baseline") opts.updateBaseline = true;
     else if (arg === "--init-baseline") opts.initBaseline = true;
-    else if (arg === "--force") opts.force = true;
     else if (arg === "--ratchet-against") opts.ratchetAgainst = argv[++i];
     else if (arg === "--config") opts.config = argv[++i];
     else if (arg === "--baseline") opts.baseline = argv[++i];
     else if (arg === "--root") opts.root = argv[++i];
     else if (arg === "--help" || arg === "-h") {
       process.stdout.write(
-        "usage: check-comments.mjs [--root dir] [--config file] [--baseline file] [--update-baseline] [--init-baseline] [--force] [--ratchet-against git-ref]\n" +
+        "usage: check-comments.mjs [--root dir] [--config file] [--baseline file] [--update-baseline] [--init-baseline] [--ratchet-against git-ref]\n" +
           "--ratchet-against git-ref  fail if findings grew relative to comments-baseline.json at git-ref\n" +
-          "--init-baseline  write the current findings as the baseline when none exists, or when the baseline is empty; --force overwrites a non-empty baseline\n" +
+          "--init-baseline  write the current findings as the baseline only when no baseline file exists\n" +
           "--update-baseline  drop stale baseline entries and lower occurrence counts; never add findings\n",
       );
       process.exit(0);
@@ -697,15 +695,12 @@ function collectFindings(ts, root, files, config) {
   return findings;
 }
 
-function baselineIsEmpty(path) {
-  if (!existsSync(path)) return true;
-  const entries = parseBaseline(readJson(path, { entries: [] }), path);
-  return countMap(entries).size === 0;
-}
-
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!existsSync(opts.config)) fail("missing config " + opts.config);
+  if (opts.initBaseline && existsSync(opts.baseline)) {
+    fail("--init-baseline refuses to overwrite an existing baseline");
+  }
   const config = parseConfig(readJson(opts.config), opts.config);
   const files = walk(opts.root, config.ignore).filter((rel) => matchAny(rel, config.globs));
   const needsTs = files.some((rel) => JS_EXT.has(extname(rel)));
@@ -713,9 +708,6 @@ function main() {
   const findings = collectFindings(ts, opts.root, files, config);
   const current = findingsFromCounts(findings);
   if (opts.initBaseline) {
-    if (!opts.force && existsSync(opts.baseline) && !baselineIsEmpty(opts.baseline)) {
-      fail("--init-baseline refuses to overwrite a non-empty baseline without --force");
-    }
     const entries = baselineEntries(current);
     writeFileSync(opts.baseline, JSON.stringify({ entries }, null, 2) + "\n");
     process.stdout.write("ok: baseline initialized with " + entries.length + " entries\n");

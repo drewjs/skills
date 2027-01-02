@@ -22,4 +22,4 @@ Banned even when Comment Sicko would keep them:
 
 Sicko also treats `@ts-expect-error` as suspect. The mapping allows it in tests after an explicit opt-in.
 
-`--update-baseline` only shrinks. `--init-baseline` writes the current findings when the baseline is missing or empty. `--force` is required to overwrite a non-empty baseline. `--ratchet-against <git-ref>` fails if any `(file, text)` occurrence count grew relative to that ref.
+`--update-baseline` only shrinks. `--init-baseline` writes the current findings only when no baseline file exists. The installer never seeds findings into a baseline. `--ratchet-against <git-ref>` fails if any `(file, text)` occurrence count grew relative to that ref.

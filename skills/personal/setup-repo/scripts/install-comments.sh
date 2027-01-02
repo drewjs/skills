@@ -36,10 +36,6 @@ if [ ! -f "$ROOT/comments.json" ]; then
   cp "$DEFAULT_CONFIG" "$ROOT/comments.json"
 fi
 
-if [ ! -f "$ROOT/comments-baseline.json" ]; then
-  printf '%s\n' '{"entries":[]}' > "$ROOT/comments-baseline.json"
-fi
-
 python3 - "$ROOT" <<'PY'
 import json
 import os
@@ -219,9 +215,3 @@ elif not pkg_path.is_file():
     check_sh.write_text("#!/usr/bin/env bash\nset -euo pipefail\nnode scripts/check-comments.mjs\n", encoding="utf-8")
     os.chmod(check_sh, 0o755)
 PY
-
-if [ -f "$ROOT/comments-baseline.json" ] && grep -q '"entries":[[:space:]]*\[[[:space:]]*\]' "$ROOT/comments-baseline.json"; then
-  if [ -d "$ROOT/node_modules/typescript" ] || [ -d "$SKILL_DIR/../../../node_modules/typescript" ]; then
-    node "$ROOT/scripts/check-comments.mjs" --root "$ROOT" --init-baseline
-  fi
-fi
