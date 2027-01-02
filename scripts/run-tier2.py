@@ -23,6 +23,7 @@ _SCRIPTS = Path(__file__).resolve().parent
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 import tier2_sandbox
+import tier2_verdict
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +55,7 @@ FALLBACK_FLAGS = (
 )
 DEFAULT_TIMEOUT_S = 900
 DEFAULT_TOKEN_CAP = 250000
+DEFAULT_REPLICATES = 2
 UI_CLEANUP_MAX_TURNS = 8
 PREVIEW_CHECK = _SCRIPTS / "preview_check.py"
 BUNDLED_SKILL_NAMES = (
@@ -161,6 +163,7 @@ class Spec:
     replicates: int
     cases: tuple
     path: str
+    promote_rule: object = None
 
 
 @dataclass(frozen=True)
@@ -1847,6 +1850,8 @@ def parse_spec(path, allow_quick):
     run_validator(path, allow_quick)
     skill_dir = path.parent.name
     raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw.get("promote_rule"), dict):
+        raise SpecError("%s missing object field promote_rule" % path)
     skill_name = raw["skill_name"]
     if skill_name != skill_dir:
         raise SpecError("%s skill_name %s does not match directory %s" % (path, skill_name, skill_dir))
@@ -1875,6 +1880,7 @@ def parse_spec(path, allow_quick):
         replicates=raw["replicates"],
         cases=tuple(cases),
         path=str(path),
+        promote_rule=raw.get("promote_rule"),
     )
 
 
@@ -2882,6 +2888,48 @@ def skill_opened(spec, tool_calls):
     return False
 
 
+def skill_body_needles(spec):
+    path = ROOT / spec.skill_path / "SKILL.md"
+    needles = []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return needles
+    for line in text.splitlines():
+        piece = line.strip()
+        if not piece or piece.startswith("#") or piece.startswith("---"):
+            continue
+        if piece.split(":", 1)[0] in {
+            "name",
+            "description",
+            "disable-model-invocation",
+            "metadata",
+            "internal",
+        }:
+            continue
+        if len(piece) >= 24:
+            needles.append(piece)
+        if len(needles) >= 3:
+            break
+    return needles
+
+
+def skill_loaded(spec, transcript, tool_calls, token_samples=None):
+    parts = [transcript or ""]
+    for call in tool_calls or ():
+        parts.append(json.dumps(call, sort_keys=True))
+    if token_samples:
+        parts.append(json.dumps(list(token_samples), sort_keys=True))
+    blob = "\n".join(parts)
+    return any(needle in blob for needle in skill_body_needles(spec))
+
+
+def skill_used(spec, tool_calls, transcript, token_samples=None):
+    return skill_opened(spec, tool_calls) or skill_loaded(
+        spec, transcript, tool_calls, token_samples
+    )
+
+
 def skill_installed(spec, home, fixture):
     rel = Path(".agents") / "skills" / spec.skill_name / "SKILL.md"
     return (Path(home) / rel).is_file() or (Path(fixture) / rel).is_file()
@@ -3046,6 +3094,7 @@ def audit_run(
     sibling_paths,
     tool_calls,
     require_skill=None,
+    token_samples=None,
 ):
     reasons = []
     leak = FORBIDDEN_RE.search(prompt) or FORBIDDEN_RE.search(fixture) or FORBIDDEN_RE.search(home)
@@ -3062,8 +3111,10 @@ def audit_run(
             reasons.append("workdir path contains sibling %s" % sibling)
     opened = skill_opened(spec, tool_calls)
     invoked = skill_invoked(spec, prompt, home, fixture)
+    loaded = skill_loaded(spec, transcript, tool_calls, token_samples)
+    used = opened or loaded
     skill_required = arm == "with_skill" if require_skill is None else require_skill
-    if skill_required and case.kind == "positive" and not opened and not invoked:
+    if skill_required and case.kind == "positive" and not used:
         reasons.append("treatment did not open the skill")
     if spec.skill_name == "ask-drew" and arm == "with_skill" and case.kind == "positive":
         reasons.extend(ask_drew_outside_search(tool_calls, fixture, home))
@@ -3077,6 +3128,8 @@ def audit_run(
     return {
         "skill_opened": opened if skill_required else False,
         "skill_invoked": invoked if skill_required else False,
+        "skill_loaded": loaded if skill_required else False,
+        "skill_used": used if skill_required else False,
         "sibling_read": any("sibling" in reason for reason in reasons),
         "forbidden_leak": any("forbidden" in reason for reason in reasons),
         "passed": not reasons,
@@ -3163,6 +3216,8 @@ def judge_pair(judge_cmd, with_output, without_output, skill_name=None, seed=Non
 
 
 def run_not_completed(row):
+    if row.get("invalid"):
+        return True
     if row.get("completed") is False:
         return True
     if (
@@ -3212,6 +3267,8 @@ def run_incomplete_reasons(row):
     audit = row.get("audit")
     if isinstance(audit, dict) and "passed" in audit and not audit.get("passed"):
         reasons.append("audit failure")
+    if row.get("invalid"):
+        reasons.append("skill not used")
     return reasons
 
 
@@ -3267,26 +3324,57 @@ def write_json(path, payload):
     Path(path).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def replicates_for(spec, quick):
-    return 1 if quick else spec.replicates
+def replicates_for(spec, quick, full=False, replicates=None):
+    if replicates is not None:
+        return int(replicates)
+    if quick:
+        return 1
+    if full:
+        return spec.replicates
+    return DEFAULT_REPLICATES
 
 
-def planned_run_count(specs, quick, arms=ARMS):
+def planned_run_count(specs, quick, arms=ARMS, full=False, replicates=None):
     total = 0
     for spec in specs:
-        total += len(spec.cases) * replicates_for(spec, quick) * len(arms)
+        total += len(spec.cases) * replicates_for(spec, quick, full, replicates) * len(arms)
     return total
 
 
-def run_dry(specs, runner_cmd, quick, arms=ARMS):
+def projected_token_budget(planned, token_cap=None, max_total_tokens=None):
+    per_arm = token_cap_value(token_cap)
+    projected = planned * per_arm
+    total_cap = max_total_tokens_value(max_total_tokens)
+    if total_cap is not None:
+        projected = min(projected, total_cap)
+    return per_arm, total_cap, projected
+
+
+def run_dry(
+    specs,
+    runner_cmd,
+    quick,
+    arms=ARMS,
+    full=False,
+    replicates=None,
+    token_cap=None,
+    max_total_tokens=None,
+):
     runner = resolve_runner(dry_run=True, runner_cmd=runner_cmd)
-    print("planned runs: %s" % planned_run_count(specs, quick, arms))
+    planned = planned_run_count(specs, quick, arms, full, replicates)
+    print("planned runs: %s" % planned)
+    per_arm, total_cap, projected = projected_token_budget(
+        planned, token_cap, max_total_tokens
+    )
+    print("token cap per arm: %s" % per_arm)
+    print("total token cap: %s" % ("none" if total_cap is None else total_cap))
+    print("projected token budget: %s" % projected)
     for spec in specs:
         runner = runner_with_limits(
             resolve_runner(dry_run=True, runner_cmd=runner_cmd), spec
         )
         print("skill: %s" % spec.skill_name)
-        k = replicates_for(spec, quick)
+        k = replicates_for(spec, quick, full, replicates)
         print("replicates: %s" % k)
         for case in spec.cases:
             for arm in arms:
@@ -3361,25 +3449,25 @@ def write_skill_results(
         }
     nc_with = pass_rate([row for row in with_rows if row["kind"] == "negative_control"])
     nc_without = pass_rate([row for row in without_rows if row["kind"] == "negative_control"])
-    with_positive = [row for row in with_rows if row["kind"] == "positive"]
-    with_positive_won = bool(with_positive) and all(row["passed"] for row in with_positive)
     failed_runs = incomplete_runs(grading_rows)
-    holdout_delta = splits["holdout"]["delta"]
-    promote = (
-        delta is not None
-        and holdout_delta is not None
-        and delta > 0
-        and holdout_delta > 0
-        and nc_with >= nc_without
-        and with_positive_won
-        and not stopped
-        and not partial
-        and not failed_runs
+    applied = tier2_verdict.apply_promote_rule(
+        spec.promote_rule,
+        k,
+        with_rows,
+        without_rows,
+        stopped=stopped,
+        partial=partial,
     )
+    promote = applied["promote_prune_passed"]
     usage = sum_usage(grading_rows)
+    token_arms = {
+        "with_skill": tier2_verdict.token_total(with_rows),
+        "without_skill": tier2_verdict.token_total(without_rows),
+    }
     benchmark = {
         "skill_name": spec.skill_name,
         "promote_prune_rule": spec.promote_prune_rule,
+        "promote_rule": applied["rule"],
         "replicates": k,
         "quick": quick,
         "duration_s": duration,
@@ -3391,14 +3479,21 @@ def write_skill_results(
             "without_skill_pass_rate": nc_without,
             "false_positive": nc_with < 1.0,
         },
+        "tokens": token_arms,
+        "verdict": applied["verdict"],
+        "verdict_reasons": applied["reasons"],
         "promote_prune_passed": promote,
         "judge": judge_rows,
         "stopped": stopped,
         "partial": partial,
         "runs": len(grading_rows),
+        "median": {
+            "with_skill": applied["with_skill_median"],
+            "without_skill": applied["without_skill_median"],
+        },
     }
-    if failed_runs:
-        benchmark["verdict"] = "inconclusive"
+    if failed_runs and applied["verdict"] == "INCONCLUSIVE":
+        benchmark["verdict"] = "INCONCLUSIVE"
     if usage:
         benchmark["usage"] = usage
     grading = {
@@ -3433,6 +3528,8 @@ def run_live(
     arms=ARMS,
     token_cap=None,
     max_total_tokens=None,
+    full=False,
+    replicates=None,
 ):
     runner = resolve_runner(dry_run=False, runner_cmd=runner_cmd)
     run = run_id()
@@ -3447,7 +3544,7 @@ def run_live(
     print("run-id: %s" % run)
     for spec in specs:
         started = time.monotonic()
-        k = replicates_for(spec, quick)
+        k = replicates_for(spec, quick, full, replicates)
         skill_dir = out_root / spec.skill_name
         transcript_dir = skill_dir / "transcripts"
         skill_dir.mkdir(parents=True, exist_ok=True)
@@ -3517,6 +3614,12 @@ def run_live(
                             transcript,
                             others,
                             result.tool_calls,
+                            token_samples=result.token_samples,
+                        )
+                        skill_unused = (
+                            arm == "with_skill"
+                            and case.kind == "positive"
+                            and not audit.get("skill_used")
                         )
                         expectations = grade_assertions(
                             case,
@@ -3537,6 +3640,7 @@ def run_live(
                         passed = (
                             completed
                             and audit["passed"]
+                            and not skill_unused
                             and all(item["passed"] for item in expectations)
                         )
                         if (
@@ -3546,6 +3650,7 @@ def run_live(
                             or result.metering_error
                             or result.turn_limited
                             or not audit["passed"]
+                            or skill_unused
                         ):
                             failed = True
                         transcript_name = "%s-r%s-%s.txt" % (case.id, replicate, arm)
@@ -3584,6 +3689,7 @@ def run_live(
                             "tokens": result.tokens,
                             "passed": passed,
                             "completed": completed,
+                            "invalid": skill_unused,
                             "expectations": expectations,
                             "audit": audit,
                             "transcript": "transcripts/%s" % transcript_name,
@@ -3678,10 +3784,17 @@ def run_live(
         if partial:
             print("partial: true")
         failed_runs = incomplete_runs(grading_rows)
-        if failed_runs:
+        benchmark = json.loads((skill_dir / "benchmark.json").read_text(encoding="utf-8"))
+        verdict = benchmark.get("verdict") or "INCONCLUSIVE"
+        if failed_runs or verdict == "INCONCLUSIVE":
             inconclusive = True
-            print("verdict: inconclusive")
-            print("action: %s" % incomplete_action(grading_rows))
+            print("verdict: INCONCLUSIVE")
+            if failed_runs:
+                print("action: %s" % incomplete_action(grading_rows))
+            elif benchmark.get("verdict_reasons"):
+                print("action: %s" % "; ".join(benchmark["verdict_reasons"]))
+        else:
+            print("verdict: %s" % verdict)
         print(
             "delta: %s holdout_delta: %s promote_prune_passed: %s"
             % (
@@ -3719,6 +3832,7 @@ def parse_args(argv):
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--replicates", type=int)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     parser.add_argument("--max-runs", type=int)
     parser.add_argument("--token-cap", type=int)
@@ -3735,6 +3849,10 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     if args.quick and args.full:
         fail("error: --quick and --full cannot be combined")
+    if args.replicates is not None and args.replicates < 1:
+        fail("error: --replicates must be at least 1")
+    if args.replicates is not None and (args.quick or args.full):
+        fail("error: --replicates cannot be combined with --quick or --full")
     if args.timeout < 1:
         fail("error: --timeout must be at least 1")
     if args.max_runs is not None and args.max_runs < 1:
@@ -3743,7 +3861,6 @@ def parse_args(argv):
         fail("error: --token-cap must be at least 1")
     if args.max_total_tokens is not None and args.max_total_tokens < 1:
         fail("error: --max-total-tokens must be at least 1")
-    args.quick = not args.full
     if args.validate:
         if args.dry_run or args.skill or args.all:
             fail("error: --validate does not take --skill, --all, or --dry-run")
@@ -3766,7 +3883,7 @@ def load_compare():
 
 def main(argv):
     args = parse_args(argv)
-    allow_quick = True if args.validate else bool(args.quick)
+    allow_quick = True
     compare = load_compare()
     try:
         compare.validate_compare_args(args)
@@ -3800,7 +3917,15 @@ def main(argv):
             plan = compare.build_plan(sys.modules[__name__], spec, args)
             if args.dry_run:
                 return compare.run_compare_dry(
-                    sys.modules[__name__], spec, plan, args.runner_cmd, args.quick
+                    sys.modules[__name__],
+                    spec,
+                    plan,
+                    args.runner_cmd,
+                    args.quick,
+                    args.full,
+                    args.replicates,
+                    args.token_cap,
+                    args.max_total_tokens,
                 )
             return compare.run_compare_live(
                 sys.modules[__name__], spec, plan, args, partial
@@ -3811,7 +3936,16 @@ def main(argv):
             if plan is not None:
                 compare.cleanup_plan(plan)
     if args.dry_run:
-        return run_dry(specs, args.runner_cmd, args.quick, arms)
+        return run_dry(
+            specs,
+            args.runner_cmd,
+            args.quick,
+            arms,
+            args.full,
+            args.replicates,
+            args.token_cap,
+            args.max_total_tokens,
+        )
     return run_live(
         specs,
         args.runner_cmd,
@@ -3823,6 +3957,8 @@ def main(argv):
         arms,
         args.token_cap,
         args.max_total_tokens,
+        args.full,
+        args.replicates,
     )
 
 

@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--timeout <s>] [--max-runs <n>] [--token-cap <n>] [--max-total-tokens <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>] [--arm with_skill|without_skill]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--replicates <n>] [--timeout <s>] [--max-runs <n>] [--token-cap <n>] [--max-total-tokens <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>] [--arm with_skill|without_skill]" >&2
   exit 1
 }
 
@@ -22,6 +22,7 @@ all=0
 dry_run=0
 quick=0
 full=0
+replicates=""
 timeout=""
 max_runs=""
 token_cap=""
@@ -62,6 +63,11 @@ while [ $# -gt 0 ]; do
     --full)
       full=1
       shift
+      ;;
+    --replicates)
+      [ $# -ge 2 ] || usage
+      replicates="$2"
+      shift 2
       ;;
     --timeout)
       [ $# -ge 2 ] || usage
@@ -215,6 +221,9 @@ run_tier2() {
   if [ "$full" -eq 1 ]; then
     args+=(--full)
   fi
+  if [ -n "$replicates" ]; then
+    args+=(--replicates "$replicates")
+  fi
   if [ -n "$timeout" ]; then
     args+=(--timeout "$timeout")
   fi
@@ -261,6 +270,7 @@ if [ "$tier" = "1" ]; then
   [ "$dry_run" -eq 0 ] || fail "tier 1 does not take --dry-run"
   [ "$quick" -eq 0 ] || fail "tier 1 does not take --quick"
   [ "$full" -eq 0 ] || fail "tier 1 does not take --full"
+  [ -z "$replicates" ] || fail "tier 1 does not take --replicates"
   [ -z "$timeout" ] || fail "tier 1 does not take --timeout"
   [ -z "$max_runs" ] || fail "tier 1 does not take --max-runs"
   [ -z "$token_cap" ] || fail "tier 1 does not take --token-cap"

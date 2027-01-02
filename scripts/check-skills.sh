@@ -240,6 +240,15 @@ for spec in "$ROOT"/evals/*/evals.json; do
   found_evals=1
   python3 "$VALIDATOR" "$spec" >/dev/null \
     || fail "validate-eval-spec.py rejected $spec"
+  python3 - "$spec" <<'PY' || fail "$spec missing promote_rule"
+import json, sys
+raw = json.load(open(sys.argv[1], encoding="utf-8"))
+rule = raw.get("promote_rule")
+if not isinstance(rule, dict):
+    raise SystemExit(1)
+if rule.get("min_replicates", 0) < 2:
+    raise SystemExit(1)
+PY
 done
 [ "$found_evals" -eq 1 ] || fail "no evals/*/evals.json specs found"
 if find "$ROOT/evals" -name tier2.json | grep -q .; then

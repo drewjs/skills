@@ -100,12 +100,14 @@ def test_skill_detector():
         audit_slash = mod.audit_run(
             skill, case_pos, "with_skill", fixture, home, slash_prompt, "", [], ()
         )
-        if not audit_slash["passed"]:
-            fail("slash-command invoke of an installed skill should pass: %s" % audit_slash["reasons"])
+        if audit_slash["passed"] or "treatment did not open the skill" not in audit_slash["reasons"]:
+            fail("slash-command invoke without opening or loading the skill should be invalid: %s" % audit_slash["reasons"])
         if audit_slash.get("skill_opened"):
             fail("slash-command invoke was recorded as opened")
         if not audit_slash.get("skill_invoked"):
             fail("slash-command invoke was not recorded as invoked")
+        if audit_slash.get("skill_used"):
+            fail("slash-command invoke was recorded as skill used")
         audit_neither = mod.audit_run(
             skill, case_pos, "with_skill", fixture, home, case_pos.prompt, mention_text, [], ()
         )
@@ -150,6 +152,95 @@ def test_skill_detector():
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: skill-use detector")
+
+
+def test_saved_bookings_skill_use():
+    skill = mod.Spec(
+        skill_name="ui-cleanup",
+        skill_path="skills/engineering/ui-cleanup",
+        promote_prune_rule="keep",
+        replicates=3,
+        cases=(),
+        path="evals/ui-cleanup/evals.json",
+        promote_rule={"min_replicates": 2},
+    )
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use"
+    used_transcript = (fixtures / "bookings-20261231T231549Z-4171458-used.transcript.txt").read_text(
+        encoding="utf-8"
+    )
+    unused_transcript = (
+        fixtures / "bookings-20261231T231549Z-4171458-unused.transcript.txt"
+    ).read_text(encoding="utf-8")
+    used_samples = json.loads(
+        (fixtures / "bookings-20261231T231549Z-4171458-used.token-samples.json").read_text(
+            encoding="utf-8"
+        )
+    )["samples"]
+    unused_samples = json.loads(
+        (fixtures / "bookings-20261231T231549Z-4171458-unused.token-samples.json").read_text(
+            encoding="utf-8"
+        )
+    )["samples"]
+    _used_text, used_calls, _used_usage = mod.parse_runner_output(used_transcript, "")
+    _unused_text, unused_calls, _unused_usage = mod.parse_runner_output(
+        unused_transcript, ""
+    )
+    if not mod.skill_used(skill, used_calls, used_transcript, used_samples):
+        fail("saved bookings skill-used fixture was not detected as used")
+    if mod.skill_used(skill, unused_calls, unused_transcript, unused_samples):
+        fail("saved bookings skill-unused fixture was detected as used")
+    case_pos = mod.Case(
+        "harbor-bookings-scan",
+        "train",
+        "positive",
+        "harbor-bookings",
+        "The bookings dashboard looks generic and hard to scan. Clean it up.",
+        (),
+    )
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="harbor-bookings.")
+    try:
+        skill_dir = Path(home) / ".agents" / "skills" / "ui-cleanup"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            (ROOT / "skills" / "engineering" / "ui-cleanup" / "SKILL.md").read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+        prompt = "/ui-cleanup\n\n" + case_pos.prompt
+        audit_used = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            prompt,
+            used_transcript,
+            [],
+            used_calls,
+            token_samples=used_samples,
+        )
+        if not audit_used["passed"] or not audit_used.get("skill_used"):
+            fail("saved bookings used fixture should pass skill-use audit: %s" % audit_used)
+        audit_unused = mod.audit_run(
+            skill,
+            case_pos,
+            "with_skill",
+            fixture,
+            home,
+            prompt,
+            unused_transcript,
+            [],
+            unused_calls,
+            token_samples=unused_samples,
+        )
+        if audit_unused["passed"] or audit_unused.get("skill_used"):
+            fail("saved bookings unused fixture should be invalid: %s" % audit_unused)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: saved bookings skill-use")
 
 
 def test_parse_tool_call_updates():
@@ -913,6 +1004,35 @@ def test_research_grader_isolation():
     print("ok: research grader isolation")
 
 
+def test_promote_rule_verdicts():
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "verdict"
+    expected = {
+        "promote.json": "PROMOTE",
+        "prune.json": "PRUNE",
+        "single-run.json": "INCONCLUSIVE",
+        "token-worse.json": "PRUNE",
+        "skill-unused.json": "INCONCLUSIVE",
+        "check-regression.json": "PRUNE",
+    }
+    for name, verdict in expected.items():
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "tier2_verdict.py"), str(fixtures / name)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        out = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 0:
+            fail("%s verdict helper failed: %s" % (name, out))
+        if "verdict: %s" % verdict not in out:
+            fail("%s expected %s, got %s" % (name, verdict, out))
+        if name == "single-run.json" and "k=1 is below min_replicates 2" not in out:
+            fail("single-run fixture must refuse a one-run verdict: %s" % out)
+    print("ok: promote rule verdicts")
+
+
 def test_promote_requires_with_skill_wins():
     skill_dir = Path(tempfile.mkdtemp(prefix="promote-rows."))
     spec = mod.Spec(
@@ -1292,7 +1412,7 @@ def test_not_completed_rates():
             fail("mixed crash run should not pass\n%s" % out)
         if "not completed" not in out:
             fail("mixed crash run did not show not completed\n%s" % out)
-        if "verdict: inconclusive" not in out:
+        if "verdict: INCONCLUSIVE" not in out:
             fail("mixed crash run missing inconclusive verdict\n%s" % out)
         results = None
         for line in (proc.stdout or "").splitlines():
@@ -1769,6 +1889,7 @@ def test_requested_output_only():
 
 def main():
     test_skill_detector()
+    test_saved_bookings_skill_use()
     test_parse_tool_call_updates()
     test_research_grader_with_results()
     test_env_scrub()
@@ -1791,6 +1912,7 @@ def main():
     test_goals_grader_isolation()
     test_principles_grader_isolation()
     test_research_grader_isolation()
+    test_promote_rule_verdicts()
     test_promote_requires_with_skill_wins()
     test_success_line_requires_with_skill_wins()
     test_ask_drew_search_audit()

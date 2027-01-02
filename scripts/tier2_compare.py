@@ -263,15 +263,16 @@ def select_cases(spec, case_ids):
         replicates=spec.replicates,
         cases=tuple(chosen),
         path=spec.path,
+        promote_rule=spec.promote_rule,
     )
     return filtered, partial
 
 
-def planned_runs(specs, quick, arms):
+def planned_runs(specs, quick, arms, full=False, replicates=None):
     total = 0
     h = hmod()
     for spec in specs:
-        total += len(spec.cases) * h.replicates_for(spec, quick) * len(arms)
+        total += len(spec.cases) * h.replicates_for(spec, quick, full, replicates) * len(arms)
     return total
 
 
@@ -435,7 +436,9 @@ def prepare_compare_arm(h, spec, case, skill_src):
     return root, fixture, home
 
 
-def audit_compare(h, spec, case, fixture, home, transcript, sibling_paths, tool_calls):
+def audit_compare(
+    h, spec, case, fixture, home, transcript, sibling_paths, tool_calls, token_samples=None
+):
     return h.audit_run(
         spec,
         case,
@@ -446,6 +449,7 @@ def audit_compare(h, spec, case, fixture, home, transcript, sibling_paths, tool_
         transcript,
         sibling_paths,
         tool_calls,
+        token_samples=token_samples,
     )
 
 
@@ -682,15 +686,32 @@ def cleanup_plan(plan):
         shutil.rmtree(path, ignore_errors=True)
 
 
-def run_compare_dry(h, spec, plan, runner_cmd, quick):
+def run_compare_dry(
+    h,
+    spec,
+    plan,
+    runner_cmd,
+    quick,
+    full=False,
+    replicates=None,
+    token_cap=None,
+    max_total_tokens=None,
+):
     runner = h.runner_with_limits(
         h.resolve_runner(dry_run=True, runner_cmd=runner_cmd), spec
     )
     sources = arm_sources(plan)
     print("skill: %s" % spec.skill_name)
-    k = h.replicates_for(spec, quick)
+    k = h.replicates_for(spec, quick, full, replicates)
+    planned = planned_runs([spec], quick, COMPARE_ARMS, full, replicates)
     print("replicates: %s" % k)
-    print("planned runs: %s" % planned_runs([spec], quick, COMPARE_ARMS))
+    print("planned runs: %s" % planned)
+    per_arm, total_cap, projected = h.projected_token_budget(
+        planned, token_cap, max_total_tokens
+    )
+    print("token cap per arm: %s" % per_arm)
+    print("total token cap: %s" % ("none" if total_cap is None else total_cap))
+    print("projected token budget: %s" % projected)
     print("mode: %s" % plan.mode)
     print("change: %s" % plan.change)
     for case in spec.cases:
@@ -741,13 +762,17 @@ def run_compare_live(h, spec, plan, args, partial):
             "partial": partial,
             "cases": [case.id for case in spec.cases],
             "arm_map": {"arm_a": plan.candidate.label, "arm_b": plan.baseline.label},
-            "replicates": h.replicates_for(spec, args.quick),
+            "replicates": h.replicates_for(
+                spec, args.quick, getattr(args, "full", False), getattr(args, "replicates", None)
+            ),
         },
     )
     print("run-id: %s" % run)
     print("skill: %s" % spec.skill_name)
     started = time.monotonic()
-    k = h.replicates_for(spec, args.quick)
+    k = h.replicates_for(
+        spec, args.quick, getattr(args, "full", False), getattr(args, "replicates", None)
+    )
     budget = h.Budget(args.max_runs)
     token_budget = h.TokenBudget(h.max_total_tokens_value(getattr(args, "max_total_tokens", None)))
     stopped = False
@@ -808,7 +833,9 @@ def run_compare_live(h, spec, plan, args, partial):
                         transcript,
                         others,
                         result.tool_calls,
+                        token_samples=result.token_samples,
                     )
+                    skill_unused = case.kind == "positive" and not audit.get("skill_used")
                     expectations = h.grade_assertions(
                         case,
                         result.text,
@@ -825,6 +852,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         and not result.metering_error
                         and not result.turn_limited
                         and audit["passed"]
+                        and not skill_unused
                         and all(item["passed"] for item in expectations)
                     )
                     if (
@@ -864,6 +892,7 @@ def run_compare_live(h, spec, plan, args, partial):
                         "turn_limited": result.turn_limited,
                         "tokens": result.tokens,
                         "passed": passed,
+                        "invalid": skill_unused,
                         "expectations": expectations,
                         "audit": audit,
                         "transcript": "transcripts/%s" % transcript_name,
@@ -1048,7 +1077,25 @@ def regrade_row(h, spec, case, skill_dir, row):
     capped = bool(meta.get("capped", row.get("capped")))
     metering_error = bool(meta.get("metering_error", row.get("metering_error")))
     turn_limited = bool(meta.get("turn_limited", row.get("turn_limited")))
-    audit = row.get("audit") or {"passed": True, "reasons": []}
+    samples_path = dest / "token-samples.json"
+    token_samples = ()
+    if samples_path.is_file():
+        saved_samples = json.loads(samples_path.read_text(encoding="utf-8"))
+        token_samples = tuple(saved_samples.get("samples") or ())
+    audit = dict(row.get("audit") or {"passed": True, "reasons": []})
+    used = h.skill_used(spec, tool_calls, transcript, token_samples)
+    skill_unused = (
+        (row.get("arm") or "with_skill") == "with_skill"
+        and case.kind == "positive"
+        and not used
+    )
+    if skill_unused:
+        audit["passed"] = False
+        audit["skill_used"] = False
+        reasons = list(audit.get("reasons") or [])
+        if "treatment did not open the skill" not in reasons:
+            reasons.append("treatment did not open the skill")
+        audit["reasons"] = reasons
     completed = (
         runner_exit == 0
         and not timed_out
@@ -1059,11 +1106,14 @@ def regrade_row(h, spec, case, skill_dir, row):
     passed = (
         completed
         and audit.get("passed", True)
+        and not skill_unused
         and all(item["passed"] for item in expectations)
     )
     updated = dict(row)
     updated["passed"] = passed
     updated["completed"] = completed
+    updated["invalid"] = skill_unused
+    updated["audit"] = audit
     updated["expectations"] = expectations
     updated["runner_exit"] = runner_exit
     updated["timed_out"] = timed_out
@@ -1212,9 +1262,16 @@ def run_regrade(h, args):
     if stopped:
         print("stopped: true")
     failed_runs = h.incomplete_runs(rows)
-    if failed_runs:
-        print("verdict: inconclusive")
-        print("action: %s" % h.incomplete_action(rows))
+    benchmark = json.loads((Path(out_dir) / "benchmark.json").read_text(encoding="utf-8"))
+    verdict = benchmark.get("verdict") or "INCONCLUSIVE"
+    if failed_runs or verdict == "INCONCLUSIVE":
+        print("verdict: INCONCLUSIVE")
+        if failed_runs:
+            print("action: %s" % h.incomplete_action(rows))
+        elif benchmark.get("verdict_reasons"):
+            print("action: %s" % "; ".join(benchmark["verdict_reasons"]))
+    else:
+        print("verdict: %s" % verdict)
     print(
         "delta: %s holdout_delta: %s promote_prune_passed: %s"
         % (

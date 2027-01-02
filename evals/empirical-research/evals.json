@@ -1,6 +1,13 @@
 {
   "skill_name": "empirical-research",
   "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, a disproved idea is rejected on probe evidence, and a README edit does not print a research note.",
+  "promote_rule": {
+    "min_replicates": 2,
+    "require_median_better": true,
+    "max_check_regressions": 0,
+    "max_token_ratio": 1.25,
+    "require_holdout_not_worse": true
+  },
   "replicates": 3,
   "cases": [
     {

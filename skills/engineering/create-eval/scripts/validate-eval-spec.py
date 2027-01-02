@@ -70,6 +70,8 @@ def check_schema(raw):
         errors.append("missing string field skill_name")
     if not is_nonempty_str(raw.get("promote_prune_rule")):
         errors.append("missing string field promote_prune_rule")
+    if "promote_rule" in raw:
+        errors.extend(check_promote_rule(raw.get("promote_rule")))
     if not is_int(raw.get("replicates")):
         errors.append("replicates must be an integer")
     cases = raw.get("cases")
@@ -166,6 +168,28 @@ def check_negative_control(raw):
         if isinstance(case, dict) and case.get("kind") == "negative_control":
             return []
     return ["missing negative_control case"]
+
+
+def check_promote_rule(rule):
+    if not isinstance(rule, dict):
+        return ["missing object field promote_rule"]
+    errors = []
+    min_replicates = rule.get("min_replicates")
+    if not is_int(min_replicates) or min_replicates < 2:
+        errors.append("promote_rule.min_replicates must be an integer >= 2")
+    if rule.get("require_median_better") is not True:
+        errors.append("promote_rule.require_median_better must be true")
+    max_regressions = rule.get("max_check_regressions")
+    if not is_int(max_regressions) or max_regressions < 0:
+        errors.append("promote_rule.max_check_regressions must be an integer >= 0")
+    ratio = rule.get("max_token_ratio")
+    if not isinstance(ratio, (int, float)) or isinstance(ratio, bool) or ratio < 1:
+        errors.append("promote_rule.max_token_ratio must be a number >= 1")
+    if "require_holdout_not_worse" in rule and not isinstance(
+        rule.get("require_holdout_not_worse"), bool
+    ):
+        errors.append("promote_rule.require_holdout_not_worse must be a boolean")
+    return errors
 
 
 def check_replicates(raw, allow_quick):

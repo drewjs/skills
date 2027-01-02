@@ -75,8 +75,14 @@ $dry_out"
 grep -q -- '--no-wait-for-background' <<<"$dry_out" \
   || fail "dry-run stdout missing --no-wait-for-background
 $dry_out"
-grep -q 'replicates: 1' <<<"$dry_out" \
-  || fail "dry-run default is not k=1
+grep -q 'replicates: 2' <<<"$dry_out" \
+  || fail "dry-run default is not k=2
+$dry_out"
+grep -q 'token cap per arm:' <<<"$dry_out" \
+  || fail "dry-run missing per-arm token cap
+$dry_out"
+grep -q 'projected token budget:' <<<"$dry_out" \
+  || fail "dry-run missing projected token budget
 $dry_out"
 grep -q 'arm: with_skill' <<<"$dry_out" \
   || fail "dry-run missing with_skill arm
@@ -94,15 +100,18 @@ fi
 
 set +e
 quick_out="$(
-  python3 "$ROOT/scripts/run-tier2.py" --skill setup-repo --quick \
+  python3 "$ROOT/scripts/run-tier2.py" --skill setup-repo --replicates 2 \
     --runner-cmd "$AB_MOCK" --judge-cmd "$JUDGE_MOCK" 2>&1
 )"
 quick_status=$?
 set -e
-[ "$quick_status" -eq 0 ] || fail "quick mock A/B run should exit 0
+[ "$quick_status" -eq 0 ] || fail "k=2 mock A/B run should exit 0
 $quick_out"
 printf '%s\n' "$quick_out" | grep -q 'ok: tier 2 evals passed' \
-  || fail "quick mock A/B run missing success line
+  || fail "k=2 mock A/B run missing success line
+$quick_out"
+printf '%s\n' "$quick_out" | grep -q 'verdict: PROMOTE' \
+  || fail "k=2 mock A/B run missing PROMOTE verdict
 $quick_out"
 quick_results="$(printf '%s\n' "$quick_out" | awk '/^results: / { path=$2 } END { print path }')"
 [ -f "$quick_results/setup-repo/benchmark.json" ] || fail "quick run missing benchmark.json"
@@ -115,8 +124,11 @@ import sys
 
 benchmark = json.load(open(sys.argv[1], encoding="utf-8"))
 grading = json.load(open(sys.argv[2], encoding="utf-8"))
-assert benchmark["replicates"] == 1, benchmark["replicates"]
-assert benchmark["quick"] is True
+assert benchmark["replicates"] == 2, benchmark["replicates"]
+assert benchmark["quick"] is False
+assert benchmark["verdict"] == "PROMOTE", benchmark["verdict"]
+assert "pass_rate_mean" in benchmark["arms"]["with_skill"]
+assert "tokens" in benchmark
 assert "pass_rate_mean" in benchmark["arms"]["with_skill"]
 assert "pass_rate_stddev" in benchmark["arms"]["with_skill"]
 assert "pass_rate_mean" in benchmark["arms"]["without_skill"]
