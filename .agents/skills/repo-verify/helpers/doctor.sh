@@ -54,6 +54,8 @@ jq empty "$ROOT/sources.json" >/dev/null 2>&1 || fail "sources.json is missing o
 [ -x "$ROOT/evals/ui-cleanup/grade-ui.py" ] || fail "missing executable evals/ui-cleanup/grade-ui.py"
 [ -x "$ROOT/evals/writing-for-agents/run-tier1.sh" ] || fail "missing executable evals/writing-for-agents/run-tier1.sh"
 [ -x "$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh" ] || fail "missing executable skills/personal/setup-repo/scripts/plan-setup.sh"
+[ -x "$ROOT/skills/personal/setup-repo/scripts/check-comments.mjs" ] || fail "missing executable skills/personal/setup-repo/scripts/check-comments.mjs"
+[ -x "$ROOT/skills/personal/setup-repo/scripts/install-comments.sh" ] || fail "missing executable skills/personal/setup-repo/scripts/install-comments.sh"
 [ -x "$ROOT/evals/setup-repo/run-tier1.sh" ] || fail "missing executable evals/setup-repo/run-tier1.sh"
 [ -x "$ROOT/scripts/run-tier2.py" ] || fail "missing executable scripts/run-tier2.py"
 [ -x "$ROOT/evals/tier2-harness/run-tier1.sh" ] || fail "missing executable evals/tier2-harness/run-tier1.sh"

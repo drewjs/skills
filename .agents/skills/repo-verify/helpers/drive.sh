@@ -231,6 +231,10 @@ EOF
         || fail "global install did not place setup-repo SKILL.md under the temp HOME"
       [ -x "$personal_home/.agents/skills/setup-repo/scripts/plan-setup.sh" ] \
         || fail "global install did not place executable setup-repo plan script under the temp HOME"
+      [ -x "$personal_home/.agents/skills/setup-repo/scripts/check-comments.mjs" ] \
+        || fail "global install did not place executable setup-repo comment checker under the temp HOME"
+      [ -x "$personal_home/.agents/skills/setup-repo/scripts/install-comments.sh" ] \
+        || fail "global install did not place executable setup-repo comment installer under the temp HOME"
 
       writing_tmp="$(mktemp -d "${TMPDIR:-/tmp}/skills-verify-personal.XXXXXX")"
       writing_home="$(mktemp -d "${TMPDIR:-/tmp}/skills-verify-home.XXXXXX")"

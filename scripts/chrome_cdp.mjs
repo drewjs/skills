@@ -244,7 +244,6 @@ function childPids(pid) {
       const ppid = Number(stat.slice(close + 2).split(" ")[1]);
       if (ppid === pid) kids.push(Number(name));
     } catch {
-      // Process exited while we scanned.
     }
   }
   return kids;
@@ -255,7 +254,6 @@ function killTree(pid) {
   try {
     process.kill(pid, "SIGKILL");
   } catch {
-    // Already gone.
   }
 }
 

@@ -1,0 +1,21 @@
+{
+  "globs": [
+    "**/*.{ts,tsx,js,jsx,mjs,cjs,css,scss,py,sh}"
+  ],
+  "ignore": [
+    "**/node_modules/**",
+    "**/.git/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/.scratch/**",
+    "**/coverage/**"
+  ],
+  "lintRuleAllowlist": [],
+  "testPathGlobs": [
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/tests/**",
+    "**/__tests__/**"
+  ],
+  "allowTsExpectErrorInTests": false
+}

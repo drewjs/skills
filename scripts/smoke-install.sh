@@ -177,6 +177,10 @@ if [ -n "$EXPECTED_PERSONAL" ]; then
     if [ "$name" = "setup-repo" ]; then
       [ -x "$PERSONAL_HOME/.agents/skills/setup-repo/scripts/plan-setup.sh" ] \
         || fail "global install did not place executable setup-repo plan script under the temp HOME"
+      [ -x "$PERSONAL_HOME/.agents/skills/setup-repo/scripts/check-comments.mjs" ] \
+        || fail "global install did not place executable setup-repo comment checker under the temp HOME"
+      [ -x "$PERSONAL_HOME/.agents/skills/setup-repo/scripts/install-comments.sh" ] \
+        || fail "global install did not place executable setup-repo comment installer under the temp HOME"
     fi
     if [ "$name" = "writing-for-agents" ]; then
       [ -f "$PERSONAL_HOME/.agents/skills/writing-for-agents/SKILL-MECHANICS.md" ] \

@@ -5,6 +5,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PLAN="$ROOT/skills/personal/setup-repo/scripts/plan-setup.sh"
 SKILL="$ROOT/skills/personal/setup-repo/SKILL.md"
 GRADER_TEST="$ROOT/evals/setup-repo/test-grader.py"
+COMMENT_TEST="$ROOT/evals/setup-repo/test-comments.py"
+CHECKER="$ROOT/skills/personal/setup-repo/scripts/check-comments.mjs"
+INSTALL="$ROOT/skills/personal/setup-repo/scripts/install-comments.sh"
 RESERVED="$ROOT/reserved.txt"
 
 fail() {
@@ -15,7 +18,11 @@ fail() {
 [ -x "$PLAN" ] || fail "missing executable $PLAN"
 [ -f "$SKILL" ] || fail "missing $SKILL"
 [ -x "$GRADER_TEST" ] || fail "missing executable $GRADER_TEST"
+[ -x "$COMMENT_TEST" ] || fail "missing executable $COMMENT_TEST"
+[ -x "$CHECKER" ] || fail "missing executable $CHECKER"
+[ -x "$INSTALL" ] || fail "missing executable $INSTALL"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required but not found on PATH"
+command -v node >/dev/null 2>&1 || fail "node is required but not found on PATH"
 
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/setup-repo-eval.XXXXXX")"
 cleanup() {
@@ -411,6 +418,10 @@ grep -q 'linter is not runnable' "$SKILL" \
   || fail "SKILL.md does not treat an unrunnable linter as a stub"
 grep -q 'lists remaining work' "$SKILL" \
   || fail "SKILL.md does not list remaining work in order"
+grep -q 'scripts/install-comments.sh' "$SKILL" \
+  || fail "SKILL.md does not install the shared comment checker"
+grep -q 'scripts/check-comments.mjs' "$SKILL" \
+  || fail "SKILL.md does not name the shared comment checker"
 
 ONE_LINE="$WORKDIR/one-line-skill"
 cp -a "$HEALTHY" "$ONE_LINE"
@@ -710,5 +721,6 @@ case "$skill_name" in
 esac
 
 python3 "$GRADER_TEST" || fail "setup-repo grader tests failed"
+python3 "$COMMENT_TEST" || fail "setup-repo comment checker tests failed"
 
 echo "ok: setup-repo tier 1"

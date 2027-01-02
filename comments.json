@@ -1,0 +1,9 @@
+{
+  "globs": [
+    "scripts/**/*.{sh,py,mjs,js}"
+  ],
+  "ignore": [],
+  "lintRuleAllowlist": [],
+  "testPathGlobs": [],
+  "allowTsExpectErrorInTests": false
+}
