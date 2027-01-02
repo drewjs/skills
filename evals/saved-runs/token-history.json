@@ -22,6 +22,10 @@
       "vague-api-drop-health": {
         "max_tokens": 312055,
         "source": "elemental-regrade-v2"
+      },
+      "ledger-app-holdout": {
+        "max_tokens": 290071,
+        "source": "saved empirical-research ledger-app-holdout runs"
       }
     },
     "project-goals": {

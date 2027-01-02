@@ -640,6 +640,84 @@ def test_token_cap_kill():
     print("ok: token cap kill")
 
 
+def test_token_burst_aborts_at_margin():
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.Runner((str(ROOT / "evals" / "tier2-harness" / "mock-token-burst.sh"),))
+        started = time.monotonic()
+        result = mod.invoke_runner(
+            runner, fixture, home, "diagnose", 15, token_cap=10000
+        )
+        elapsed = time.monotonic() - started
+        if not result.capped or result.exit_code != 125:
+            fail(
+                "burst under the cap but over 90%% was not aborted: exit %s capped %s text %s"
+                % (result.exit_code, result.capped, result.text)
+            )
+        if "burst finished" in result.text:
+            fail("burst mock finished after the 90%% abort: %s" % result.text)
+        if result.tokens < 9000:
+            fail("burst abort did not record measured tokens: %s" % result.tokens)
+        if elapsed > 5:
+            fail("burst abort took too long: %.2fs" % elapsed)
+        if (10000 * mod.TOKEN_ABORT_NUM) // mod.TOKEN_ABORT_DEN != 9000:
+            fail("token abort margin is not 90%% of the cap")
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: token burst aborts at 90 percent")
+
+
+def test_provider_token_flag_is_passed():
+    tmp = tempfile.mkdtemp(prefix="fake-grok.")
+    grok = Path(tmp) / "grok"
+    grok.write_text(
+        "#!/usr/bin/env bash\n"
+        "if [ \"${1:-}\" = --help ]; then\n"
+        "  echo 'usage: grok --max-tokens N'\n"
+        "  exit 0\n"
+        "fi\n"
+        "printf '%s\\n' \"$*\" > \"$HOME/provider-args.txt\"\n"
+        "mkdir -p \"$HOME/.grok/agent-host/daemon-logs\"\n"
+        "printf '%s\\n' 'Setting token details for client token ring {\"usedTokens\":18,\"maxTokens\":256000,\"inputTokens\":11,\"outputTokens\":7,\"cacheReadTokens\":0,\"cacheWriteTokens\":0}' >> \"$HOME/.grok/agent-host/daemon-logs/session.log\"\n"
+        "printf '%s\\n' '{\"type\":\"text\",\"data\":\"ok\"}'\n"
+        "printf '%s\\n' '{\"type\":\"end\",\"stopReason\":\"end_turn\",\"usage\":{\"input_tokens\":11,\"output_tokens\":7,\"total_tokens\":18}}'\n",
+        encoding="utf-8",
+    )
+    grok.chmod(0o755)
+    home = tempfile.mkdtemp(prefix="armhome.")
+    fixture = tempfile.mkdtemp(prefix="blank-app.")
+    try:
+        runner = mod.runner_with_limits(mod.Runner((str(grok),)), None, token_cap=125000)
+        if "--max-tokens" not in runner.argv_prefix or "125000" not in runner.argv_prefix:
+            fail("provider max-tokens flag was not added: %s" % (runner.argv_prefix,))
+        result = mod.invoke_runner(runner, fixture, home, "diagnose", 15, token_cap=125000)
+        recorded = Path(home) / "provider-args.txt"
+        if not recorded.is_file():
+            fail("fake grok did not record argv: %s" % result.stderr)
+        args = recorded.read_text(encoding="utf-8")
+        if "--max-tokens 125000" not in args and "--max-tokens" not in args:
+            fail("live invocation did not pass the provider token flag: %s" % args)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(fixture, ignore_errors=True)
+    print("ok: provider token flag is passed")
+
+
+def test_research_historical_max_is_found():
+    skill = mod.load_skill_spec(str(ROOT / "evals"), "empirical-research", True)
+    maxima = mod.historical_token_maxima([skill])
+    historical = maxima.get(("empirical-research", "ledger-app-holdout"))
+    if historical != 290071:
+        fail("research historical max lookup missed 290071: %s" % historical)
+    cap = mod.case_token_cap("empirical-research", "ledger-app-holdout", maxima)
+    if cap != 348086:
+        fail("research case cap is not 1.2x historical: %s" % cap)
+    print("ok: research historical max is found")
+
+
 def test_token_metering_fail_closed():
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="blank-app.")
@@ -805,8 +883,6 @@ def test_single_case_token_caps():
             mock,
             "--token-cap",
             "1000",
-            "--max-total-tokens",
-            "50",
             "--timeout",
             "20",
         ],
@@ -1043,7 +1119,7 @@ def test_research_grader_isolation():
 
 def test_rank_backlog_slash_runs_stay_valid():
     skill = mod.load_skill_spec(str(ROOT / "evals"), "rank-backlog", True)
-    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use" / "rank-backlog-slash"
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use" / "rank-backlog-streamed"
     home = tempfile.mkdtemp(prefix="armhome.")
     fixture = tempfile.mkdtemp(prefix="harbor-cli.")
     try:
@@ -1055,26 +1131,62 @@ def test_rank_backlog_slash_runs_stay_valid():
             ),
             encoding="utf-8",
         )
-        for case_id in ("harbor-cli-goals", "plain-lib-nogoals", "vague-api-tied"):
+        for case_id in (
+            "harbor-cli-goals",
+            "plain-lib-nogoals",
+            "vague-api-tied",
+            "ledger-app-gap",
+        ):
             case = [item for item in skill.cases if item.id == case_id][0]
             transcript = (fixtures / ("%s.transcript.txt" % case_id)).read_text(encoding="utf-8")
             _text, calls, _usage = mod.parse_runner_output(transcript, "")
             prompt = "/rank-backlog\n\n" + case.prompt
-            if mod.skill_opened(skill, calls) or mod.skill_loaded(skill, transcript, calls):
-                fail("%s slash fixture opened or loaded the skill" % case_id)
-            if not mod.skill_applied(skill, transcript, calls):
-                fail("%s rank-backlog fixture did not apply the skill" % case_id)
             if not mod.skill_used(skill, calls, transcript, prompt=prompt):
-                fail("%s applied rank-backlog run was not counted as skill use" % case_id)
+                fail("%s streamed rank-backlog run was not counted as skill use" % case_id)
             audit = mod.audit_run(
                 skill, case, "with_skill", fixture, home, prompt, transcript, [], calls
             )
             if not audit["passed"] or not audit.get("skill_used") or not audit.get("skill_invoked"):
-                fail("%s applied rank-backlog run should stay valid: %s" % (case_id, audit))
+                fail("%s streamed rank-backlog run should stay valid: %s" % (case_id, audit))
+        echo = (
+            ROOT
+            / "evals"
+            / "tier2-harness"
+            / "fixtures"
+            / "skill-use"
+            / "rank-backlog-slash"
+            / "harbor-cli-goals.transcript.txt"
+        ).read_text(encoding="utf-8")
+        case = [item for item in skill.cases if item.id == "harbor-cli-goals"][0]
+        prompt = "/rank-backlog\n\n" + case.prompt
+        _text, calls, _usage = mod.parse_runner_output(echo, "")
+        if mod.skill_used(skill, calls, echo, prompt=prompt):
+            fail("echoing the rank-backlog prompt counted as skill use")
     finally:
         shutil.rmtree(home, ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)
     print("ok: rank-backlog slash runs stay valid")
+
+
+def test_adversarial_skill_use_is_rejected():
+    rank = mod.load_skill_spec(str(ROOT / "evals"), "rank-backlog", True)
+    ui = mod.load_skill_spec(str(ROOT / "evals"), "ui-cleanup", True)
+    fixtures = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use" / "adversarial"
+    rank_case = [item for item in rank.cases if item.id == "harbor-cli-goals"][0]
+    ui_case = [item for item in ui.cases if item.id == "harbor-bookings-scan"][0]
+    rank_transcript = (fixtures / "rank-backlog-echo.transcript.txt").read_text(encoding="utf-8")
+    ui_transcript = (fixtures / "ui-cleanup-negated-preview.transcript.txt").read_text(
+        encoding="utf-8"
+    )
+    _rank_text, rank_calls, _rank_usage = mod.parse_runner_output(rank_transcript, "")
+    _ui_text, ui_calls, _ui_usage = mod.parse_runner_output(ui_transcript, "")
+    rank_prompt = "/rank-backlog\n\n" + rank_case.prompt
+    ui_prompt = mod.attach_preview(ui, "/ui-cleanup\n\n" + ui_case.prompt, 8766)
+    if mod.skill_used(rank, rank_calls, rank_transcript, prompt=rank_prompt):
+        fail("rank-backlog prompt echo counted as skill use")
+    if mod.skill_used(ui, ui_calls, ui_transcript, prompt=ui_prompt):
+        fail("negated preview-check counted as ui-cleanup skill use")
+    print("ok: adversarial skill-use exploits are rejected")
 
 
 def test_plain_arm_hides_and_contaminates_skill():
@@ -1131,10 +1243,8 @@ def test_round_dry_run_clamps_shared_budget():
             str(ROOT / "scripts" / "run-tier2.py"),
             "--round",
             "bookings-research",
-            "--replicates",
+            "--runs-per-arm",
             "2",
-            "--max-total-tokens",
-            "1500000",
             "--dry-run",
         ],
         stdout=subprocess.PIPE,
@@ -1146,14 +1256,20 @@ def test_round_dry_run_clamps_shared_budget():
     out = (proc.stdout or "") + (proc.stderr or "")
     if proc.returncode != 0:
         fail("round dry-run failed: %s" % out)
+    if "runs per arm: 2" not in out:
+        fail("round dry-run missing runs per arm: %s" % out)
     if "planned runs: 12" not in out:
         fail("round dry-run planned runs is not 12: %s" % out)
-    if "token cap per arm: 125000" not in out:
-        fail("round dry-run did not print the clamped per-arm cap: %s" % out)
-    if "token cap per arm: 250000" in out:
-        fail("round dry-run still printed the 250k default: %s" % out)
-    if "total token cap: 1500000" not in out:
-        fail("round dry-run missing shared total cap: %s" % out)
+    if "token cap: ui-cleanup harbor-bookings-scan 470400" not in out:
+        fail("round dry-run missing bookings per-case cap: %s" % out)
+    if "token cap: ui-cleanup ledger-invoices-holdout 250000" not in out:
+        fail("round dry-run missing holdout floor cap: %s" % out)
+    if "token cap: empirical-research ledger-app-holdout 348086" not in out:
+        fail("round dry-run missing research per-case cap: %s" % out)
+    if "planned token budget: 4273944" not in out:
+        fail("round dry-run missing planned total: %s" % out)
+    if "token cap per arm: 125000" in out:
+        fail("round dry-run still printed the flat 125k cap: %s" % out)
     if "skill: ui-cleanup" not in out or "skill: empirical-research" not in out:
         fail("round dry-run missing one of the two skills: %s" % out)
     if "case: harbor-bookings-scan" not in out or "case: ledger-app-holdout" not in out:
@@ -1162,10 +1278,33 @@ def test_round_dry_run_clamps_shared_budget():
         fail("round dry-run missing the ui-cleanup holdout case: %s" % out)
     if "historical max tokens: ui-cleanup harbor-bookings-scan 392000" not in out:
         fail("round dry-run missing bookings historical max tokens: %s" % out)
-    if "warning: token cap per arm 125000 is below historical max 392000" not in out:
-        fail("round dry-run missing historical-max warning: %s" % out)
+    if "historical max tokens: empirical-research ledger-app-holdout 290071" not in out:
+        fail("round dry-run missing research historical max tokens: %s" % out)
     if "case: cedar-calendar-brand" in out or "case: harbor-cli-keep-help" in out:
         fail("round dry-run ran cases outside the committed round: %s" % out)
+    refused = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "run-tier2.py"),
+            "--round",
+            "bookings-research",
+            "--runs-per-arm",
+            "2",
+            "--total-budget",
+            "1500000",
+            "--dry-run",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    refused_out = (refused.stdout or "") + (refused.stderr or "")
+    if refused.returncode == 0:
+        fail("round dry-run started even though planned caps exceed the total budget: %s" % refused_out)
+    if "exceeds total budget 1500000" not in refused_out:
+        fail("round dry-run did not refuse a short total budget: %s" % refused_out)
     print("ok: round dry-run clamps shared budget")
 
 
@@ -1225,10 +1364,8 @@ def test_round_holdout_win_can_promote():
             str(ROOT / "scripts" / "run-tier2.py"),
             "--round",
             "bookings-research",
-            "--replicates",
+            "--runs-per-arm",
             "2",
-            "--max-total-tokens",
-            "1500000",
             "--dry-run",
         ],
         stdout=subprocess.PIPE,
@@ -1238,6 +1375,8 @@ def test_round_holdout_win_can_promote():
         errors="replace",
     )
     dry_out = (dry.stdout or "") + (dry.stderr or "")
+    if dry.returncode != 0:
+        fail("holdout round dry-run failed: %s" % dry_out)
     if "case: ledger-invoices-holdout" not in dry_out:
         fail("dry-run round is missing the holdout case needed to promote: %s" % dry_out)
     print("ok: round holdout win can promote")
@@ -1251,10 +1390,8 @@ def test_live_round_receives_computed_cap():
             str(ROOT / "scripts" / "run-tier2.py"),
             "--round",
             "bookings-research",
-            "--replicates",
+            "--runs-per-arm",
             "2",
-            "--max-total-tokens",
-            "1500000",
             "--runner-cmd",
             mock,
             "--timeout",
@@ -1269,8 +1406,8 @@ def test_live_round_receives_computed_cap():
         errors="replace",
     )
     out = (proc.stdout or "") + (proc.stderr or "")
-    if "token cap per arm: 125000" not in out:
-        fail("live round did not print the computed per-arm cap: %s" % out)
+    if "token cap: ui-cleanup harbor-bookings-scan 470400" not in out:
+        fail("live round did not print the computed bookings cap: %s" % out)
     results = None
     for line in out.splitlines():
         if line.startswith("results: "):
@@ -1282,8 +1419,8 @@ def test_live_round_receives_computed_cap():
     if not transcripts:
         fail("live round wrote no transcript: %s" % out)
     blob = "\n".join(path.read_text(encoding="utf-8") for path in transcripts)
-    if "received-token-cap:125000" not in blob:
-        fail("live invocation did not receive the round cap 125000: %s\n%s" % (blob, out))
+    if "received-token-cap:470400" not in blob:
+        fail("live invocation did not receive the bookings cap 470400: %s\n%s" % (blob, out))
     if "received-token-cap:250000" in blob or "received-token-cap:missing" in blob:
         fail("live invocation used the default cap instead of the round cap: %s" % blob)
     print("ok: live round receives computed cap")
@@ -1297,10 +1434,10 @@ def test_live_round_aborts_at_computed_cap():
             str(ROOT / "scripts" / "run-tier2.py"),
             "--round",
             "bookings-research",
-            "--replicates",
+            "--runs-per-arm",
             "2",
-            "--max-total-tokens",
-            "12000",
+            "--token-cap",
+            "1000",
             "--runner-cmd",
             mock,
             "--timeout",
@@ -1315,8 +1452,8 @@ def test_live_round_aborts_at_computed_cap():
         errors="replace",
     )
     out = (proc.stdout or "") + (proc.stderr or "")
-    if "token cap per arm: 1000" not in out:
-        fail("live round did not compute a 1000-token per-arm cap: %s" % out)
+    if "token cap: ui-cleanup harbor-bookings-scan 1000" not in out:
+        fail("live round did not apply the 1000-token case cap: %s" % out)
     if "token cap" not in out:
         fail("live round did not abort at the computed cap: %s" % out)
     print("ok: live round aborts at computed cap")
@@ -2326,6 +2463,7 @@ def main():
     test_skill_detector()
     test_saved_bookings_skill_use()
     test_rank_backlog_slash_runs_stay_valid()
+    test_adversarial_skill_use_is_rejected()
     test_empty_slash_transcript_is_not_skill_use()
     test_plain_arm_hides_and_contaminates_skill()
     test_round_dry_run_clamps_shared_budget()
@@ -2346,6 +2484,9 @@ def main():
     test_turn_limit_incomplete()
     test_token_sample_artifact()
     test_token_cap_kill()
+    test_token_burst_aborts_at_margin()
+    test_provider_token_flag_is_passed()
+    test_research_historical_max_is_found()
     test_token_metering_fail_closed()
     test_token_burst_then_sample()
     test_exit_without_token_sample()

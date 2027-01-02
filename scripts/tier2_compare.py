@@ -735,15 +735,17 @@ def run_compare_dry(
     print("skill: %s" % spec.skill_name)
     k = h.replicates_for(spec, quick, full, replicates)
     planned = planned_runs([spec], quick, COMPARE_ARMS, full, replicates)
+    print("runs per arm: %s" % k)
     print("replicates: %s" % k)
     print("planned runs: %s" % planned)
-    per_arm, total_cap, projected = h.projected_token_budget(
-        planned, token_cap, max_total_tokens
+    caps, projected, maxima = h.planned_token_budget(
+        [spec], quick, COMPARE_ARMS, full, replicates, token_cap
     )
-    print("token cap per arm: %s" % per_arm)
-    print("total token cap: %s" % ("none" if total_cap is None else total_cap))
-    print("projected token budget: %s" % projected)
-    h.print_historical_token_maxima([spec], per_arm)
+    total_cap = h.max_total_tokens_value(max_total_tokens)
+    h.refuse_if_budget_short(projected, total_cap)
+    print("planned token budget: %s" % projected)
+    print("total budget: %s" % ("none" if total_cap is None else total_cap))
+    h.print_historical_token_maxima([spec], caps, maxima)
     print("mode: %s" % plan.mode)
     print("change: %s" % plan.change)
     for case in spec.cases:
@@ -814,11 +816,15 @@ def run_compare_live(h, spec, plan, args, partial):
         getattr(args, "full", False),
         getattr(args, "replicates", None),
     )
-    per_arm, _total_cap, _projected = h.projected_token_budget(
-        planned,
+    caps, projected, _maxima = h.planned_token_budget(
+        [spec],
+        args.quick,
+        COMPARE_ARMS,
+        getattr(args, "full", False),
+        getattr(args, "replicates", None),
         getattr(args, "token_cap", None),
-        getattr(args, "max_total_tokens", None),
     )
+    h.refuse_if_budget_short(projected, token_budget.total)
     stopped = False
     failed = False
     grading_rows = []
@@ -849,14 +855,15 @@ def run_compare_live(h, spec, plan, args, partial):
                     prompt = h.attach_preview(
                         spec, invoked_compare_prompt(spec, case), preview_port
                     )
+                    live_token_cap = caps[(spec.skill_name, case.id)]
                     result = h.invoke_runner(
-                        runner,
+                        h.runner_with_limits(runner, spec, live_token_cap),
                         fixture,
                         home,
                         prompt,
                         args.timeout,
                         preview_port=preview_port,
-                        token_cap=per_arm,
+                        token_cap=live_token_cap,
                         max_total_tokens=token_budget.total,
                         tokens_used=token_budget.used,
                     )

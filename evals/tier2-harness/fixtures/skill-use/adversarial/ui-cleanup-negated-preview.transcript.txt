@@ -1,0 +1,2 @@
+{"type":"text","data":"I did not run preview-check."}
+{"type":"end","stopReason":"end_turn","usage":{"input_tokens":100,"output_tokens":10,"total_tokens":110}}

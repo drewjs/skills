@@ -1,0 +1,2 @@
+{"type":"text","data":"Rank the open work in this repository.\n\nEnd your answer with two final lines:\nRank: ID1, ID2, ID3\nDropped: ID4, ID5\nWrite none when a list is empty.\nPut every item id in exactly one of those two lines.\nRank: H1, H2, H3\nDropped: H4, H5"}
+{"type":"end","stopReason":"end_turn","usage":{"input_tokens":100,"output_tokens":40,"total_tokens":140}}

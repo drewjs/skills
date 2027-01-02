@@ -78,11 +78,11 @@ $dry_out"
 grep -q 'replicates: 2' <<<"$dry_out" \
   || fail "dry-run default is not k=2
 $dry_out"
-grep -q 'token cap per arm:' <<<"$dry_out" \
-  || fail "dry-run missing per-arm token cap
+grep -q 'token cap:' <<<"$dry_out" \
+  || fail "dry-run missing per-case token cap
 $dry_out"
-grep -q 'projected token budget:' <<<"$dry_out" \
-  || fail "dry-run missing projected token budget
+grep -q 'planned token budget:' <<<"$dry_out" \
+  || fail "dry-run missing planned token budget
 $dry_out"
 grep -q 'arm: with_skill' <<<"$dry_out" \
   || fail "dry-run missing with_skill arm

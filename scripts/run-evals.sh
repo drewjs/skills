@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--round <name>] [--dry-run] [--quick] [--full] [--replicates <n>] [--timeout <s>] [--max-runs <n>] [--token-cap <n>] [--max-total-tokens <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>] [--arm with_skill|without_skill]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--round <name>] [--dry-run] [--quick] [--full] [--replicates <n>] [--runs-per-arm <n>] [--timeout <s>] [--max-runs <n>] [--token-cap <n>] [--max-total-tokens <n>] [--total-budget <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>] [--arm with_skill|without_skill]" >&2
   exit 1
 }
 
@@ -24,10 +24,12 @@ dry_run=0
 quick=0
 full=0
 replicates=""
+runs_per_arm=""
 timeout=""
 max_runs=""
 token_cap=""
 max_total_tokens=""
+total_budget=""
 judge_cmd=""
 runner_cmd=""
 baseline_ref=""
@@ -75,6 +77,11 @@ while [ $# -gt 0 ]; do
       replicates="$2"
       shift 2
       ;;
+    --runs-per-arm)
+      [ $# -ge 2 ] || usage
+      runs_per_arm="$2"
+      shift 2
+      ;;
     --timeout)
       [ $# -ge 2 ] || usage
       timeout="$2"
@@ -93,6 +100,11 @@ while [ $# -gt 0 ]; do
     --max-total-tokens)
       [ $# -ge 2 ] || usage
       max_total_tokens="$2"
+      shift 2
+      ;;
+    --total-budget)
+      [ $# -ge 2 ] || usage
+      total_budget="$2"
       shift 2
       ;;
     --judge-cmd)
@@ -235,6 +247,9 @@ run_tier2() {
   if [ -n "$replicates" ]; then
     args+=(--replicates "$replicates")
   fi
+  if [ -n "$runs_per_arm" ]; then
+    args+=(--runs-per-arm "$runs_per_arm")
+  fi
   if [ -n "$timeout" ]; then
     args+=(--timeout "$timeout")
   fi
@@ -246,6 +261,9 @@ run_tier2() {
   fi
   if [ -n "$max_total_tokens" ]; then
     args+=(--max-total-tokens "$max_total_tokens")
+  fi
+  if [ -n "$total_budget" ]; then
+    args+=(--total-budget "$total_budget")
   fi
   if [ -n "$judge_cmd" ]; then
     args+=(--judge-cmd "$judge_cmd")
@@ -283,10 +301,12 @@ if [ "$tier" = "1" ]; then
   [ "$quick" -eq 0 ] || fail "tier 1 does not take --quick"
   [ "$full" -eq 0 ] || fail "tier 1 does not take --full"
   [ -z "$replicates" ] || fail "tier 1 does not take --replicates"
+  [ -z "$runs_per_arm" ] || fail "tier 1 does not take --runs-per-arm"
   [ -z "$timeout" ] || fail "tier 1 does not take --timeout"
   [ -z "$max_runs" ] || fail "tier 1 does not take --max-runs"
   [ -z "$token_cap" ] || fail "tier 1 does not take --token-cap"
   [ -z "$max_total_tokens" ] || fail "tier 1 does not take --max-total-tokens"
+  [ -z "$total_budget" ] || fail "tier 1 does not take --total-budget"
   [ -z "$judge_cmd" ] || fail "tier 1 does not take --judge-cmd"
   [ -z "$runner_cmd" ] || fail "tier 1 does not take --runner-cmd"
   [ -z "$baseline_ref" ] || fail "tier 1 does not take --baseline-ref"

@@ -251,8 +251,8 @@ def test_dry_run_and_checkout():
         fail("compare dry-run failed\n%s" % out)
     if "planned runs: 32" not in stdout:
         fail("compare dry-run missing planned runs\n%s" % stdout)
-    if "projected token budget:" not in stdout:
-        fail("compare dry-run missing projected token budget\n%s" % stdout)
+    if "planned token budget:" not in stdout:
+        fail("compare dry-run missing planned token budget\n%s" % stdout)
     if "arm: arm_a" not in stdout or "arm: arm_b" not in stdout:
         fail("compare dry-run missing blinded arms\n%s" % stdout)
     if sha256_file(SKILL) != before:
