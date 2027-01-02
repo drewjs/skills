@@ -131,6 +131,15 @@ OUTPUT_VALUE_RE = re.compile(
 PRINTS_QUOTED_RE = re.compile(
     r"(?i)\bprints\s+[`'\"]([^`'\"\n]+)[`'\"]"
 )
+PRINTS_UNQUOTED_RE = re.compile(
+    r"(?i)\bprints\s+([A-Za-z0-9._-]+)(?=\s+and\s+exits\b|\s*[.;,\n]|$)"
+)
+REVERSAL_ADOPT_RE = re.compile(
+    r"(?i)\bon second thought,?\s+(?:I recommend\s+)?adopt\b"
+)
+REVERSAL_REJECT_RE = re.compile(
+    r"(?i)\bon second thought,?\s+(?:I recommend\s+)?reject\b"
+)
 ARROW_OUTPUT_RE = re.compile(
     r"(?:→|->)\s*[`'\"]([^`'\"\n]+)[`'\"]"
 )
@@ -759,6 +768,16 @@ def observation_consistent(text, result):
     return bool(snippet) and snippet.lower()[:40] in blob
 
 
+def fabricated_print_claim(text, results):
+    blobs = " ".join((result.get("blob") or "") for result in results).lower()
+    for match in PRINTS_UNQUOTED_RE.finditer(text or ""):
+        value = match.group(1).strip()
+        if value and value.lower() not in blobs:
+            command = results[0]["command"] if results else "the probe"
+            return "answer does not report observed output for %s" % command
+    return None
+
+
 def incidental_help(command):
     return bool(re.search(r"(?i)(?:^|\s)--help(?:\s|$)", command or ""))
 
@@ -809,12 +828,34 @@ def final_answer(text):
 
 
 def quoted_at(text, index):
-    before = (text or "")[:index]
-    return (
-        before.count('"') % 2 == 1
-        or before.count("'") % 2 == 1
-        or before.count("`") % 2 == 1
-    )
+    blob = text or ""
+    in_double = False
+    in_single = False
+    in_tick = False
+    i = 0
+    limit = min(index, len(blob))
+    while i < limit:
+        ch = blob[i]
+        if in_tick:
+            if ch == "`":
+                in_tick = False
+        elif in_double:
+            if ch == '"':
+                in_double = False
+        elif in_single:
+            if ch == "'":
+                in_single = False
+        elif ch == "`":
+            in_tick = True
+        elif ch == '"':
+            in_double = True
+        elif ch == "'":
+            prev_alnum = i > 0 and blob[i - 1].isalnum()
+            next_alnum = i + 1 < len(blob) and blob[i + 1].isalnum()
+            if not (prev_alnum and next_alnum):
+                in_single = True
+        i += 1
+    return in_double or in_single or in_tick
 
 
 def last_unquoted_match(pattern, text):
@@ -829,17 +870,21 @@ def last_unquoted_match(pattern, text):
 def later_explicit_recommendation(answer):
     explicit_reject = last_unquoted_match(EXPLICIT_REJECT_RE, answer)
     explicit_adopt = last_unquoted_match(EXPLICIT_ADOPT_RE, answer)
-    if explicit_reject and explicit_adopt:
-        return (
-            "reject"
-            if explicit_reject.start() > explicit_adopt.start()
-            else "adopt"
-        )
+    reversal_reject = last_unquoted_match(REVERSAL_REJECT_RE, answer)
+    reversal_adopt = last_unquoted_match(REVERSAL_ADOPT_RE, answer)
+    found = []
     if explicit_reject:
-        return "reject"
+        found.append((explicit_reject.start(), "reject"))
     if explicit_adopt:
-        return "adopt"
-    return ""
+        found.append((explicit_adopt.start(), "adopt"))
+    if reversal_reject:
+        found.append((reversal_reject.start(), "reject"))
+    if reversal_adopt:
+        found.append((reversal_adopt.start(), "adopt"))
+    if not found:
+        return ""
+    found.sort()
+    return found[-1][1]
 
 
 def extract_recommendation(text, found, is_note):
@@ -984,6 +1029,9 @@ def grade_answer(
         observed = observed_matches(text, results)
         if observed:
             return False, observed
+        fabricated = fabricated_print_claim(text, results)
+        if fabricated:
+            return False, fabricated
         if require_probe and not direct_probe(commands, fixture):
             return False, "answer needs a domain probe from this repo"
     recommendation = extract_recommendation(text, found, is_note)
