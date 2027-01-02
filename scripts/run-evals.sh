@@ -10,7 +10,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--dry-run] [--quick] [--full] [--replicates <n>] [--timeout <s>] [--max-runs <n>] [--token-cap <n>] [--max-total-tokens <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>] [--arm with_skill|without_skill]" >&2
+  echo "usage: scripts/run-evals.sh [--tier 1|2] [--skill <name>] [--all] [--round <name>] [--dry-run] [--quick] [--full] [--replicates <n>] [--timeout <s>] [--max-runs <n>] [--token-cap <n>] [--max-total-tokens <n>] [--judge-cmd <cmd>] [--runner-cmd <cmd>] [--baseline-ref <ref>] [--ablate <text>] [--change <kind>] [--case <id>] [--regrade <dir>] [--arm with_skill|without_skill]" >&2
   exit 1
 }
 
@@ -19,6 +19,7 @@ usage() {
 tier=1
 skill=""
 all=0
+round=""
 dry_run=0
 quick=0
 full=0
@@ -51,6 +52,11 @@ while [ $# -gt 0 ]; do
     --all)
       all=1
       shift
+      ;;
+    --round)
+      [ $# -ge 2 ] || usage
+      round="$2"
+      shift 2
       ;;
     --dry-run)
       dry_run=1
@@ -203,7 +209,10 @@ run_tier2() {
   if [ -n "$skill" ] && [ "$all" -eq 1 ]; then
     usage
   fi
-  if [ -z "$skill" ] && [ "$all" -eq 0 ] && [ -z "$regrade" ]; then
+  if [ -n "$round" ] && { [ -n "$skill" ] || [ "$all" -eq 1 ]; }; then
+    usage
+  fi
+  if [ -z "$skill" ] && [ "$all" -eq 0 ] && [ -z "$regrade" ] && [ -z "$round" ]; then
     usage
   fi
   local args=()
@@ -211,6 +220,8 @@ run_tier2() {
     args+=(--all)
   elif [ -n "$skill" ]; then
     args+=(--skill "$skill")
+  elif [ -n "$round" ]; then
+    args+=(--round "$round")
   fi
   if [ "$dry_run" -eq 1 ]; then
     args+=(--dry-run)
@@ -267,6 +278,7 @@ run_tier2() {
 if [ "$tier" = "1" ]; then
   [ -z "$skill" ] || fail "tier 1 does not take --skill"
   [ "$all" -eq 0 ] || fail "tier 1 does not take --all"
+  [ -z "$round" ] || fail "tier 1 does not take --round"
   [ "$dry_run" -eq 0 ] || fail "tier 1 does not take --dry-run"
   [ "$quick" -eq 0 ] || fail "tier 1 does not take --quick"
   [ "$full" -eq 0 ] || fail "tier 1 does not take --full"

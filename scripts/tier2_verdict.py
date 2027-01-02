@@ -125,7 +125,62 @@ def invalid_skill_runs(rows):
             and isinstance(row.get("audit"), dict)
             and row["audit"].get("skill_used") is False
         )
+        or (
+            isinstance(row.get("audit"), dict)
+            and row["audit"].get("contaminated")
+        )
     ]
+
+
+def failed_audits(rows):
+    failed = []
+    for row in rows or ():
+        audit = row.get("audit")
+        if isinstance(audit, dict) and "passed" in audit and not audit.get("passed"):
+            failed.append(row)
+    return failed
+
+
+def pass_count(rows):
+    return sum(1 for row in scored_rows(rows) if row.get("passed"))
+
+
+def per_case_losses(with_rows, without_rows):
+    losses = []
+    without_index = {}
+    for row in scored_rows(without_rows):
+        without_index.setdefault(row.get("id"), []).append(row)
+    with_index = {}
+    for row in scored_rows(with_rows):
+        with_index.setdefault(row.get("id"), []).append(row)
+    for case_id, controls in without_index.items():
+        treated = with_index.get(case_id) or []
+        if not treated:
+            continue
+        with_passes = sum(1 for row in treated if row.get("passed"))
+        without_passes = sum(1 for row in controls if row.get("passed"))
+        if with_passes < without_passes:
+            losses.append(case_id)
+    return losses
+
+
+def with_positive_won(rows):
+    positives = [
+        row
+        for row in scored_rows(rows)
+        if row.get("kind") == "positive"
+    ]
+    return bool(positives) and all(row.get("passed") for row in positives)
+
+
+def negative_control_ok(with_rows, without_rows):
+    def rate(rows):
+        selected = [row for row in scored_rows(rows) if row.get("kind") == "negative_control"]
+        if not selected:
+            return 1.0
+        return sum(1 for row in selected if row.get("passed")) / float(len(selected))
+
+    return rate(with_rows) >= rate(without_rows)
 
 
 def apply_promote_rule(
@@ -160,12 +215,17 @@ def apply_promote_rule(
     token_ratio = None
     if with_tokens is not None and without_tokens:
         token_ratio = with_tokens / float(without_tokens)
-    invalid = invalid_skill_runs(list(with_rows or ()) + list(without_rows or ()))
+    counted = list(with_rows or ()) + list(without_rows or ())
+    invalid = invalid_skill_runs(counted)
+    audits_failed = failed_audits(counted)
     incomplete = [
         row
-        for row in list(with_rows or ()) + list(without_rows or ())
+        for row in counted
         if row not in scored_rows([row]) and not row.get("invalid")
     ]
+    with_passes = pass_count(with_rows)
+    without_passes = pass_count(without_rows)
+    case_losses = per_case_losses(with_rows, without_rows)
     verdict = "INCONCLUSIVE"
     if replicates < int(rule["min_replicates"]):
         reasons.append(
@@ -174,7 +234,9 @@ def apply_promote_rule(
     elif stopped or partial:
         reasons.append("run is partial or stopped")
     elif invalid:
-        reasons.append("skill arm did not open or load the skill")
+        reasons.append("a counted run is invalid")
+    elif audits_failed:
+        reasons.append("one or more counted audits failed")
     elif incomplete:
         reasons.append("one or more runs did not complete")
     elif with_tokens is None or without_tokens is None:
@@ -182,15 +244,23 @@ def apply_promote_rule(
     else:
         median_better = with_median > without_median
         holdout_ok = (not rule["require_holdout_not_worse"]) or (
-            holdout_with >= holdout_without
+            holdout_with > holdout_without
         )
         checks_ok = len(regressions) <= int(rule["max_check_regressions"])
         tokens_ok = token_ratio is None or token_ratio <= float(rule["max_token_ratio"])
+        totals_ok = with_passes >= without_passes
+        cases_ok = not case_losses
+        positives_ok = with_positive_won(with_rows)
+        controls_ok = negative_control_ok(with_rows, without_rows)
         if (
             (not rule["require_median_better"] or median_better)
             and holdout_ok
             and checks_ok
             and tokens_ok
+            and totals_ok
+            and cases_ok
+            and positives_ok
+            and controls_ok
         ):
             verdict = "PROMOTE"
         elif (
@@ -198,6 +268,10 @@ def apply_promote_rule(
             or not holdout_ok
             or not checks_ok
             or not tokens_ok
+            or not totals_ok
+            or not cases_ok
+            or not positives_ok
+            or not controls_ok
         ):
             verdict = "PRUNE"
             if with_median < without_median:
@@ -208,6 +282,14 @@ def apply_promote_rule(
                 reasons.append("deterministic-check regressions: %s" % len(regressions))
             if not tokens_ok:
                 reasons.append("token cost is materially worse")
+            if not totals_ok:
+                reasons.append("skill has fewer total passes than the plain arm")
+            if not cases_ok:
+                reasons.append("per-case loss: %s" % ", ".join(case_losses))
+            if not positives_ok:
+                reasons.append("a with-skill positive case did not pass")
+            if not controls_ok:
+                reasons.append("negative control is worse than the plain arm")
         else:
             reasons.append("median is not better than the plain arm")
     return {

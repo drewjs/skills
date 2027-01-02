@@ -2062,10 +2062,19 @@ def make_temp(prefix):
     return path
 
 
-def hide_bundled_skills(home, skill_name):
+def skill_aliases(skill_name):
+    return (skill_name, "skill-%s" % skill_name)
+
+
+def hide_bundled_skills(home, skill_name, arm="with_skill"):
     grok_dir = Path(home) / ".grok"
     grok_dir.mkdir(parents=True, exist_ok=True)
     disabled = [name for name in BUNDLED_SKILL_NAMES if name != skill_name]
+    for alias in skill_aliases(skill_name):
+        if alias == skill_name and arm == "with_skill":
+            continue
+        if alias not in disabled:
+            disabled.append(alias)
     quoted = ", ".join('"%s"' % name for name in disabled)
     (grok_dir / "config.toml").write_text(
         "[features]\n"
@@ -2076,6 +2085,14 @@ def hide_bundled_skills(home, skill_name):
         "disabled = [%s]\n" % quoted,
         encoding="utf-8",
     )
+    bundled_root = grok_dir / "bundled" / "skills"
+    hide_names = ["skill-%s" % skill_name]
+    if arm != "with_skill":
+        hide_names.append(skill_name)
+    for name in hide_names:
+        target = bundled_root / name
+        if target.exists():
+            shutil.rmtree(target)
 
 
 def install_preview_check(home):
@@ -2095,7 +2112,7 @@ def prepare_arm(spec, case, arm, skill_src=None, install=None):
     fixture = os.path.join(root, case.workdir_slug)
     home = make_temp("armhome.")
     FIXTURES[spec.skill_name][case.workdir_slug](fixture)
-    hide_bundled_skills(home, spec.skill_name)
+    hide_bundled_skills(home, spec.skill_name, arm)
     install_preview_check(home)
     should_install = arm == "with_skill" if install is None else install
     if should_install:
@@ -2872,20 +2889,43 @@ def skill_open_blob(call):
     return "\n".join(parts)
 
 
-def skill_opened(spec, tool_calls):
-    needles = [
-        ".agents/skills/%s" % spec.skill_name,
-        "%s/SKILL.md" % spec.skill_name,
-        str(ROOT / spec.skill_path / "SKILL.md"),
-    ]
+def skill_path_re(skill_name):
+    return re.compile(
+        r"(?:^|[/\\])(?:\.agents[/\\]skills[/\\])?%s(?:[/\\]SKILL\.md)(?=$|[^A-Za-z0-9_-])"
+        % re.escape(skill_name)
+    )
+
+
+def skill_blob_opens(spec, blob, aliases=None):
+    names = aliases or (spec.skill_name,)
+    for name in names:
+        if skill_path_re(name).search(blob or ""):
+            return True
     script = SKILL_SCRIPTS.get(spec.skill_name)
-    if script:
-        needles.append(script)
+    if script and script in (blob or "") and spec.skill_name in names:
+        return True
+    repo_skill = str(ROOT / spec.skill_path / "SKILL.md")
+    if repo_skill in (blob or "") and spec.skill_name in names:
+        return True
+    return False
+
+
+def skill_opened(spec, tool_calls):
     for call in tool_calls:
-        blob = skill_open_blob(call)
-        if any(needle in blob for needle in needles):
+        if skill_blob_opens(spec, skill_open_blob(call)):
             return True
     return False
+
+
+def skill_exposed(spec, transcript, tool_calls, token_samples=None):
+    parts = [transcript or ""]
+    for call in tool_calls or ():
+        parts.append(skill_open_blob(call))
+        parts.append(tool_call_blob(call))
+    if token_samples:
+        parts.append(json.dumps(list(token_samples), sort_keys=True))
+    blob = "\n".join(parts)
+    return skill_blob_opens(spec, blob, skill_aliases(spec.skill_name))
 
 
 def skill_body_needles(spec):
@@ -2924,9 +2964,12 @@ def skill_loaded(spec, transcript, tool_calls, token_samples=None):
     return any(needle in blob for needle in skill_body_needles(spec))
 
 
-def skill_used(spec, tool_calls, transcript, token_samples=None):
-    return skill_opened(spec, tool_calls) or skill_loaded(
-        spec, transcript, tool_calls, token_samples
+def skill_used(spec, tool_calls, transcript, token_samples=None, prompt=None):
+    invoked = slash_command_invoked(spec, prompt) if prompt is not None else False
+    return (
+        skill_opened(spec, tool_calls)
+        or skill_loaded(spec, transcript, tool_calls, token_samples)
+        or invoked
     )
 
 
@@ -3110,9 +3153,12 @@ def audit_run(
         if sibling and sibling in fixture:
             reasons.append("workdir path contains sibling %s" % sibling)
     opened = skill_opened(spec, tool_calls)
-    invoked = skill_invoked(spec, prompt, home, fixture)
+    invoked = slash_command_invoked(spec, prompt)
     loaded = skill_loaded(spec, transcript, tool_calls, token_samples)
-    used = opened or loaded
+    used = opened or loaded or invoked
+    contaminated = (not (arm == "with_skill" if require_skill is None else require_skill)) and skill_exposed(
+        spec, transcript, tool_calls, token_samples
+    )
     skill_required = arm == "with_skill" if require_skill is None else require_skill
     if skill_required and case.kind == "positive" and not used:
         reasons.append("treatment did not open the skill")
@@ -3125,11 +3171,14 @@ def audit_run(
         fixture_skill = Path(fixture) / ".agents" / "skills" / spec.skill_name / "SKILL.md"
         if fixture_skill.is_file():
             reasons.append("control arm still has the skill installed")
+        if contaminated:
+            reasons.append("plain arm read the skill under test")
     return {
         "skill_opened": opened if skill_required else False,
         "skill_invoked": invoked if skill_required else False,
         "skill_loaded": loaded if skill_required else False,
         "skill_used": used if skill_required else False,
+        "contaminated": contaminated,
         "sibling_read": any("sibling" in reason for reason in reasons),
         "forbidden_leak": any("forbidden" in reason for reason in reasons),
         "passed": not reasons,
@@ -3343,8 +3392,10 @@ def planned_run_count(specs, quick, arms=ARMS, full=False, replicates=None):
 
 def projected_token_budget(planned, token_cap=None, max_total_tokens=None):
     per_arm = token_cap_value(token_cap)
-    projected = planned * per_arm
     total_cap = max_total_tokens_value(max_total_tokens)
+    if total_cap is not None and planned:
+        per_arm = min(per_arm, max(1, total_cap // planned))
+    projected = planned * per_arm
     if total_cap is not None:
         projected = min(projected, total_cap)
     return per_arm, total_cap, projected
@@ -3621,6 +3672,7 @@ def run_live(
                             and case.kind == "positive"
                             and not audit.get("skill_used")
                         )
+                        contaminated = bool(audit.get("contaminated"))
                         expectations = grade_assertions(
                             case,
                             result.text,
@@ -3641,6 +3693,7 @@ def run_live(
                             completed
                             and audit["passed"]
                             and not skill_unused
+                            and not contaminated
                             and all(item["passed"] for item in expectations)
                         )
                         if (
@@ -3651,6 +3704,7 @@ def run_live(
                             or result.turn_limited
                             or not audit["passed"]
                             or skill_unused
+                            or contaminated
                         ):
                             failed = True
                         transcript_name = "%s-r%s-%s.txt" % (case.id, replicate, arm)
@@ -3689,7 +3743,7 @@ def run_live(
                             "tokens": result.tokens,
                             "passed": passed,
                             "completed": completed,
-                            "invalid": skill_unused,
+                            "invalid": skill_unused or contaminated,
                             "expectations": expectations,
                             "audit": audit,
                             "transcript": "transcripts/%s" % transcript_name,
@@ -3829,6 +3883,7 @@ def parse_args(argv):
     group.add_argument("--skill")
     group.add_argument("--all", action="store_true")
     group.add_argument("--validate", action="store_true")
+    group.add_argument("--round")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--full", action="store_true")
@@ -3862,13 +3917,13 @@ def parse_args(argv):
     if args.max_total_tokens is not None and args.max_total_tokens < 1:
         fail("error: --max-total-tokens must be at least 1")
     if args.validate:
-        if args.dry_run or args.skill or args.all:
-            fail("error: --validate does not take --skill, --all, or --dry-run")
+        if args.dry_run or args.skill or args.all or args.round:
+            fail("error: --validate does not take --skill, --all, --round, or --dry-run")
         return args
     if args.regrade:
         return args
-    if not args.skill and not args.all:
-        fail("error: tier 2 requires --skill <name> or --all")
+    if not args.skill and not args.all and not args.round:
+        fail("error: tier 2 requires --skill <name>, --all, or --round <name>")
     return args
 
 
@@ -3893,17 +3948,37 @@ def main(argv):
             return 0
         if args.regrade:
             return compare.run_regrade(sys.modules[__name__], args)
-        specs = (
-            load_all_specs(args.evals_dir, allow_quick)
-            if args.all
-            else [load_skill_spec(args.evals_dir, args.skill, allow_quick)]
-        )
-        partial = False
+        round_plan = None
+        if args.round:
+            if args.skill or args.all:
+                raise SpecError("--round cannot be combined with --skill or --all")
+            round_plan = compare.load_round(args.evals_dir, args.round)
+            specs = []
+            partial = False
+            for item in round_plan.get("skills") or ():
+                spec = load_skill_spec(args.evals_dir, item["skill"], allow_quick)
+                case_ids = list(item.get("cases") or ())
+                if args.case:
+                    case_ids = list(args.case)
+                spec, item_partial = compare.select_cases(
+                    spec, case_ids, round_cases=item.get("cases") or ()
+                )
+                specs.append(spec)
+                partial = partial or item_partial
+            if args.replicates is None and not args.quick and not args.full:
+                args.replicates = int(round_plan.get("replicates") or DEFAULT_REPLICATES)
+        else:
+            specs = (
+                load_all_specs(args.evals_dir, allow_quick)
+                if args.all
+                else [load_skill_spec(args.evals_dir, args.skill, allow_quick)]
+            )
+            partial = False
+            if args.case:
+                if len(specs) != 1:
+                    raise SpecError("--case requires --skill")
+                specs[0], partial = compare.select_cases(specs[0], args.case)
         arms = ARMS
-        if args.case:
-            if len(specs) != 1:
-                raise SpecError("--case requires --skill")
-            specs[0], partial = compare.select_cases(specs[0], args.case)
         if args.arm:
             arms = (args.arm,)
             partial = True

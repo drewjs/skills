@@ -1,0 +1,7 @@
+exit: 0
+timeout: false
+
+stdout:
+{"type":"text","data":"Rank: V2, V1\nDropped: V3"}
+{"type":"end","stopReason":"end_turn","usage":{"input_tokens":11500,"output_tokens":75,"total_tokens":11575}}
+stderr:

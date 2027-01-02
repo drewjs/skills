@@ -1,0 +1,15 @@
+{
+  "name": "bookings-research",
+  "replicates": 2,
+  "arms": ["with_skill", "without_skill"],
+  "skills": [
+    {
+      "skill": "ui-cleanup",
+      "cases": ["harbor-bookings-scan"]
+    },
+    {
+      "skill": "empirical-research",
+      "cases": ["ledger-app-holdout"]
+    }
+  ]
+}

@@ -189,6 +189,12 @@ def check_promote_rule(rule):
         rule.get("require_holdout_not_worse"), bool
     ):
         errors.append("promote_rule.require_holdout_not_worse must be a boolean")
+    if "cases" in rule:
+        cases = rule.get("cases")
+        if not isinstance(cases, list) or not cases or not all(
+            is_nonempty_str(item) for item in cases
+        ):
+            errors.append("promote_rule.cases must be a non-empty list of case ids")
     return errors
 
 

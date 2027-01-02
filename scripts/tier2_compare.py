@@ -241,7 +241,27 @@ def ablate_skill(skill_dir, needle):
     path.write_text(blob[:offset] + blob[offset + len(needle) :], encoding="utf-8")
 
 
-def select_cases(spec, case_ids):
+def committed_case_ids(spec, round_cases=None):
+    ids = []
+    rule = spec.promote_rule if isinstance(spec.promote_rule, dict) else {}
+    for case_id in rule.get("cases") or ():
+        if case_id not in ids:
+            ids.append(case_id)
+    for case_id in round_cases or ():
+        if case_id not in ids:
+            ids.append(case_id)
+    return ids
+
+
+def selection_is_complete(spec, chosen_ids, round_cases=None):
+    chosen = set(chosen_ids)
+    if chosen == {case.id for case in spec.cases}:
+        return True
+    committed = set(committed_case_ids(spec, round_cases))
+    return bool(committed) and chosen == committed
+
+
+def select_cases(spec, case_ids, round_cases=None):
     if not case_ids:
         return spec, False
     known = {case.id: case for case in spec.cases}
@@ -255,7 +275,7 @@ def select_cases(spec, case_ids):
             continue
         seen.add(case_id)
         chosen.append(known[case_id])
-    partial = len(chosen) != len(spec.cases)
+    partial = not selection_is_complete(spec, [case.id for case in chosen], round_cases)
     filtered = hmod().Spec(
         skill_name=spec.skill_name,
         skill_path=spec.skill_path,
@@ -266,6 +286,17 @@ def select_cases(spec, case_ids):
         promote_rule=spec.promote_rule,
     )
     return filtered, partial
+
+
+def load_round(evals_dir, name):
+    path = Path(evals_dir) / "rounds" / ("%s.json" % name)
+    if not path.is_file():
+        raise hmod().SpecError("unknown round %s" % name)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    skills = raw.get("skills")
+    if not isinstance(skills, list) or not skills:
+        raise hmod().SpecError("round %s needs a skills list" % name)
+    return raw
 
 
 def planned_runs(specs, quick, arms, full=False, replicates=None):
@@ -420,7 +451,7 @@ def prepare_compare_arm(h, spec, case, skill_src):
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(skill_src, dest)
-    h.hide_bundled_skills(home, spec.skill_name)
+    h.hide_bundled_skills(home, spec.skill_name, "with_skill")
     h.install_preview_check(home)
     leak = (
         h.FORBIDDEN_RE.search(fixture)
@@ -1083,11 +1114,16 @@ def regrade_row(h, spec, case, skill_dir, row):
         saved_samples = json.loads(samples_path.read_text(encoding="utf-8"))
         token_samples = tuple(saved_samples.get("samples") or ())
     audit = dict(row.get("audit") or {"passed": True, "reasons": []})
-    used = h.skill_used(spec, tool_calls, transcript, token_samples)
+    prompt = h.invoked_prompt(spec, case, row.get("arm") or "with_skill")
+    used = h.skill_used(spec, tool_calls, transcript, token_samples, prompt=prompt)
     skill_unused = (
         (row.get("arm") or "with_skill") == "with_skill"
         and case.kind == "positive"
         and not used
+    )
+    contaminated = (
+        (row.get("arm") or "with_skill") == "without_skill"
+        and h.skill_exposed(spec, transcript, tool_calls, token_samples)
     )
     if skill_unused:
         audit["passed"] = False
@@ -1095,6 +1131,14 @@ def regrade_row(h, spec, case, skill_dir, row):
         reasons = list(audit.get("reasons") or [])
         if "treatment did not open the skill" not in reasons:
             reasons.append("treatment did not open the skill")
+        audit["reasons"] = reasons
+    if contaminated:
+        audit["passed"] = False
+        audit["skill_used"] = False
+        audit["contaminated"] = True
+        reasons = list(audit.get("reasons") or [])
+        if "plain arm read the skill under test" not in reasons:
+            reasons.append("plain arm read the skill under test")
         audit["reasons"] = reasons
     completed = (
         runner_exit == 0
@@ -1107,12 +1151,13 @@ def regrade_row(h, spec, case, skill_dir, row):
         completed
         and audit.get("passed", True)
         and not skill_unused
+        and not contaminated
         and all(item["passed"] for item in expectations)
     )
     updated = dict(row)
     updated["passed"] = passed
     updated["completed"] = completed
-    updated["invalid"] = skill_unused
+    updated["invalid"] = skill_unused or contaminated
     updated["audit"] = audit
     updated["expectations"] = expectations
     updated["runner_exit"] = runner_exit
@@ -1156,7 +1201,6 @@ def run_regrade(h, args):
     filtered = False
     if args.case:
         spec, filtered = select_cases(spec, args.case)
-        filtered = True
     cases = {case.id: case for case in spec.cases}
     rows = []
     for row in grading.get("cases") or []:

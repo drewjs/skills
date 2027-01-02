@@ -6,7 +6,8 @@
     "require_median_better": true,
     "max_check_regressions": 0,
     "max_token_ratio": 1.25,
-    "require_holdout_not_worse": true
+    "require_holdout_not_worse": true,
+    "cases": ["ledger-app-holdout"]
   },
   "replicates": 3,
   "cases": [
