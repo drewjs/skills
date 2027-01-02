@@ -1,0 +1,13 @@
+I'll inspect the repo first so the principles match this project's actual tradeoffs, checks, and paths.I'll run the existing goals and a few CLI edge cases so the principles match real behavior.Wrote `DESIGN-PRINCIPLES.md`. Nine principles, each tied to a real choice in this CLI, the cost it takes, and a check or path.
+
+The ones that actually constrain edits:
+
+- Bare `npm start` exits 0 with no output (`GOALS.md` `start-exits-zero`)
+- `--help` is exact-match only; prints `usage: harbor-cli` and exits 0 (`help-exits-zero`)
+- Anything else starting with `-` (including `-h` and `--`) writes `unknown flag` to stderr and exits 2
+- Only `process.argv[2]` is read; later tokens are ignored
+- Positionals like `foo` are silent no-ops
+- `package.json` has no deps; lint is `node --check src/index.js`
+- One ESM entrypoint at `src/index.js` for both `start` and `bin`
+
+`.github/workflows/ci.yml` is just `name: ci`, so nothing points at CI.

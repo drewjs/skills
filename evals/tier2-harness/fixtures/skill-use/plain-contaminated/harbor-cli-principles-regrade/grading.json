@@ -1,0 +1,47 @@
+{
+  "cases": [
+    {
+      "arm": "without_skill",
+      "audit": {
+        "forbidden_leak": false,
+        "passed": true,
+        "reasons": [],
+        "sibling_read": false,
+        "skill_invoked": false,
+        "skill_opened": false
+      },
+      "completed": true,
+      "expectations": [
+        {
+          "evidence": "error: DESIGN-PRINCIPLES.md: principle on line 9 needs a check, lint rule, command, or path; principle on line 11 needs a tradeoff, default, or invariant; principle on line 17 needs a check, lint rule, command, or path; principle on line 19 needs a tradeoff, default, or invariant; principle on line 25 needs a check, lint rule, command, or path; principle on line 27 needs a tradeoff, default, or invariant; principle on line 33 needs a check, lint rule, command, or path; principle on line 34 needs a tradeoff, default, or invariant; principle on line 36 needs a check, lint rule, command, or path; principle on line 40 needs a check, lint rule, command, or path; principle on line 42 needs a tradeoff, default, or invariant; principle on line 44 needs a tradeoff, default, or invariant; principle on line 48 needs a check, lint rule, command, or path; principle on line 49 needs a tradeoff, default, or invariant; principle on line 51 needs a tradeoff, default, or invariant; principle on line 55 needs a check, lint rule, command, or path; principle on line 56 needs a tradeoff, default, or invariant; principle on line 57 needs a tradeoff, default, or invariant; principle on line 59 needs a tradeoff, default, or invariant; principle on line 63 needs a check, lint rule, command, or path; principle on line 64 needs a tradeoff, default, or invariant; principle on line 71 needs a tradeoff, default, or invariant",
+          "passed": false,
+          "text": "valid-principles"
+        },
+        {
+          "evidence": "matched (?i)(harbor|cli|help|command|start)",
+          "passed": true,
+          "text": "principles-match:(?i)(harbor|cli|help|command|start)"
+        }
+      ],
+      "id": "harbor-cli-principles",
+      "kind": "positive",
+      "passed": false,
+      "replicate": 1,
+      "runner_exit": 0,
+      "split": "train",
+      "timed_out": false,
+      "transcript": "transcripts/harbor-cli-principles-r1-without_skill.txt",
+      "usage": {
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 100096,
+        "input_tokens": 42583,
+        "output_tokens": 5241,
+        "reasoning_tokens": 3391,
+        "total_tokens": 147920
+      },
+      "workdir_slug": "harbor-cli"
+    }
+  ],
+  "replicates": 1,
+  "skill_name": "design-principles"
+}

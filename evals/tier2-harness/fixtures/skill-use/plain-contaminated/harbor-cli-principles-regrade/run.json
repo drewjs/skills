@@ -1,0 +1,13 @@
+{
+  "arms": [
+    "without_skill"
+  ],
+  "cases": [
+    "harbor-cli-principles"
+  ],
+  "mode": "with-without",
+  "partial": true,
+  "replicates": 1,
+  "skill_name": "design-principles",
+  "stopped": false
+}

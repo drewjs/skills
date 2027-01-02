@@ -1,0 +1,78 @@
+{
+  "arms": {
+    "with_skill": {
+      "pass_rate_mean": 0.0,
+      "pass_rate_stddev": 0.0,
+      "replicate_rates": [
+        0.0
+      ]
+    },
+    "without_skill": {
+      "pass_rate_mean": 0.0,
+      "pass_rate_stddev": 0.0,
+      "replicate_rates": [
+        0.0
+      ]
+    }
+  },
+  "delta": null,
+  "duration_s": 50.25582466099877,
+  "judge": [],
+  "negative_control": {
+    "false_positive": true,
+    "with_skill_pass_rate": 0.0,
+    "without_skill_pass_rate": 0.0
+  },
+  "partial": true,
+  "promote_prune_passed": false,
+  "promote_prune_rule": "Keep the skill when with-skill pass rate beats without-skill on the scoreboard and on holdout, and a README edit does not produce a principles file.",
+  "quick": true,
+  "replicates": 1,
+  "runs": 1,
+  "skill_name": "design-principles",
+  "splits": {
+    "holdout": {
+      "delta": null,
+      "with_skill": {
+        "pass_rate_mean": 0.0,
+        "pass_rate_stddev": 0.0,
+        "replicate_rates": [
+          0.0
+        ]
+      },
+      "without_skill": {
+        "pass_rate_mean": 0.0,
+        "pass_rate_stddev": 0.0,
+        "replicate_rates": [
+          0.0
+        ]
+      }
+    },
+    "train": {
+      "delta": null,
+      "with_skill": {
+        "pass_rate_mean": 0.0,
+        "pass_rate_stddev": 0.0,
+        "replicate_rates": [
+          0.0
+        ]
+      },
+      "without_skill": {
+        "pass_rate_mean": 0.0,
+        "pass_rate_stddev": 0.0,
+        "replicate_rates": [
+          0.0
+        ]
+      }
+    }
+  },
+  "stopped": false,
+  "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 100096,
+    "input_tokens": 42583,
+    "output_tokens": 5241,
+    "reasoning_tokens": 3391,
+    "total_tokens": 147920
+  }
+}

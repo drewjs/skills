@@ -1323,10 +1323,17 @@ def test_live_round_aborts_at_computed_cap():
 
 
 def test_contaminated_regrade_is_excluded():
-    src = ROOT / "evals" / "tier2-harness" / "fixtures" / "skill-use" / "plain-contaminated"
-    saved = Path("/cursor/stores/self/elemental-regrade-v2/regraded/design-principles--harbor-cli-principles--C/design-principles")
+    saved = (
+        ROOT
+        / "evals"
+        / "tier2-harness"
+        / "fixtures"
+        / "skill-use"
+        / "plain-contaminated"
+        / "harbor-cli-principles-regrade"
+    )
     if not saved.is_dir():
-        fail("saved contaminated design-principles run is missing")
+        fail("committed contaminated design-principles regrade fixture is missing")
     tmp = Path(tempfile.mkdtemp(prefix="regrade-contam."))
     dest = tmp / "design-principles"
     shutil.copytree(saved, dest)
