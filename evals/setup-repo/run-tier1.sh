@@ -422,6 +422,10 @@ grep -q 'scripts/install-comments.sh' "$SKILL" \
   || fail "SKILL.md does not install the shared comment checker"
 grep -q 'scripts/check-comments.mjs' "$SKILL" \
   || fail "SKILL.md does not name the shared comment checker"
+[ -f "$ROOT/skills/personal/setup-repo/comments.md" ] \
+  || fail "missing setup-repo comments.md"
+grep -q 'Comment Sicko' "$ROOT/skills/personal/setup-repo/comments.md" \
+  || fail "comments.md does not record Comment Sicko differences"
 
 ONE_LINE="$WORKDIR/one-line-skill"
 cp -a "$HEALTHY" "$ONE_LINE"

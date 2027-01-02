@@ -5,7 +5,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -169,9 +175,40 @@ def main():
             "// @ts-expect-error fixture proves the test opt-in\nconst n: number = 'x';\n",
         )
         write(allowed / "src" / "ok.css", "/* EXTERNAL: vendor prefix https://example.com/css */\n.a { color: red; }\n")
+        write(
+            allowed / "src" / "urls.css",
+            ".a { background: url(https://cdn.example.com/a.png); }\n"
+            ".b { background: url(//cdn.example.com/a.png); }\n"
+            ".c { background: url(\"https://cdn.example.com/a.png\"); }\n",
+        )
+        write(
+            allowed / "src" / "shebang-license.ts",
+            "#!/usr/bin/env node\n// SPDX-License-Identifier: MIT\nconst licensed = true;\n",
+        )
         status, out = check(allowed)
         if status != 0:
             fail("allowed forms should pass:\n%s" % out)
+
+        header_fail = {
+            "late-license.ts": "const n = 1;\n// SPDX-License-Identifier: MIT\n",
+            "loose-license.ts": "// copyright later maybe\nconst n = 1;\n",
+            "late-reference.ts": "const n = 1;\n/// <reference types=\"node\" />\n",
+        }
+        for name, text in header_fail.items():
+            repo = make_repo(work / ("header-" + name.replace(".", "-")))
+            write(repo / "src" / name, text)
+            status, out = check(repo)
+            if status == 0:
+                fail("%s should fail:\n%s" % (name, out))
+
+        jsdoc_type = make_repo(work / "jsdoc-type")
+        write(
+            jsdoc_type / "src" / "rollup.config.js",
+            "/** @type {import('rollup').RollupOptions} */\nconst a = {};\n",
+        )
+        status, out = check(jsdoc_type)
+        if status == 0 or "@type" not in out:
+            fail("JSDoc @type import comment should be flagged:\n%s" % out)
 
         banned = make_repo(work / "banned")
         cases = {
@@ -210,6 +247,11 @@ def main():
             "const x = <div>{\"// not a comment\"} // not a comment</div>;\n"
             "const y = <p>JSX text // not a comment</p>;\n",
         )
+        write(
+            strings / "src" / "urls.scss",
+            ".hero { background: url(https://cdn.example.com/a.png); }\n"
+            ".icon { background: url(//cdn.example.com/a.png); }\n",
+        )
         write(strings / "src" / "strings.py", "s = '# not a comment'\n")
         write(strings / "src" / "strings.sh", "#!/usr/bin/env bash\necho \"# not a comment\"\ncat <<'EOF'\n# not a comment\nEOF\n")
         status, out = check(strings)
@@ -235,6 +277,46 @@ def main():
             fail("new comment should fail:\n%s" % out)
         if "new:" not in out:
             fail("new comment should say new:\n%s" % out)
+
+        dup = make_repo(work / "dup")
+        write(dup / "src" / "dup.ts", "const n = 1; // same\nconst m = 2; // same\n")
+        write(
+            dup / "comments-baseline.json",
+            json.dumps({"entries": [{"file": "src/dup.ts", "text": "same", "count": 1}]}, indent=2) + "\n",
+        )
+        status, out = check(dup)
+        if status == 0:
+            fail("duplicate of a baselined comment should fail:\n%s" % out)
+        write(
+            dup / "comments-baseline.json",
+            json.dumps({"entries": [{"file": "src/dup.ts", "text": "same", "count": 2}]}, indent=2) + "\n",
+        )
+        status, out = check(dup)
+        if status != 0:
+            fail("two identical comments matching count 2 should pass:\n%s" % out)
+        write(dup / "src" / "dup.ts", "const n = 1; // same\n")
+        status, out = check(dup)
+        if status == 0 or "stale:" not in out:
+            fail("removing one of two identical comments should be stale:\n%s" % out)
+
+        init_repo = make_repo(work / "init")
+        write(init_repo / "src" / "legacy.ts", "const n = 1; // legacy\n")
+        os.remove(init_repo / "comments-baseline.json")
+        status, out = run(
+            ["node", str(CHECKER), "--root", str(init_repo), "--init-baseline"],
+            cwd=str(init_repo),
+        )
+        if status != 0:
+            fail("--init-baseline should write a missing baseline:\n%s" % out)
+        status, out = check(init_repo)
+        if status != 0:
+            fail("initialized baseline should pass:\n%s" % out)
+        status, out = run(
+            ["node", str(CHECKER), "--root", str(init_repo), "--init-baseline"],
+            cwd=str(init_repo),
+        )
+        if status == 0:
+            fail("--init-baseline should refuse a non-empty baseline without --force:\n%s" % out)
 
         shrink = make_repo(work / "shrink")
         write(shrink / "src" / "shrink.ts", "const n = 1; // keep me\n")
@@ -275,6 +357,43 @@ def main():
         if json.loads(after_text)["entries"] != json.loads(before)["entries"]:
             fail("--update-baseline changed matching entries")
 
+        def parse_workflow(path):
+            text = path.read_text(encoding="utf-8")
+            if yaml is None:
+                proc = subprocess.run(
+                    ["python3", "-c", "import yaml,sys,json; json.dump(yaml.safe_load(sys.stdin.read()), sys.stdout)"],
+                    input=text,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                if proc.returncode != 0:
+                    fail("workflow YAML parse failed:\n%s" % (proc.stderr or text))
+                data = json.loads(proc.stdout)
+            else:
+                data = yaml.safe_load(text)
+            if not isinstance(data, dict):
+                fail("%s did not parse as a mapping" % path)
+            return data
+
+        def workflow_runs_checker(data):
+            jobs = data.get("jobs") or {}
+            for job in jobs.values():
+                if not isinstance(job, dict):
+                    continue
+                for step in job.get("steps") or []:
+                    if isinstance(step, dict) and "scripts/check-comments.mjs" in str(step.get("run", "")):
+                        return True
+            return False
+
+        def on_pull_request(data):
+            on = data.get("on", data.get(True))
+            if on == "pull_request":
+                return True
+            if isinstance(on, list) and "pull_request" in on:
+                return True
+            return isinstance(on, dict) and "pull_request" in on
+
         install_repo = work / "install"
         write(install_repo / "package.json", '{"name":"install-me"}\n')
         write(
@@ -296,16 +415,59 @@ def main():
         pkg = json.loads((install_repo / "package.json").read_text(encoding="utf-8"))
         if "scripts/check-comments.mjs" not in pkg.get("scripts", {}).get("check", ""):
             fail("install did not wire package.json scripts.check")
-        ci = (install_repo / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        if "scripts/check-comments.mjs" not in ci:
-            fail("install did not wire CI")
+        push_ci = parse_workflow(install_repo / ".github" / "workflows" / "ci.yml")
+        if workflow_runs_checker(push_ci):
+            fail("install wired the checker into a push-only workflow")
+        created = install_repo / ".github" / "workflows" / "check-comments.yml"
+        if not created.is_file():
+            fail("install did not create a pull_request workflow")
+        created_data = parse_workflow(created)
+        if not on_pull_request(created_data) or not workflow_runs_checker(created_data):
+            fail("created workflow is not a pull_request checker job")
+
+        indent_repo = work / "indent"
+        write(indent_repo / "package.json", '{"name":"indent-me"}\n')
+        write(
+            indent_repo / ".github" / "workflows" / "ci.yml",
+            "name: ci\n"
+            "on:\n"
+            "    pull_request:\n"
+            "jobs:\n"
+            "    check:\n"
+            "        runs-on: ubuntu-latest\n"
+            "        steps:\n"
+            "        - uses: actions/checkout@v5\n"
+            "        - run: npm test\n",
+        )
+        status, out = run(["bash", str(INSTALL), str(indent_repo)], cwd=str(ROOT))
+        if status != 0:
+            fail("indent install failed:\n%s" % out)
+        indent_data = parse_workflow(indent_repo / ".github" / "workflows" / "ci.yml")
+        if not workflow_runs_checker(indent_data):
+            fail("install did not wire the 4-space pull_request workflow")
+        indent_text = (indent_repo / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        if "        - run: node scripts/check-comments.mjs\n" not in indent_text:
+            fail("install did not keep the workflow step indent:\n%s" % indent_text)
 
         help_status, help_out = run(["node", str(CHECKER), "--help"], cwd=str(ROOT))
-        if help_status != 0 or "--ratchet-against" not in help_out:
-            fail("--help should document --ratchet-against:\n%s" % help_out)
+        if help_status != 0 or "--ratchet-against" not in help_out or "--init-baseline" not in help_out:
+            fail("--help should document --ratchet-against and --init-baseline:\n%s" % help_out)
 
         ratchet = make_repo(work / "ratchet")
-        write(ratchet / "src" / "ok.ts", "const n = 1;\n")
+        write(ratchet / "src" / "ok.ts", "const n = 1; // keep me\nconst m = 2; // drop me\n")
+        write(
+            ratchet / "comments-baseline.json",
+            json.dumps(
+                {
+                    "entries": [
+                        {"file": "src/ok.ts", "text": "keep me"},
+                        {"file": "src/ok.ts", "text": "drop me"},
+                    ]
+                },
+                indent=2,
+            )
+            + "\n",
+        )
         run(["git", "init"], cwd=str(ratchet))
         run(["git", "config", "user.email", "eval@example.com"], cwd=str(ratchet))
         run(["git", "config", "user.name", "eval"], cwd=str(ratchet))
@@ -313,20 +475,66 @@ def main():
         status, out = run(["git", "commit", "-m", "base"], cwd=str(ratchet))
         if status != 0:
             fail("ratchet fixture commit failed:\n%s" % out)
-        write(ratchet / "src" / "ok.ts", "const n = 1; // grown\n")
+        write(ratchet / "src" / "ok.ts", "const n = 1; // keep me\nconst m = 2; // drop me\nconst x = 3; // grown\n")
         status, out = run(
             ["node", str(CHECKER), "--root", str(ratchet), "--ratchet-against", "HEAD"],
             cwd=str(ratchet),
         )
         if status == 0:
             fail("--ratchet-against should fail when findings grew:\n%s" % out)
-        write(ratchet / "src" / "ok.ts", "const n = 1;\n")
+        write(ratchet / "src" / "ok.ts", "const n = 1; // keep me\n")
         status, out = run(
             ["node", str(CHECKER), "--root", str(ratchet), "--ratchet-against", "HEAD"],
             cwd=str(ratchet),
         )
         if status != 0:
-            fail("--ratchet-against should pass when findings did not grow:\n%s" % out)
+            fail("--ratchet-against should pass when findings shrank from a non-empty baseline:\n%s" % out)
+        write(ratchet / "src" / "ok.ts", "const n = 1; // keep me\nconst m = 2; // keep me\n")
+        status, out = run(
+            ["node", str(CHECKER), "--root", str(ratchet), "--ratchet-against", "HEAD"],
+            cwd=str(ratchet),
+        )
+        if status == 0:
+            fail("--ratchet-against should fail when a duplicate occurrence grew:\n%s" % out)
+        status, out = run(
+            ["node", str(CHECKER), "--root", str(ratchet), "--ratchet-against", "no-such-ref"],
+            cwd=str(ratchet),
+        )
+        if status == 0:
+            fail("--ratchet-against unreadable ref should fail:\n%s" % out)
+
+        perf = make_repo(work / "perf")
+        for i in range(1000):
+            write(perf / "src" / ("f%s.ts" % i), "export const n%s = %s;\n" % (i, i))
+        started = time.perf_counter()
+        status, out = check(perf)
+        elapsed = time.perf_counter() - started
+        print("perf 1000 ts files: %.3fs" % elapsed)
+        if status != 0:
+            fail("perf fixture should pass:\n%s" % out)
+        if elapsed >= 3:
+            fail("1000 TS files took %.3fs; target is under 3s" % elapsed)
+
+        link_root = work / "link-root"
+        write(link_root / "scripts" / "link-skills.sh", (ROOT / "scripts" / "link-skills.sh").read_text(encoding="utf-8"))
+        os.chmod(link_root / "scripts" / "link-skills.sh", 0o755)
+        write(link_root / "skills" / "experimental" / "demo" / "SKILL.md", "---\nname: demo\n---\n# demo\n")
+        home = work / "link-home"
+        dest = home / ".claude" / "skills"
+        dest.mkdir(parents=True)
+        victim = dest / "demo"
+        victim.write_text("keep me\n", encoding="utf-8")
+        agents = home / ".agents" / "skills"
+        agents.mkdir(parents=True)
+        status, out = run(
+            ["bash", str(link_root / "scripts" / "link-skills.sh")],
+            cwd=str(link_root),
+            env={"HOME": str(home)},
+        )
+        if status == 0:
+            fail("link-skills should refuse to overwrite a real file:\n%s" % out)
+        if victim.read_text(encoding="utf-8") != "keep me\n":
+            fail("link-skills overwrote a real file")
 
         misses = sweep(work / "sweep")
         if misses:

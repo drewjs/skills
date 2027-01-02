@@ -5,7 +5,6 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -43,23 +42,30 @@ function parseArgs(argv) {
     config: null,
     baseline: null,
     updateBaseline: false,
+    initBaseline: false,
+    force: false,
     ratchetAgainst: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--update-baseline") opts.updateBaseline = true;
+    else if (arg === "--init-baseline") opts.initBaseline = true;
+    else if (arg === "--force") opts.force = true;
     else if (arg === "--ratchet-against") opts.ratchetAgainst = argv[++i];
     else if (arg === "--config") opts.config = argv[++i];
     else if (arg === "--baseline") opts.baseline = argv[++i];
     else if (arg === "--root") opts.root = argv[++i];
     else if (arg === "--help" || arg === "-h") {
       process.stdout.write(
-        "usage: check-comments.mjs [--root dir] [--config file] [--baseline file] [--update-baseline] [--ratchet-against git-ref]\n" +
-          "--ratchet-against git-ref  fail if findings grew relative to comments-baseline.json at git-ref\n",
+        "usage: check-comments.mjs [--root dir] [--config file] [--baseline file] [--update-baseline] [--init-baseline] [--force] [--ratchet-against git-ref]\n" +
+          "--ratchet-against git-ref  fail if findings grew relative to comments-baseline.json at git-ref\n" +
+          "--init-baseline  write the current findings as the baseline when none exists, or when the baseline is empty; --force overwrites a non-empty baseline\n" +
+          "--update-baseline  drop stale baseline entries and lower occurrence counts; never add findings\n",
       );
       process.exit(0);
     } else fail("unknown argument: " + arg);
   }
+  if (opts.ratchetAgainst === undefined) fail("--ratchet-against needs a git-ref");
   opts.root = resolve(opts.root);
   opts.config = resolve(opts.root, opts.config || "comments.json");
   opts.baseline = resolve(opts.root, opts.baseline || "comments-baseline.json");
@@ -112,7 +118,11 @@ function parseBaseline(raw, path) {
     if (!entry || typeof entry.file !== "string" || typeof entry.text !== "string") {
       fail(path + " entry " + index + " needs file and text");
     }
-    return { file: entry.file, text: entry.text };
+    const count = entry.count == null ? 1 : entry.count;
+    if (!Number.isInteger(count) || count < 1) {
+      fail(path + " entry " + index + " count must be a positive integer");
+    }
+    return { file: entry.file, text: entry.text, count };
   });
 }
 
@@ -185,12 +195,23 @@ function walk(root, ignore) {
   return files;
 }
 
-function lineOf(src, pos) {
-  let line = 1;
-  for (let i = 0; i < pos && i < src.length; i++) {
-    if (src[i] === "\n") line += 1;
+function lineStarts(src) {
+  const starts = [0];
+  for (let i = 0; i < src.length; i++) {
+    if (src[i] === "\n") starts.push(i + 1);
   }
-  return line;
+  return starts;
+}
+
+function lineOf(starts, pos) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= pos) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
 }
 
 function normalizeText(raw) {
@@ -203,10 +224,6 @@ function normalizeText(raw) {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function loadTs(root) {
-  return loadTypescript(root);
-}
-
 function scriptKind(ts, file) {
   const ext = extname(file);
   if (ext === ".tsx") return ts.ScriptKind.TSX;
@@ -215,16 +232,46 @@ function scriptKind(ts, file) {
   return ts.ScriptKind.JS;
 }
 
+function isCommentKind(ts, kind) {
+  return (
+    kind === ts.SyntaxKind.JSDocComment ||
+    kind === ts.SyntaxKind.SingleLineCommentTrivia ||
+    kind === ts.SyntaxKind.MultiLineCommentTrivia
+  );
+}
+
 function scanJs(ts, src, file) {
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, scriptKind(ts, file));
   const tokens = [];
+  const comments = [];
+  const seen = new Set();
+  const pushComment = (pos, end, kind) => {
+    const key = pos + ":" + end;
+    if (seen.has(key)) return;
+    seen.add(key);
+    comments.push({
+      kind,
+      raw: src.slice(pos, end),
+      line: sf.getLineAndCharacterOfPosition(pos).line + 1,
+      pos,
+    });
+  };
   const walk = (node) => {
+    if (isCommentKind(ts, node.kind)) {
+      pushComment(
+        node.pos,
+        node.end,
+        node.kind === ts.SyntaxKind.SingleLineCommentTrivia ? "line" : "block",
+      );
+      return;
+    }
     const children = node.getChildren(sf);
     if (!children.length) tokens.push(node);
     else children.forEach(walk);
   };
   walk(sf);
-  const shielded = new Set([
+  const shielded = [];
+  const shieldKinds = new Set([
     ts.SyntaxKind.StringLiteral,
     ts.SyntaxKind.NoSubstitutionTemplateLiteral,
     ts.SyntaxKind.TemplateHead,
@@ -234,29 +281,28 @@ function scanJs(ts, src, file) {
     ts.SyntaxKind.JsxText,
     ts.SyntaxKind.JsxTextAllWhiteSpaces,
   ]);
-  const comments = [];
-  const seen = new Set();
-  const overlapsShield = (range) =>
-    tokens.some((token) => {
-      if (!shielded.has(token.kind)) return false;
-      const start = token.getStart(sf);
-      const end = token.getEnd();
-      return range.pos < end && range.end > start;
-    });
-  const pushComment = (pos, end, kind) => {
-    const key = pos + ":" + end;
-    if (seen.has(key) || overlapsShield({ pos, end })) return;
-    seen.add(key);
-    comments.push({
-      kind,
-      raw: src.slice(pos, end),
-      line: lineOf(src, pos),
-      pos,
-    });
+  for (const token of tokens) {
+    if (!shieldKinds.has(token.kind)) continue;
+    shielded.push({ start: token.getStart(sf), end: token.getEnd() });
+  }
+  shielded.sort((a, b) => a.start - b.start);
+  const overlapsShield = (pos, end) => {
+    let lo = 0;
+    let hi = shielded.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (shielded[mid].end <= pos) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < shielded.length && shielded[i].start < end; i++) {
+      if (pos < shielded[i].end && end > shielded[i].start) return true;
+    }
+    return false;
   };
   const add = (ranges) => {
     if (!ranges) return;
     for (const range of ranges) {
+      if (overlapsShield(range.pos, range.end)) continue;
       pushComment(
         range.pos,
         range.end,
@@ -266,17 +312,6 @@ function scanJs(ts, src, file) {
   };
   add(ts.getLeadingCommentRanges(src, 0));
   for (const token of tokens) {
-    if (
-      token.kind === ts.SyntaxKind.JSDocComment ||
-      token.kind === ts.SyntaxKind.SingleLineCommentTrivia ||
-      token.kind === ts.SyntaxKind.MultiLineCommentTrivia
-    ) {
-      pushComment(
-        token.pos,
-        token.end,
-        token.kind === ts.SyntaxKind.SingleLineCommentTrivia ? "line" : "block",
-      );
-    }
     add(ts.getLeadingCommentRanges(src, token.pos));
     add(ts.getTrailingCommentRanges(src, token.end));
     add(ts.getLeadingCommentRanges(src, token.getFullStart()));
@@ -298,18 +333,38 @@ function scanJs(ts, src, file) {
 
 function scanCss(src) {
   const comments = [];
+  const starts = lineStarts(src);
   let i = 0;
   const n = src.length;
+  const skipString = (q) => {
+    i += 1;
+    while (i < n && src[i] !== q) {
+      if (src[i] === "\\") i += 2;
+      else i += 1;
+    }
+    i += 1;
+  };
   while (i < n) {
     const c = src[i];
     if (c === '"' || c === "'") {
-      const q = c;
-      i += 1;
-      while (i < n && src[i] !== q) {
-        if (src[i] === "\\") i += 2;
-        else i += 1;
+      skipString(c);
+      continue;
+    }
+    if (
+      (c === "u" || c === "U") &&
+      src.slice(i, i + 4).toLowerCase() === "url("
+    ) {
+      i += 4;
+      while (i < n && (src[i] === " " || src[i] === "\t" || src[i] === "\n" || src[i] === "\r")) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        skipString(src[i]);
+      } else {
+        while (i < n && src[i] !== ")") {
+          if (src[i] === "\\") i += 2;
+          else i += 1;
+        }
       }
-      i += 1;
+      if (src[i] === ")") i += 1;
       continue;
     }
     if (c === "/" && src[i + 1] === "*") {
@@ -320,7 +375,7 @@ function scanCss(src) {
       comments.push({
         kind: "block",
         raw: src.slice(start, i),
-        line: lineOf(src, start),
+        line: lineOf(starts, start),
         pos: start,
       });
       continue;
@@ -332,7 +387,7 @@ function scanCss(src) {
       comments.push({
         kind: "line",
         raw: src.slice(start, i),
-        line: lineOf(src, start),
+        line: lineOf(starts, start),
         pos: start,
       });
       continue;
@@ -476,12 +531,21 @@ function isJsDoc(raw) {
   return raw.startsWith("/**") && !raw.startsWith("/**/");
 }
 
-function isLicense(text) {
-  return /(?:SPDX-License-Identifier|Copyright|\bLicense\b)/i.test(text);
+function isLicenseHeader(text) {
+  return (
+    /^SPDX-License-Identifier:\s*\S+/i.test(text) ||
+    /^Copyright\s+(?:\(c\)|©|\d{4})\b/i.test(text) ||
+    /^Licensed under\b/i.test(text)
+  );
 }
 
 function isReference(raw) {
   return /^\/\/\/\s*<reference\b/.test(raw.trim());
+}
+
+function headerLineOk(comment, src) {
+  if (comment.line === 1) return true;
+  return comment.line === 2 && src.startsWith("#!");
 }
 
 function isFormatIgnore(text) {
@@ -500,14 +564,20 @@ function parseExternal(text) {
   return { why: match[1].trim(), link: match[2] };
 }
 
-function allowed(comment, file, config, leadingLicense) {
+function allowed(comment, file, config, src) {
   const raw = comment.raw.trim();
   const text = normalizeText(raw);
   if (comment.kind === "shebang" && comment.line === 1) return { ok: true };
   if (comment.line === 1 && raw.startsWith("#!")) return { ok: true };
   if (isJsDoc(raw)) return { ok: false, reason: "JSDoc is banned" };
-  if (leadingLicense && isLicense(text)) return { ok: true };
-  if (isReference(raw) && comment.atTop) return { ok: true };
+  if (isLicenseHeader(text)) {
+    if (headerLineOk(comment, src)) return { ok: true };
+    return { ok: false, reason: "license header is allowed only on line 1" };
+  }
+  if (isReference(raw)) {
+    if (headerLineOk(comment, src)) return { ok: true };
+    return { ok: false, reason: "/// <reference is allowed only on line 1" };
+  }
   if (isFormatIgnore(text)) return { ok: true };
   if (text === "@ts-ignore" || text.startsWith("@ts-ignore ") || text === "@ts-nocheck" || text.startsWith("@ts-nocheck ")) {
     return { ok: false, reason: "@ts-ignore and @ts-nocheck are banned" };
@@ -546,42 +616,57 @@ function extract(ts, root, rel) {
   const path = join(root, rel);
   const src = readFileSync(path, "utf8");
   const ext = extname(rel);
-  if (JS_EXT.has(ext)) return scanJs(ts, src, rel);
-  if (CSS_EXT.has(ext)) return scanCss(src);
-  if (PY_EXT.has(ext)) return scanPython(src, rel);
-  if (SH_EXT.has(ext)) return scanShell(src);
-  return [];
-}
-
-function markTop(comments) {
-  let seenCode = false;
-  let leadingLicense = true;
-  return comments.map((comment, index) => {
-    const atTop = !seenCode;
-    const item = { ...comment, atTop, leadingLicense: leadingLicense && atTop };
-    if (comment.kind !== "shebang" && !isLicense(normalizeText(comment.raw)) && !isReference(comment.raw)) {
-      leadingLicense = false;
-    }
-    if (comment.kind !== "shebang") {
-      if (!(leadingLicense && isLicense(normalizeText(comment.raw))) && !isReference(comment.raw) && comment.line > 1) {
-        seenCode = true;
-      }
-    }
-    if (index === 0 && comment.kind === "shebang") leadingLicense = true;
-    return item;
-  });
+  if (JS_EXT.has(ext)) return { src, comments: scanJs(ts, src, rel) };
+  if (CSS_EXT.has(ext)) return { src, comments: scanCss(src) };
+  if (PY_EXT.has(ext)) return { src, comments: scanPython(src, rel) };
+  if (SH_EXT.has(ext)) return { src, comments: scanShell(src) };
+  return { src, comments: [] };
 }
 
 function findingKey(file, text) {
   return file + "\0" + text;
 }
 
+function countMap(entries) {
+  const counts = new Map();
+  for (const entry of entries) {
+    const key = findingKey(entry.file, entry.text);
+    counts.set(key, (counts.get(key) || 0) + (entry.count || 1));
+  }
+  return counts;
+}
+
+function findingsFromCounts(findings) {
+  const map = new Map();
+  for (const item of findings) {
+    const key = findingKey(item.file, item.text);
+    const prev = map.get(key);
+    if (prev) prev.count += 1;
+    else map.set(key, { file: item.file, text: item.text, count: 1, line: item.line, reason: item.reason, raw: item.raw });
+  }
+  return map;
+}
+
+function baselineEntries(map) {
+  return [...map.values()]
+    .map((item) => ({ file: item.file, text: item.text, count: item.count }))
+    .sort((a, b) => (a.file + "\0" + a.text).localeCompare(b.file + "\0" + b.text));
+}
+
 function loadRefBaseline(root, ref, baselinePath) {
+  const parsed = spawnSync("git", ["-C", root, "rev-parse", "--verify", ref + "^{commit}"], {
+    encoding: "utf8",
+  });
+  if (parsed.status !== 0) {
+    fail("cannot read git ref " + ref + (parsed.stderr ? ": " + parsed.stderr.trim() : ""));
+  }
   const rel = relative(root, baselinePath).split(sep).join("/");
   const proc = spawnSync("git", ["-C", root, "show", ref + ":" + rel], {
     encoding: "utf8",
   });
-  if (proc.status !== 0) return [];
+  if (proc.status !== 0) {
+    fail("cannot read " + rel + " at " + ref + (proc.stderr ? ": " + proc.stderr.trim() : ""));
+  }
   try {
     return parseBaseline(JSON.parse(proc.stdout), ref + ":" + rel);
   } catch (err) {
@@ -589,36 +674,19 @@ function loadRefBaseline(root, ref, baselinePath) {
   }
 }
 
-function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  if (!existsSync(opts.config)) fail("missing config " + opts.config);
-  const config = parseConfig(readJson(opts.config), opts.config);
-  const baseline = parseBaseline(readJson(opts.baseline, { entries: [] }), opts.baseline);
-  const files = walk(opts.root, config.ignore).filter((rel) => matchAny(rel, config.globs));
-  const needsTs = files.some((rel) => JS_EXT.has(extname(rel)));
-  const ts = needsTs ? loadTs(opts.root) : null;
+function collectFindings(ts, root, files, config) {
   const findings = [];
   for (const rel of files) {
-    const comments = markTop(extract(ts, opts.root, rel));
-    let leadingLicense = true;
-    let pastHeader = false;
-    for (const comment of comments) {
-      const text = normalizeText(comment.raw);
+    const extracted = extract(ts, root, rel);
+    for (const comment of extracted.comments) {
       if (comment.kind === "shebang" || (comment.line === 1 && comment.raw.startsWith("#!"))) {
         continue;
       }
-      if (!pastHeader && (isLicense(text) || isReference(comment.raw))) {
-        const verdict = allowed(comment, rel, config, true);
-        if (verdict.ok) continue;
-      } else {
-        pastHeader = true;
-        leadingLicense = false;
-      }
-      const verdict = allowed(comment, rel, config, leadingLicense && !pastHeader);
+      const verdict = allowed(comment, rel, config, extracted.src);
       if (!verdict.ok) {
         findings.push({
           file: rel,
-          text,
+          text: normalizeText(comment.raw),
           line: comment.line,
           reason: verdict.reason,
           raw: comment.raw.trim(),
@@ -626,12 +694,43 @@ function main() {
       }
     }
   }
-  const currentKeys = new Set(findings.map((f) => findingKey(f.file, f.text)));
-  const baselineKeys = new Set(baseline.map((e) => findingKey(e.file, e.text)));
+  return findings;
+}
+
+function baselineIsEmpty(path) {
+  if (!existsSync(path)) return true;
+  const entries = parseBaseline(readJson(path, { entries: [] }), path);
+  return countMap(entries).size === 0;
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (!existsSync(opts.config)) fail("missing config " + opts.config);
+  const config = parseConfig(readJson(opts.config), opts.config);
+  const files = walk(opts.root, config.ignore).filter((rel) => matchAny(rel, config.globs));
+  const needsTs = files.some((rel) => JS_EXT.has(extname(rel)));
+  const ts = needsTs ? loadTypescript(opts.root) : null;
+  const findings = collectFindings(ts, opts.root, files, config);
+  const current = findingsFromCounts(findings);
+  if (opts.initBaseline) {
+    if (!opts.force && existsSync(opts.baseline) && !baselineIsEmpty(opts.baseline)) {
+      fail("--init-baseline refuses to overwrite a non-empty baseline without --force");
+    }
+    const entries = baselineEntries(current);
+    writeFileSync(opts.baseline, JSON.stringify({ entries }, null, 2) + "\n");
+    process.stdout.write("ok: baseline initialized with " + entries.length + " entries\n");
+    return;
+  }
+  const baseline = parseBaseline(readJson(opts.baseline, { entries: [] }), opts.baseline);
+  const baselineCounts = countMap(baseline);
   if (opts.ratchetAgainst) {
     const refBaseline = loadRefBaseline(opts.root, opts.ratchetAgainst, opts.baseline);
-    const refKeys = new Set(refBaseline.map((e) => findingKey(e.file, e.text)));
-    const grown = findings.filter((f) => !refKeys.has(findingKey(f.file, f.text)));
+    const refCounts = countMap(refBaseline);
+    const grown = [];
+    for (const item of current.values()) {
+      const key = findingKey(item.file, item.text);
+      if (item.count > (refCounts.get(key) || 0)) grown.push(item);
+    }
     for (const item of grown) {
       process.stdout.write(
         "grew: " + item.file + ":" + item.line + ": " + item.reason + ": " + item.raw + "\n",
@@ -645,13 +744,31 @@ function main() {
     return;
   }
   if (opts.updateBaseline) {
-    const next = baseline.filter((e) => currentKeys.has(findingKey(e.file, e.text)));
+    const next = [];
+    for (const [key, count] of baselineCounts) {
+      const currentCount = current.get(key)?.count || 0;
+      if (currentCount <= 0) continue;
+      const [file, text] = key.split("\0");
+      next.push({ file, text, count: Math.min(count, currentCount) });
+    }
+    next.sort((a, b) => (a.file + "\0" + a.text).localeCompare(b.file + "\0" + b.text));
     writeFileSync(opts.baseline, JSON.stringify({ entries: next }, null, 2) + "\n");
     process.stdout.write("ok: baseline shrunk to " + next.length + " entries\n");
     return;
   }
-  const added = findings.filter((f) => !baselineKeys.has(findingKey(f.file, f.text)));
-  const stale = baseline.filter((e) => !currentKeys.has(findingKey(e.file, e.text)));
+  const added = [];
+  const stale = [];
+  for (const item of current.values()) {
+    const key = findingKey(item.file, item.text);
+    if (item.count > (baselineCounts.get(key) || 0)) added.push(item);
+  }
+  for (const [key, count] of baselineCounts) {
+    const currentCount = current.get(key)?.count || 0;
+    if (count > currentCount) {
+      const [file, text] = key.split("\0");
+      stale.push({ file, text });
+    }
+  }
   for (const item of added) {
     process.stdout.write(
       "new: " + item.file + ":" + item.line + ": " + item.reason + ": " + item.raw + "\n",

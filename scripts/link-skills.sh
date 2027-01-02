@@ -15,6 +15,29 @@ is_under_root() {
   esac
 }
 
+refuse_clobber() {
+  local target="$1"
+  if [ -e "$target" ] && [ ! -L "$target" ]; then
+    echo "error: $target already exists as a non-symlink; refusing to overwrite or remove it" >&2
+    exit 1
+  fi
+}
+
+remove_owned_link() {
+  local target="$1"
+  [ -L "$target" ] || {
+    echo "error: refusing to remove $target because it is not a symlink owned by this repo" >&2
+    exit 1
+  }
+  local target_resolved
+  target_resolved="$(resolve "$target")"
+  if ! is_under_root "$target_resolved"; then
+    echo "error: refusing to remove $target because it does not resolve inside this repo" >&2
+    exit 1
+  fi
+  rm "$target"
+}
+
 shopt -s nullglob
 candidates=("$ROOT"/skills/experimental/*/SKILL.md)
 shopt -u nullglob
@@ -42,6 +65,7 @@ for skill_md in "${candidates[@]}"; do
 
   for dest in "${DESTS[@]}"; do
     target="$dest/$name"
+    refuse_clobber "$target"
 
     if [ -e "$target" ] || [ -L "$target" ]; then
       if [ -L "$target" ]; then
@@ -51,7 +75,7 @@ for skill_md in "${candidates[@]}"; do
       fi
 
       if [ -L "$target" ] && is_under_root "$target_resolved"; then
-        rm "$target"
+        remove_owned_link "$target"
         ln -s "$dir" "$target"
         echo "linked: $target -> $dir"
       else
